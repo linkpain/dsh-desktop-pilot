@@ -391,7 +391,7 @@ test('apply registers four authenticated exact routes with method checks and JSO
     assert.equal(res.headers['cache-control'], 'no-store')
     const payload = JSON.parse(res.body)
     assert.equal(payload.ok, true)
-    assert.equal(payload.version, '0.1.0')
+    assert.equal(payload.version, '0.1.1')
     assert.equal(payload.state.phase, 'idle')
     assert.equal(payload.emergencyKey, 'F9')
     assert.equal(payload.selection.model, 'fake-vision')

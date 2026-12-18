@@ -6,7 +6,7 @@
 
 > **独立项目声明**：本项目与 OpenAI 无关，不是 Skydive 的移植、反向工程或官方产品。名字中的 Desktop Pilot 是本项目自己的命名。它也不承诺与实时音视频直驱的产品具有相同的延迟或体验。
 
-## 当前状态（v0.1.0 · Windows MVP）
+## 当前状态（v0.1.1 · Windows MVP）
 
 | 项目 | 状态 |
 |---|---|
@@ -68,7 +68,7 @@
 
 要求：DSH Desktop 桌面版（本版本针对 `0.3.0-rc.4` 开发与测试）、Windows、可用的图像输入模型。
 
-**npm（待发布）**：包名保留为 `dsh-desktop-pilot`，当前版本 `0.1.0`。目前 npm 发布尚未完成，请先从源码仓库获取：<https://github.com/linkpain/dsh-desktop-pilot>。发布后，在 DSH 插件管理中安装该包并启用，DSH 页面右下角会出现 Desktop Pilot 胶囊（`shell.overlay` 插槽）。
+**npm（已发布）**：[dsh-desktop-pilot@0.1.1](https://www.npmjs.com/package/dsh-desktop-pilot/v/0.1.1)（`latest`）。在 DSH 插件管理中安装 `dsh-desktop-pilot` 并启用，DSH 页面右下角会出现 Desktop Pilot 胶囊（`shell.overlay` 插槽）。v0.1.1 相对 v0.1.0 仅更新版本号与发布后的安装说明，功能代码相同。
 
 **本地 checkout（开发/内测）**：在 DSH 插件管理中把本项目目录 `dsh-desktop-pilot` 作为本地 bundle 安装并启用；或使用 DSH 提供的本地 bundle 安装入口。它是一个标准的 DSH bundle 包，包含 Host 入口、Client 入口、`cordis.patch.yml`、本地化与图标。
 
@@ -136,7 +136,7 @@ npm run check                   # 静态发布检查 + 全部测试
 
 `npm test` 覆盖：动作解析与几何校验、Host 状态机与错误路径（含 F9 中止挂起模型、停止按钮、STOP_PRESSED、无效 JSON、模型 error、ask_user、步骤上限、转写成功/失败）、Client 模块加载/槽位注册/中英文渲染。真实 PowerShell 辅助进程通过 `scripts/helper-smoke.mjs` 做只读冒烟；写操作（点击/输入）请只在你能看见并恢复的桌面环境运行测试。
 
-**验证记录**：2026-12-18 在 Windows、DSH Desktop `0.3.0-rc.4`、`a123api / deepseek-v4.1-flash-1214` 上，自动化检查 8 项 + 27 个测试全过；真实 DSH 中验证了 HUD 注册和渲染、对受控文本框的「截图 → 视觉模型 → 原生键入 → 复查 → 完成」闭环（6.636 秒、2 步）、停止路由与 F9 急停。语音真实链路（麦克风采集、真实转写）当时因 DSH 语音服务未配置而未实测；受控验证只覆盖单窗口与 ASCII 键入。完整记录、runId 与限制见 [VALIDATION.md](VALIDATION.md)。
+**验证记录**：2026-12-18 在 Windows、DSH Desktop `0.3.0-rc.4`、`a123api / deepseek-v4.1-flash-1214` 上，自动化检查 8 项 + 27 个测试全过；真实 DSH 中验证了 HUD 注册和渲染、对受控文本框的「截图 → 视觉模型 → 原生键入 → 复查 → 完成」闭环（6.636 秒、2 步）、停止路由与 F9 急停。语音真实链路（麦克风采集、真实转写）当时因 DSH 语音服务未配置而未实测；受控验证只覆盖单窗口与 ASCII 键入。完整记录、runId 与限制见 [VALIDATION.md](VALIDATION.md)。这些实测基于功能代码相同的 v0.1.0；v0.1.1 仅更新版本号与发布说明。
 
 ## 已知限制 / 路线
 

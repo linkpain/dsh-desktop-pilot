@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState } = React
 
     const API = '/api/dsh-desktop-pilot'
-    const VERSION = '0.1.0'
+    const VERSION = '0.1.1'
     const MAX_RECORDING_MS = 30_000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
