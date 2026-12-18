@@ -1,0 +1,107 @@
+/**
+ * Static release checks for the Desktop Pilot bundle. No network access, no
+ * writes, and no DSH runtime needed: useful before installing or publishing.
+ */
+import assert from 'node:assert/strict'
+import { readFileSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const read = name => readFileSync(join(root, name), 'utf8')
+const json = name => JSON.parse(read(name))
+const checks = []
+const ok = (name, fn) => {
+  try { fn(); checks.push({ name, ok: true }) } catch (error) { checks.push({ name, ok: false, error }) }
+}
+
+const pkg = json('package.json')
+const name = pkg.name
+const version = pkg.version
+
+ok('package identity and public release metadata', () => {
+  assert.equal(name, 'dsh-desktop-pilot')
+  assert.match(version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
+  assert.equal(pkg.private, undefined, 'private:true would block npm publish')
+  assert.equal(pkg.license, 'MIT')
+  assert.match(pkg.description, /Windows desktop control/)
+  assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes('dsh-plugin'))
+  assert.equal(pkg.repository?.url, 'https://github.com/linkpain/dsh-desktop-pilot.git')
+  assert.equal(pkg.homepage, 'https://github.com/linkpain/dsh-desktop-pilot#readme')
+  assert.equal(pkg.publishConfig?.access, 'public')
+  assert.ok(pkg.files.includes('VALIDATION.md'))
+})
+
+ok('all exported files exist', () => {
+  assert.equal(typeof pkg.exports['.'], 'string')
+  for (const [key, target] of Object.entries(pkg.exports)) {
+    if (key === './locale/*.json') continue
+    assert.equal(typeof target, 'string', key)
+    assert.equal(statSync(join(root, target), { throwIfNoEntry: false })?.isFile(), true, `${key} -> ${target}`)
+  }
+})
+
+ok('all shipped files exist', () => {
+  for (const file of ['README.md', 'LICENSE', 'VALIDATION.md', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'icon.svg', 'cordis.patch.yml', 'native/DesktopPilotHelper.ps1', 'locale/zh.json', 'locale/en.json']) {
+    assert.equal(statSync(join(root, file), { throwIfNoEntry: false })?.isFile(), true, file)
+  }
+})
+
+ok('bundle patch inserts this package as a Cordis row', () => {
+  assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml')
+  const patch = read('cordis.patch.yml')
+  assert.match(patch, /^- insert:\s*$/m)
+  assert.match(patch, new RegExp(`^\\s*(?:-\\s*)?id: ${name}\\s*$`, 'm'))
+  assert.match(patch, new RegExp(`^\\s*(?:-\\s*)?name: ['"]?${name}['"]?\\s*$`, 'm'))
+})
+
+ok('client declaration targets the Web platform and ships a single lazy module', () => {
+  assert.equal(pkg.dsh?.client?.platform, 'web')
+  assert.equal(pkg.dsh?.client?.immediately, true)
+  assert.ok(pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-conversation'))
+  const source = read('client.js')
+  assert.ok(source.includes(`id: '${name}'`), 'loader id matches package name')
+  assert.ok(source.includes("name: 'shell.overlay'"), 'registers the HUD in the overlay slot')
+  assert.ok(source.includes('dsh-dp-'), 'uses its own class prefix')
+  assert.ok(source.includes('--dsw-alias-bg-overlay'), 'uses DSH theme tokens')
+  assert.equal(/^\s*import\s/m.test(source), false, 'browser artifact has no ESM imports')
+  assert.equal(/\brequire\(['"](?!react['"])/.test(source), false, 'only React comes from the browser module table')
+  assert.equal(source.includes('http://') || source.includes('https://'), false, 'uses same-origin relative routes only')
+})
+
+ok('locale metadata is valid for both languages and detail files exist', () => {
+  for (const lang of ['en', 'zh']) {
+    const meta = json(`locale/${lang}.json`).meta
+    assert.equal(typeof meta.title, 'string')
+    assert.equal(typeof meta.description, 'string')
+    assert.ok(meta.detail && statSync(join(root, meta.detail), { throwIfNoEntry: false })?.isFile(), meta.detail)
+  }
+  assert.equal(json('locale/zh.json').meta.detail, 'docs/DETAIL.zh.md')
+  assert.equal(json('locale/en.json').meta.detail, 'docs/DETAIL.md')
+  assert.ok(read('icon.svg').trimStart().startsWith('<svg'))
+})
+
+ok('JavaScript and PowerShell sources parse', () => {
+  for (const file of ['index.js', 'client.js', 'lib/protocol.js', 'lib/helper-client.js', 'scripts/helper-smoke.mjs']) {
+    const result = spawnSync(process.execPath, ['--check', join(root, file)], { encoding: 'utf8' })
+    assert.equal(result.status, 0, `${file}: ${result.stderr}`)
+  }
+  const ps = read('native/DesktopPilotHelper.ps1')
+  assert.ok(ps.includes('DesktopPilotNative'), 'native helper C# class is present')
+  assert.ok(/^[\x00-\x7F]*$/.test(ps), 'PowerShell 5.1 script stays ASCII-safe across Windows codepages')
+})
+
+ok('release bundle contains no credential files or logs', () => {
+  const files = pkg.files.join('\n')
+  for (const forbidden of ['test', 'scripts', '.gh_token', '.env', 'node_modules']) {
+    assert.equal(files.includes(forbidden), false, `files excludes ${forbidden}`)
+  }
+  assert.equal(files.includes('native'), true)
+  assert.equal(read('.gitignore').includes('.gh_token'), true)
+})
+
+const failed = checks.filter(check => !check.ok)
+for (const check of checks) console.log(`${check.ok ? 'ok' : 'FAIL'}  ${check.name}${check.ok ? '' : `\n      ${check.error.message}`}`)
+if (failed.length) process.exitCode = 1
+else console.log(`\n${checks.length} package checks passed for ${name}@${version}`)

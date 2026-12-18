@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Desktop Pilot",
+    "description": "Talk to DSH and let it look at your Windows desktop, click and type step by step. Includes a visible HUD and an emergency stop.",
+    "detail": "docs/DETAIL.md"
+  }
+}

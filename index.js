@@ -1,0 +1,512 @@
+/** DSH Desktop Pilot: a Host-side voice/screenshot/action controller for Windows. */
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { readFile, unlink } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import { HelperClient } from './lib/helper-client.js'
+import {
+  MAX_STEPS,
+  SYSTEM_PROMPT,
+  actionLabel,
+  buildUserPrompt,
+  normalizeCommand,
+  parseModelAction,
+} from './lib/protocol.js'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const VERSION = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).version
+const HELPER_SCRIPT = join(here, 'native', 'DesktopPilotHelper.ps1')
+const MAX_BODY_BYTES = 4_500_000
+const EMERGENCY_KEY = 'F9'
+
+export const inject = ['webServer', 'llm', 'attachments', 'agentDefaultModel']
+
+class StopRequested extends Error {
+  constructor(reason = 'user') {
+    super('Desktop Pilot run stopped')
+    this.name = 'StopRequested'
+    this.reason = reason
+  }
+}
+
+function httpError(statusCode, message) {
+  const error = new Error(message)
+  error.statusCode = statusCode
+  return error
+}
+
+function isStop(run, error) {
+  return run.controller.signal.aborted || error instanceof StopRequested || error?.name === 'AbortError'
+}
+
+function assertAlive(run) {
+  if (run.controller.signal.aborted) throw new StopRequested(run.stopReason ?? 'user')
+}
+
+function sleepAbortable(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(new StopRequested()); return }
+    const timer = setTimeout(() => { cleanup(); resolve() }, Math.max(0, ms))
+    const onAbort = () => { clearTimeout(timer); cleanup(); reject(new StopRequested()) }
+    const cleanup = () => signal.removeEventListener('abort', onAbort)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+function errorText(error) {
+  if (!error) return '未知错误'
+  const message = typeof error === 'string' ? error : error.message || String(error)
+  return String(message).replace(/\s+/g, ' ').trim().slice(0, 500) || '未知错误'
+}
+
+/** Speech is optional: the plugin must load and accept typed commands without a speech provider. */
+function speechService(ctx) {
+  try { return (typeof ctx.get === 'function' ? ctx.get('speechToText') : null) ?? ctx.speechToText ?? null } catch { return null }
+}
+
+function readFailure(reason) {
+  const failure = reason?.failure
+  if (!failure) return '模型没有返回错误详情'
+  const pieces = [failure.message, failure.reason, failure.description, failure.code]
+    .filter(item => typeof item === 'string' && item.trim())
+  if (pieces.length) return pieces.join(' · ').slice(0, 500)
+  try { return JSON.stringify(failure).slice(0, 500) } catch { return '模型请求失败' }
+}
+
+async function readJsonBody(req) {
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of req) {
+    bytes += chunk.byteLength
+    if (bytes > MAX_BODY_BYTES) throw httpError(413, '录音或请求太大。请缩短录音后再试。')
+    chunks.push(chunk)
+  }
+  if (bytes === 0) return {}
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    throw httpError(400, '请求内容不是有效的 JSON')
+  }
+}
+
+function sendJson(res, status, payload) {
+  if (res.headersSent) { res.end(); return }
+  const body = JSON.stringify(payload)
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Length': Buffer.byteLength(body),
+  })
+  res.end(body)
+}
+
+/**
+ * Build the controller separately from Cordis registration so tests can
+ * inject a fake helper and exercise the state machine with plain Node.
+ */
+export function createPilot(ctx, options = {}) {
+  const helper = options.helper ?? new HelperClient({ scriptPath: HELPER_SCRIPT })
+  const makeRunId = options.runIdFactory ?? (() => randomUUID())
+  const logger = options.logger ?? console
+
+  const state = {
+    phase: 'idle',
+    message: '待命',
+    transcript: '',
+    summary: '',
+    error: '',
+    step: 0,
+    maxSteps: MAX_STEPS,
+    actions: [],
+    runId: null,
+    startedAt: null,
+    finishedAt: null,
+    updatedAt: Date.now(),
+  }
+  let activeRun = null
+  let disposed = false
+
+  function patch(patchObject) {
+    Object.assign(state, patchObject)
+    state.updatedAt = Date.now()
+  }
+
+  function snapshot() {
+    return { ...state, actions: state.actions.map(action => ({ ...action })) }
+  }
+
+  function selectionSnapshot() {
+    try { return ctx.agentDefaultModel?.currentSelection?.() ?? null } catch { return null }
+  }
+
+  function abortRun(run, reason) {
+    if (!run || run.finished || run.controller.signal.aborted) return
+    run.stopReason = reason
+    patch({ message: reason === 'hotkey' ? `收到 ${EMERGENCY_KEY} 急停，正在停止…` : '正在停止…' })
+    run.controller.abort(new StopRequested(reason))
+  }
+
+  async function saveFrame(run, frame) {
+    const bytes = await readFile(frame.path)
+    await unlink(frame.path).catch(() => {})
+    assertAlive(run)
+    if (!bytes.byteLength) throw new Error('截图文件是空的')
+    const ref = await ctx.attachments.saveImage({
+      data: bytes,
+      mediaType: frame.mime || 'image/jpeg',
+      name: 'desktop-pilot-frame.jpg',
+    })
+    assertAlive(run)
+    return ref
+  }
+
+  async function askModel(run, prompt, imageRef) {
+    const selection = ctx.agentDefaultModel.currentSelection()
+    if (!selection?.provider || !selection?.model) throw new Error('没有可用的 DSH 默认模型，请先在模型设置里选择一个支持看图的模型')
+    let text = ''
+    let finishKind = null
+    let failure = null
+    const stream = ctx.llm.stream({
+      provider: selection.provider,
+      model: selection.model,
+      system: SYSTEM_PROMPT,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          { type: 'image', attachment: imageRef },
+        ],
+      }],
+      maxTokens: 4096,
+      signal: run.controller.signal,
+    })
+    for await (const chunk of stream) {
+      assertAlive(run)
+      if (chunk.type === 'text-delta') text += chunk.text
+      else if (chunk.type === 'finish') {
+        finishKind = chunk.reason?.kind ?? null
+        failure = chunk.reason?.failure ?? null
+      }
+    }
+    assertAlive(run)
+    if (finishKind === 'error') throw new Error(`模型请求失败：${readFailure({ failure })}`)
+    if (finishKind === 'aborted') throw new Error('模型生成被中止')
+    if (!text.trim()) throw new Error('模型没有返回文字动作（可能是当前模型不支持图片输入）')
+    return text
+  }
+
+  async function executeAction(run, action) {
+    assertAlive(run)
+    switch (action.action) {
+      case 'move':
+        return await helper.request('move', { x: action.x, y: action.y })
+      case 'click':
+      case 'double_click':
+      case 'right_click':
+        return await helper.request('click', {
+          x: action.x, y: action.y,
+          button: action.action === 'right_click' ? 'right' : 'left',
+          count: action.action === 'double_click' ? 2 : 1,
+        })
+      case 'drag':
+        return await helper.request('drag', {
+          x1: action.x1, y1: action.y1, x2: action.x2, y2: action.y2, duration: action.duration,
+        })
+      case 'scroll':
+        return await helper.request('scroll', {
+          deltaY: action.deltaY,
+          ...(action.x !== undefined ? { x: action.x, y: action.y } : {}),
+        })
+      case 'type':
+        return await helper.request('type', { text: action.text })
+      case 'key':
+        return await helper.request('key', { keys: action.keys })
+      case 'wait':
+        await sleepAbortable(action.ms, run.controller.signal)
+        return { ok: true }
+      default:
+        throw new Error(`不支持的动作：${action.action}`)
+    }
+  }
+
+  async function executeRun(run) {
+    patch({ phase: 'starting', message: '正在准备桌面控制助手…' })
+    assertAlive(run)
+    const ping = await helper.request('ping')
+    if (!ping?.ok || !ping.screen?.width || !ping.screen?.height) throw new Error('桌面控制助手没有返回有效的屏幕信息')
+    // Consume any F9 press from before this run started, then arm the watchdog.
+    // Otherwise a stale key state could immediately cancel a fresh command.
+    await helper.request('poll')
+    run.allowHotkey = true
+    assertAlive(run)
+
+    for (let step = 1; step <= MAX_STEPS; step++) {
+      run.step = step
+      assertAlive(run)
+      patch({ step, phase: 'thinking', message: `第 ${step}/${MAX_STEPS} 步：正在看屏幕…` })
+      const frameShot = await helper.request('capture', {})
+      if (!frameShot?.ok || !frameShot.path) throw new Error(`截屏失败：${errorText(frameShot?.error)}`)
+      const frame = {
+        path: frameShot.path,
+        mime: frameShot.mime || 'image/jpeg',
+        width: frameShot.width,
+        height: frameShot.height,
+        cursor: frameShot.cursor,
+      }
+      assertAlive(run)
+      const imageRef = await saveFrame(run, frame)
+      assertAlive(run)
+      patch({ message: `第 ${step}/${MAX_STEPS} 步：正在思考下一步…` })
+      const raw = await askModel(
+        run,
+        buildUserPrompt({ command: run.command, step, maxSteps: MAX_STEPS, frame, history: run.history }),
+        imageRef,
+      )
+      let action
+      try {
+        action = parseModelAction(raw, frame)
+      } catch (error) {
+        throw new Error(`模型返回的动作无效：${errorText(error)}`)
+      }
+      assertAlive(run)
+
+      if (action.action === 'finish') {
+        patch({ phase: 'done', message: action.summary, summary: action.summary, step })
+        run.finished = true
+        return
+      }
+      if (action.action === 'ask_user') {
+        const message = `需要你确认：${action.question}`
+        patch({ phase: 'done', message, summary: message, step })
+        run.finished = true
+        return
+      }
+
+      const label = actionLabel(action)
+      patch({ phase: 'acting', message: `第 ${step}/${MAX_STEPS} 步：${action.say || label}` })
+      const result = await executeAction(run, action)
+      if (result?.error === 'STOP_PRESSED') {
+        abortRun(run, 'hotkey')
+        throw new StopRequested('hotkey')
+      }
+      assertAlive(run)
+      if (!result?.ok) throw new Error(`操作失败：${errorText(result?.error)}`)
+      const record = { step, action: action.action, label, ok: true, ...(action.say ? { say: action.say } : {}) }
+      run.history.push(record)
+      state.actions.push(record)
+      if (state.actions.length > 20) state.actions.splice(0, state.actions.length - 20)
+      patch({ phase: 'waiting', message: `已执行：${label}。等待界面响应…` })
+      if (action.action !== 'move' && action.action !== 'wait') {
+        await sleepAbortable(450, run.controller.signal)
+      }
+      assertAlive(run)
+    }
+
+    const limitMessage = `已达到单次指令的 ${MAX_STEPS} 步上限并停止。任务可能还没完成，可以继续发一条更具体的指令。`
+    patch({ phase: 'done', message: limitMessage, summary: limitMessage })
+    run.finished = true
+  }
+
+  function startCommand(input) {
+    if (disposed) throw httpError(503, '插件已停用')
+    let command
+    try { command = normalizeCommand(input) } catch (error) { throw httpError(400, errorText(error)) }
+    if (activeRun) throw httpError(409, '有一个指令正在执行。先点「停止」或按 F9，再试下一条。')
+    const controller = new AbortController()
+    const run = {
+      id: makeRunId(),
+      command,
+      controller,
+      step: 0,
+      history: [],
+      stopReason: null,
+      finished: false,
+      allowHotkey: false,
+      polling: false,
+      watchdog: null,
+      promise: null,
+    }
+    activeRun = run
+    patch({
+      phase: 'starting',
+      message: '已收到指令，正在准备…',
+      transcript: command,
+      summary: '',
+      error: '',
+      step: 0,
+      actions: [],
+      runId: run.id,
+      startedAt: Date.now(),
+      finishedAt: null,
+    })
+    const watchdog = setInterval(async () => {
+      if (!run.allowHotkey || run.finished || run.controller.signal.aborted || run.polling) return
+      run.polling = true
+      try {
+        const reply = await helper.request('poll')
+        if (reply?.ok && reply.pressed) abortRun(run, 'hotkey')
+      } catch { /* helper failures surface through the main request path */ }
+      finally { run.polling = false }
+    }, 150)
+    watchdog.unref?.()
+    run.watchdog = watchdog
+    run.promise = (async () => {
+      try {
+        await executeRun(run)
+      } catch (error) {
+        if (isStop(run, error)) {
+          const message = run.stopReason === 'hotkey'
+            ? `已急停（${EMERGENCY_KEY}）。已经执行的操作不会撤回。`
+            : '已停止当前任务。已经执行的操作不会撤回。'
+          patch({ phase: 'done', message, summary: message, error: '' })
+        } else {
+          const message = errorText(error)
+          patch({ phase: 'error', message, error: message })
+          logger.warn?.('[dsh-desktop-pilot] run failed:', message)
+        }
+      } finally {
+        run.finished = true
+        clearInterval(watchdog)
+        patch({ finishedAt: Date.now() })
+        if (activeRun === run) activeRun = null
+      }
+    })()
+    return { runId: run.id }
+  }
+
+  function stop(reason = 'user') {
+    if (activeRun) abortRun(activeRun, reason)
+  }
+
+  async function transcribe(audioBase64, language) {
+    if (typeof audioBase64 !== 'string' || audioBase64.length === 0) throw httpError(400, '缺少录音数据')
+    if (audioBase64.length > 3_800_000) throw httpError(413, '录音太长了，请控制在约 30 秒以内')
+    const audio = Buffer.from(audioBase64, 'base64')
+    if (audio.byteLength < 44) throw httpError(400, '录音内容为空，请重录')
+    const speech = speechService(ctx)
+    if (!speech?.resolve || !speech?.transcribe) {
+      throw httpError(503, '当前 DSH 没有可用的语音识别服务，请直接打字下指令')
+    }
+    const abort = new AbortController()
+    const timer = setTimeout(() => abort.abort(new Error('timeout')), 45_000)
+    try {
+      const spec = await speech.resolve({
+        audio: new Uint8Array(audio), language: language === 'en' ? 'en' : 'zh',
+      })
+      assertNotDisposed()
+      const transcript = await speech.transcribe(spec, abort.signal)
+      const text = typeof transcript?.text === 'string' ? transcript.text.trim() : ''
+      if (!text) throw httpError(422, '没有识别到语音。请靠近麦克风再说一次，或者直接打字。')
+      return { ...transcript, text }
+    } catch (error) {
+      if (error?.statusCode) throw error
+      if (abort.signal.aborted) throw httpError(504, '语音识别超时。请检查网络后重试，或者直接打字。')
+      throw httpError(502, `语音识别失败：${errorText(error)}。可以检查 DSH 的语音设置，或直接打字。`)
+    } finally {
+      clearTimeout(timer)
+      abort.abort()
+    }
+  }
+
+  function assertNotDisposed() {
+    if (disposed) throw httpError(503, '插件已停用')
+  }
+
+  function status() {
+    return {
+      ok: true,
+      version: VERSION,
+      state: snapshot(),
+      selection: selectionSnapshot(),
+      helper: helper.status?.() ?? { running: false },
+      emergencyKey: EMERGENCY_KEY,
+      speechAvailable: Boolean(speechService(ctx)?.transcribe),
+    }
+  }
+
+  async function dispose() {
+    disposed = true
+    if (activeRun) {
+      activeRun.finished = true
+      clearInterval(activeRun.watchdog)
+      activeRun.controller.abort(new StopRequested('dispose'))
+      activeRun = null
+    }
+    await helper.dispose?.()
+  }
+
+  return {
+    startCommand,
+    stop,
+    transcribe,
+    status,
+    dispose,
+    snapshot,
+    get activeRun() { return activeRun },
+  }
+}
+
+/** Cordis entry: register four same-origin, authenticated Host routes. */
+export function apply(ctx) {
+  const pilot = createPilot(ctx)
+  const routes = [
+    {
+      path: '/api/dsh-desktop-pilot/status',
+      method: 'GET',
+      async handle(req, res) {
+        sendJson(res, 200, pilot.status())
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/transcribe',
+      method: 'POST',
+      async handle(req, res) {
+        const body = await readJsonBody(req)
+        const transcript = await pilot.transcribe(body.audioBase64, body.language)
+        sendJson(res, 200, { ok: true, ...transcript })
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/command',
+      method: 'POST',
+      async handle(req, res) {
+        const body = await readJsonBody(req)
+        const result = pilot.startCommand(body.text)
+        sendJson(res, 200, { ok: true, ...result })
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/stop',
+      method: 'POST',
+      async handle(req, res) {
+        await readJsonBody(req).catch(() => ({}))
+        pilot.stop('user')
+        sendJson(res, 200, { ok: true })
+      },
+    },
+  ]
+
+  for (const route of routes) {
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact',
+      path: route.path,
+      auth: 'required',
+      handler: async (req, res) => {
+        try {
+          if (req.method !== route.method) {
+            res.setHeader?.('Allow', route.method)
+            sendJson(res, 405, { ok: false, error: '此接口不支持这个请求方法' })
+            return
+          }
+          await route.handle(req, res)
+        } catch (error) {
+          const statusCode = Number.isInteger(error?.statusCode) ? error.statusCode : 500
+          sendJson(res, statusCode, { ok: false, error: errorText(error) })
+        }
+      },
+    }))
+  }
+  ctx.effect(() => async () => { await pilot.dispose() })
+}

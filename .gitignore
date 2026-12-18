@@ -1,0 +1,8 @@
+node_modules/
+*.log
+.tmp/
+coverage/
+.env
+.env.*
+.gh_token
+*.tgz

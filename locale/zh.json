@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Desktop Pilot（语音看屏操控）",
+    "description": "用语音给 DSH 下指令，让它看你的 Windows 桌面并逐步点击、输入。带可见的 HUD 和随时急停。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
