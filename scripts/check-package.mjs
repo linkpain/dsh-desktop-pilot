@@ -27,7 +27,7 @@ ok('package identity and public release metadata', () => {
   assert.equal(pkg.license, 'MIT')
   assert.match(pkg.description, /Windows desktop control/)
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes('dsh-plugin'))
-  assert.equal(pkg.repository?.url, 'https://github.com/linkpain/dsh-desktop-pilot.git')
+  assert.equal(pkg.repository?.url, 'git+https://github.com/linkpain/dsh-desktop-pilot.git')
   assert.equal(pkg.homepage, 'https://github.com/linkpain/dsh-desktop-pilot#readme')
   assert.equal(pkg.publishConfig?.access, 'public')
   assert.ok(pkg.files.includes('VALIDATION.md'))

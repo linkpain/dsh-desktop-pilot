@@ -10,7 +10,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/linkpain/dsh-desktop-pilot.git"
+    "url": "git+https://github.com/linkpain/dsh-desktop-pilot.git"
   },
   "publishConfig": {
     "access": "public"

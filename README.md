@@ -68,7 +68,7 @@
 
 要求：DSH Desktop 桌面版（本版本针对 `0.3.0-rc.4` 开发与测试）、Windows、可用的图像输入模型。
 
-**npm（推荐）**：包名为 `dsh-desktop-pilot`，当前版本 `0.1.0`。在 DSH 插件管理中安装该包并启用后，DSH 页面右下角会出现 Desktop Pilot 胶囊（`shell.overlay` 插槽）。发布页：<https://www.npmjs.com/package/dsh-desktop-pilot>；源码：<https://github.com/linkpain/dsh-desktop-pilot>。
+**npm（待发布）**：包名保留为 `dsh-desktop-pilot`，当前版本 `0.1.0`。目前 npm 发布尚未完成，请先从源码仓库获取：<https://github.com/linkpain/dsh-desktop-pilot>。发布后，在 DSH 插件管理中安装该包并启用，DSH 页面右下角会出现 Desktop Pilot 胶囊（`shell.overlay` 插槽）。
 
 **本地 checkout（开发/内测）**：在 DSH 插件管理中把本项目目录 `dsh-desktop-pilot` 作为本地 bundle 安装并启用；或使用 DSH 提供的本地 bundle 安装入口。它是一个标准的 DSH bundle 包，包含 Host 入口、Client 入口、`cordis.patch.yml`、本地化与图标。
 
