@@ -363,20 +363,27 @@ test('dispose aborts an active run and disposes the helper', async () => {
   } finally { rmSync(env.directory, { recursive: true, force: true }) }
 })
 
-test('apply registers four authenticated exact routes with method checks and JSON errors', async () => {
+test('apply registers authenticated exact routes, the event stream and method checks', async () => {
   const routes = new Map()
+  const upgrades = new Map()
   const disposers = []
   const { ctx } = createContext([])
   ctx.webServer = {
     register(route) { routes.set(route.path, route); return () => { routes.delete(route.path) } },
+    registerUpgrade(route) { upgrades.set(route.path, route); return () => { upgrades.delete(route.path) } },
   }
   ctx.effect = function effect(setup) { const disposer = setup(); if (typeof disposer === 'function') disposers.push(disposer) }
-  apply(ctx)
+  apply(ctx, { realtimeConfig: { backend: 'off', available: false } })
   try {
     assert.deepEqual([...routes.keys()].sort(), [
-      '/api/dsh-desktop-pilot/command', '/api/dsh-desktop-pilot/status',
+      '/api/dsh-desktop-pilot/api-key', '/api/dsh-desktop-pilot/command',
+      '/api/dsh-desktop-pilot/settings', '/api/dsh-desktop-pilot/status',
       '/api/dsh-desktop-pilot/stop', '/api/dsh-desktop-pilot/transcribe',
+      '/api/dsh-desktop-pilot/usage',
     ])
+    assert.deepEqual([...upgrades.keys()], ['/api/dsh-desktop-pilot/stream'])
+    assert.equal(upgrades.get('/api/dsh-desktop-pilot/stream').auth, 'required')
+    assert.equal(typeof upgrades.get('/api/dsh-desktop-pilot/stream').handler, 'function')
     for (const route of routes.values()) {
       assert.equal(route.kind, 'exact')
       assert.equal(route.auth, 'required')
@@ -391,10 +398,15 @@ test('apply registers four authenticated exact routes with method checks and JSO
     assert.equal(res.headers['cache-control'], 'no-store')
     const payload = JSON.parse(res.body)
     assert.equal(payload.ok, true)
-    assert.equal(payload.version, '0.1.1')
+    assert.equal(payload.version, '2.0.0')
     assert.equal(payload.state.phase, 'idle')
     assert.equal(payload.emergencyKey, 'F9')
     assert.equal(payload.selection.model, 'fake-vision')
+    assert.equal(payload.voice.available, false)
+    assert.equal(payload.voice.provider, null)
+    assert.equal(payload.voice.listening, false)
+    assert.equal(payload.realtime.available, false)
+    assert.equal(payload.realtime.backend, 'off')
 
     res = response()
     await statusRoute.handler({ method: 'POST' }, res)
@@ -421,5 +433,6 @@ test('apply registers four authenticated exact routes with method checks and JSO
   } finally {
     for (const dispose of disposers.reverse()) await dispose()
     assert.equal(routes.size, 0)
+    assert.equal(upgrades.size, 0)
   }
 })

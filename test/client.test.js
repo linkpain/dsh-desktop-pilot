@@ -69,36 +69,68 @@ test('client factory injects slots and registers the HUD into shell.overlay', ()
   assert.deepEqual({ ...calls[1][1] }, { name: 'shell.overlay', id: 'dsh-desktop-pilot-hud', order: 96 })
   assert.equal(typeof registered, 'function')
   assert.equal(typeof registered(), 'object', 'the registered component can render with the React module contract')
+  assert.deepEqual(calls[2], ['inject', 'settings.section'])
+  assert.equal(calls[3][0], 'register')
+  assert.deepEqual({ ...calls[3][1] }, {
+    name: 'settings.section', id: 'dsh-desktop-pilot-settings', order: 120, label: calls[3][1].label,
+  })
+  assert.equal(calls[3][1].label(), 'Desktop Pilot')
 })
 
 test('collapsed HUD renders an accessible button and localized text without DOM globals', () => {
   const { module } = loadClient('zh-CN')
-  let registered
+  const registered = {}
   module.apply({
-    slots: { inject: (_name, callback) => callback(), register: (_options, component) => { registered = component } },
+    slots: { inject: (_name, callback) => callback(), register: (options, component) => { registered[options.id] = component } },
   })
-  const tree = registered()
+  const tree = registered['dsh-desktop-pilot-hud']()
   const text = textOf(tree)
-  assert.match(text, /Desktop Pilot/)
+  assert.match(text, /开始/)
+  assert.equal(text.includes('Desktop Pilot'), false, 'the launcher shows only the start control')
   assert.equal(text.includes('待命'), false, 'the collapsed pill stays compact while idle')
   const buttons = findButtons(tree)
   assert.equal(buttons.length, 1)
   assert.equal(buttons[0].props.type, 'button')
-  assert.equal(buttons[0].props['aria-expanded'], false)
   assert.equal(buttons[0].props.title, '打开 Desktop Pilot')
-  assert.match(buttons[0].props.className, /dsh-dp-pill/)
+  assert.equal(buttons[0].props['aria-label'], '开始 Desktop Pilot')
+  assert.match(buttons[0].props.className, /dsh-dp-launcher/)
   assert.equal(JSON.stringify(tree).includes('dsh-dp-root'), true)
 })
 
 test('English locale is selected from navigator.language', () => {
   const { module } = loadClient('en-US')
-  let registered
+  const registered = {}
   module.apply({
-    slots: { inject: (_name, callback) => callback(), register: (_options, component) => { registered = component } },
+    slots: { inject: (_name, callback) => callback(), register: (options, component) => { registered[options.id] = component } },
   })
-  const tree = registered()
+  const tree = registered['dsh-desktop-pilot-hud']()
   const buttons = findButtons(tree)
   assert.equal(buttons[0].props.title, 'Open Desktop Pilot')
-  assert.match(textOf(tree), /Desktop Pilot/)
+  assert.equal(buttons[0].props['aria-label'], 'Start Desktop Pilot')
+  assert.match(textOf(tree), /Start/)
+  assert.equal(textOf(tree).includes('Desktop Pilot'), false)
   assert.equal(textOf(tree).includes('打开 Desktop Pilot'), false)
+})
+
+test('settings section component renders a localized page shell', () => {
+  const { module } = loadClient('zh-CN')
+  const registered = {}
+  module.apply({
+    slots: { inject: (_name, callback) => callback(), register: (options, component) => { registered[options.id] = component } },
+  })
+  const tree = registered['dsh-desktop-pilot-settings']()
+  const text = textOf(tree)
+  assert.match(text, /Desktop Pilot 设置/)
+  assert.match(text, /正在读取设置/)
+})
+
+test('client wires Native Live brain mode and plays Realtime audio in the browser', () => {
+  assert.match(source, /event\.type === 'realtime\.audio'/)
+  assert.match(source, /function playRealtimeAudio\(/)
+  assert.match(source, /AudioContext/)
+  assert.match(source, /selectField\('brainMode'/)
+  assert.match(source, /BRAIN_LABELS/)
+  assert.match(source, /dsh-dp-launcher/)
+  assert.match(source, /dsh-dp-livebar/)
+  assert.match(source, /startLive/)
 })

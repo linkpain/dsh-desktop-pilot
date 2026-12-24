@@ -1,0 +1,271 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createVoiceBus } from '../lib/v2/voice.js'
+import { EnergyVad } from '../lib/v2/vad.js'
+import { createDshBatchStt } from '../lib/v2/stt.js'
+import {
+  decodeMediaFrame, encodeMediaFrame, pcm16DurationMs, pcm16ToWav, rmsPcm16,
+} from '../lib/v2/audio.js'
+
+function pcmChunk(ms = 20, value = 12000) {
+  const samples = Math.round(16000 * ms / 1000)
+  const buffer = Buffer.alloc(samples * 2)
+  for (let i = 0; i < samples; i++) buffer.writeInt16LE(value, i * 2)
+  return buffer
+}
+
+function frameFor(pcm, frameSeq = 0, sessionSeq = 1) {
+  return encodeMediaFrame({ kind: 2, sessionSeq, frameSeq, timestamp: frameSeq, payload: pcm })
+}
+
+function createStreamingStt({ finalText = '打开设置', partials = true, onFinish, delay } = {}) {
+  const stats = { sessions: 0, finishes: 0, cancels: 0 }
+  return {
+    id: 'mock-streaming-stt',
+    streaming: true,
+    supportsPartial: true,
+    stats,
+    createSession({ onPartial, signal }) {
+      stats.sessions += 1
+      const chunks = []
+      let cancelled = false
+      return {
+        push(chunk) {
+          if (cancelled) return
+          chunks.push(chunk)
+          if (partials) onPartial?.(`partial:${chunks.length}`)
+        },
+        async finish() {
+          stats.finishes += 1
+          onFinish?.(signal)
+          if (delay) await delay
+          if (cancelled) return ''
+          return typeof finalText === 'function' ? finalText(chunks) : finalText
+        },
+        cancel() {
+          stats.cancels += 1
+          cancelled = true
+        },
+      }
+    },
+  }
+}
+
+function createFakeEngine(activeRun = null) {
+  const published = []
+  const commands = []
+  let run = activeRun
+  return {
+    published,
+    commands,
+    get activeRun() { return run },
+    set activeRun(value) { run = value },
+    publish(type, data) { published.push({ type, data }) },
+    stop(reason) { if (run) run.stopReason = reason },
+    startCommand(text) { commands.push(text); return { runId: `voice-${commands.length}` } },
+    events(type) { return published.filter(event => event.type === type) },
+  }
+}
+
+function waitFor(predicate, { timeout = 2000, message = 'condition not met' } = {}) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now()
+    const timer = setInterval(() => {
+      try {
+        if (predicate()) { clearInterval(timer); resolve() }
+        else if (Date.now() - started > timeout) { clearInterval(timer); reject(new Error(message)) }
+      } catch (error) { clearInterval(timer); reject(error) }
+    }, 5)
+  })
+}
+
+function deferred() {
+  let resolve
+  const promise = new Promise(r => { resolve = r })
+  return { promise, resolve }
+}
+
+test('audio helpers round-trip the 13-byte media header and wrap PCM16 in WAV', () => {
+  const pcm = pcmChunk(10, 1000)
+  const framed = frameFor(pcm, 7, 42)
+  assert.equal(framed.length, 13 + pcm.length)
+  const decoded = decodeMediaFrame(framed)
+  assert.deepEqual({ kind: decoded.kind, sessionSeq: decoded.sessionSeq, frameSeq: decoded.frameSeq, timestamp: decoded.timestamp }, {
+    kind: 2, sessionSeq: 42, frameSeq: 7, timestamp: 7,
+  })
+  assert.deepEqual(decoded.payload, pcm)
+  assert.equal(decodeMediaFrame(Buffer.alloc(4)), null)
+  assert.equal(rmsPcm16(Buffer.alloc(320)), 0)
+  assert.ok(rmsPcm16(pcm) > 0.01)
+  assert.equal(pcm16DurationMs(pcm, 16000), 10)
+  const wav = pcm16ToWav(pcm, { sampleRate: 16000, channels: 1 })
+  assert.equal(wav.length, 44 + pcm.length)
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF')
+  assert.equal(wav.toString('ascii', 8, 12), 'WAVE')
+  assert.equal(wav.readUInt32LE(24), 16000)
+  assert.equal(wav.readUInt16LE(22), 1)
+  assert.equal(wav.readUInt32LE(40), pcm.length)
+})
+
+test('energy VAD reports speech-start and speech-end boundaries', () => {
+  const vad = new EnergyVad({ threshold: 0.02, startMs: 40, endMs: 40 })
+  const speech = pcmChunk(20, 12000)
+  const silence = pcmChunk(20, 0)
+  assert.deepEqual(vad.push(speech), [])
+  assert.deepEqual(vad.push(speech), ['speech-start'])
+  assert.deepEqual(vad.push(speech), [])
+  assert.deepEqual(vad.push(silence), [])
+  assert.deepEqual(vad.push(silence), ['speech-end'])
+  assert.equal(vad.speaking, false)
+})
+
+test('DSH batch STT adapter sends a WAV to speech.resolve and trims the transcript', async () => {
+  const calls = []
+  const speech = {
+    resolve(request) { calls.push(['resolve', request]); return { provider: { id: 'fake' }, ...request } },
+    async transcribe(spec, signal) {
+      calls.push(['transcribe', spec, signal])
+      return { text: '  打开设置  ' }
+    },
+  }
+  const ctx = { get(name) { return name === 'speechToText' ? speech : undefined } }
+  const provider = createDshBatchStt(ctx)
+  assert.equal(provider.id, 'dsh-speech-to-text')
+  assert.equal(provider.streaming, false)
+  assert.equal(provider.supportsPartial, false)
+  const session = provider.createSession({ sampleRate: 16000, channels: 1, language: 'zh' })
+  session.push(Buffer.from([1, 2, 3, 4]))
+  assert.equal(await session.finish(), '打开设置')
+  assert.equal(calls[0][0], 'resolve')
+  assert.ok(calls[0][1].audio instanceof Uint8Array)
+  assert.equal(Buffer.from(calls[0][1].audio).toString('ascii', 0, 4), 'RIFF')
+  assert.equal(calls[0][1].language, 'zh')
+  assert.ok(calls[1][2] instanceof AbortSignal)
+  assert.equal(createDshBatchStt({ get() { return undefined } }), null)
+})
+
+test('DSH batch STT is unavailable when the speech registry has no usable provider', () => {
+  const base = { resolve() {}, transcribe() {} }
+  const create = speech => createDshBatchStt({
+    get(name) { return name === 'speechToText' ? speech : undefined },
+  })
+  assert.equal(create({ ...base, listProviders() { return [] } }), null)
+  assert.equal(create({
+    ...base,
+    snapshot() { return { providers: [{ preparation: { phase: 'unavailable' } }] } },
+  }), null)
+  assert.ok(create({
+    ...base,
+    snapshot() { return { providers: [{ preparation: { phase: 'ready' } }] } },
+  }))
+  assert.ok(create({ ...base, listProviders() { return [{ id: 'fake-provider' }] } }))
+})
+
+test('continuous voice: VAD segments speech, emits partials, then starts a command', async () => {
+  const engine = createFakeEngine()
+  const stt = createStreamingStt({ finalText: '打开设置' })
+  const voice = createVoiceBus({ engine, stt, vad: { startMs: 40, endMs: 40 }, preRollMs: 20 })
+  const connection = {}
+  try {
+    await voice.handleClientEvent(connection, {
+      type: 'voice.start', data: { mode: 'continuous', sampleRate: 16000, channels: 1, sessionSeq: 1 },
+    })
+    assert.equal(voice.status().available, true)
+    assert.equal(voice.status().listening, true)
+    let seq = 0
+    for (let i = 0; i < 3; i++) voice.handleAudio(connection, frameFor(pcmChunk(20, 12000), seq++))
+    await waitFor(() => voice.status().speech === true, { message: 'speech did not start' })
+    assert.equal(engine.events('transcript.partial').length > 0, true)
+    for (let i = 0; i < 2; i++) voice.handleAudio(connection, frameFor(pcmChunk(20, 0), seq++))
+    await waitFor(() => engine.commands.length === 1, { message: 'voice command was not started' })
+    assert.deepEqual(engine.commands, ['打开设置'])
+    const finals = engine.events('transcript.final')
+    assert.equal(finals.length, 1)
+    assert.equal(finals[0].data.text, '打开设置')
+    assert.equal(voice.status().listening, true, 'continuous listening keeps going after an utterance')
+  } finally {
+    await voice.dispose()
+  }
+})
+
+test('speech during an active run stops it and starts the new voice command after it settles', async () => {
+  const gate = deferred()
+  const activeRun = { id: 'run-active', finished: false, promise: gate.promise, stopReason: null }
+  const engine = createFakeEngine(activeRun)
+  const voice = createVoiceBus({
+    engine,
+    stt: createStreamingStt({ finalText: '改去设置' }),
+    vad: { startMs: 40, endMs: 40 },
+    preRollMs: 20,
+  })
+  const connection = {}
+  try {
+    await voice.handleClientEvent(connection, {
+      type: 'voice.start', data: { mode: 'continuous', sampleRate: 16000, channels: 1, sessionSeq: 1 },
+    })
+    let seq = 0
+    for (let i = 0; i < 3; i++) voice.handleAudio(connection, frameFor(pcmChunk(20, 12000), seq++))
+    assert.equal(activeRun.stopReason, 'voice')
+    assert.equal(engine.events('voice.bargein').length, 1)
+    for (let i = 0; i < 2; i++) voice.handleAudio(connection, frameFor(pcmChunk(20, 0), seq++))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(engine.commands, [], 'the new command waits for the stopped run')
+    engine.activeRun = null
+    gate.resolve()
+    await waitFor(() => engine.commands.length === 1, { message: 'new command did not start after barge-in' })
+    assert.deepEqual(engine.commands, ['改去设置'])
+  } finally {
+    await voice.dispose()
+  }
+})
+
+test('push-to-talk finalizes on release; continuous stop without finalize discards the utterance', async () => {
+  const engine = createFakeEngine()
+  const stt = createStreamingStt({ finalText: '按一下', partials: false })
+  const voice = createVoiceBus({
+    engine,
+    stt,
+    vad: { startMs: 40, endMs: 40 },
+    preRollMs: 20,
+  })
+  const connection = {}
+  try {
+    await voice.handleClientEvent(connection, {
+      type: 'voice.start', data: { mode: 'push-to-talk', sampleRate: 16000, channels: 1, sessionSeq: 5 },
+    })
+    let seq = 0
+    voice.handleAudio(connection, frameFor(pcmChunk(20, 8000), seq++, 5))
+    await voice.handleClientEvent(connection, { type: 'voice.stop', data: { finalize: true } })
+    assert.deepEqual(engine.commands, ['按一下'])
+    assert.equal(voice.status().listening, false)
+
+    await voice.handleClientEvent(connection, {
+      type: 'voice.start', data: { mode: 'continuous', sampleRate: 16000, channels: 1, sessionSeq: 6 },
+    })
+    seq = 0
+    for (let i = 0; i < 3; i++) voice.handleAudio(connection, frameFor(pcmChunk(20, 12000), seq++, 6))
+    assert.equal(voice.status().speech, true)
+    await voice.handleClientEvent(connection, { type: 'voice.stop', data: { finalize: false } })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(engine.commands, ['按一下'])
+    assert.equal(stt.stats.cancels >= 1, true)
+    assert.equal(voice.status().listening, false)
+  } finally {
+    await voice.dispose()
+  }
+})
+
+test('voice.start reports that no speech service is available', async () => {
+  const engine = createFakeEngine()
+  const voice = createVoiceBus({ engine, stt: null })
+  try {
+    await voice.handleClientEvent({}, { type: 'voice.start', data: { mode: 'continuous' } })
+    assert.equal(voice.status().available, false)
+    assert.equal(voice.status().listening, false)
+    const errors = engine.events('voice.error')
+    assert.equal(errors.length, 1)
+    assert.equal(errors[0].data.code, 'VOICE_UNAVAILABLE')
+  } finally {
+    await voice.dispose()
+  }
+})

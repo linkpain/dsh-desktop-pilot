@@ -1,0 +1,350 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createRealtimeService } from '../lib/v2/realtime/service.js'
+
+function waitFor(predicate, { timeout = 2000, message = 'condition not met' } = {}) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now()
+    const timer = setInterval(() => {
+      try {
+        if (predicate()) { clearInterval(timer); resolve() }
+        else if (Date.now() - started > timeout) { clearInterval(timer); reject(new Error(message)) }
+      } catch (error) { clearInterval(timer); reject(error) }
+    }, 5)
+  })
+}
+
+class FakeProvider {
+  constructor() {
+    this.name = 'fake-realtime:test'
+    this.connected = false
+    this.closed = false
+    this.audio = []
+    this.frames = []
+    this.texts = []
+    this.toolResults = []
+    this.listeners = new Set()
+  }
+  onEvent(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
+  emit(event) { for (const listener of [...this.listeners]) listener(event) }
+  async connect() { this.connected = true }
+  async close() { this.closed = true; this.connected = false; this.emit({ type: 'closed', manual: true }) }
+  async sendAudio(pcm, rate) { this.audio.push({ pcm: Buffer.from(pcm), rate }) }
+  async sendFrame(frame) { this.frames.push(frame); return true }
+  async sendText(text) { this.texts.push(text) }
+  async sendToolResult(id, name, result) { this.toolResults.push({ id, name, result }) }
+}
+
+function createFakeEngine({ pollPressed = false, pollUserInput = false } = {}) {
+  const published = []
+  const commands = []
+  const helperCalls = []
+  const actions = []
+  let activeRun = null
+  let transcript = ''
+  let poll = pollPressed
+  let frameGeneration = 0
+  const helper = {
+    async request(cmd, args = {}) {
+      helperCalls.push({ cmd, args })
+      if (cmd === 'poll') {
+        const pressed = typeof poll === 'function' ? poll() : poll
+        const userInput = typeof pollUserInput === 'function' ? pollUserInput() : pollUserInput
+        return { ok: true, pressed, userInput }
+      }
+      return { ok: true }
+    },
+  }
+  const perception = {
+    starts: 0,
+    stops: 0,
+    async start() { this.starts += 1 },
+    async stop() { this.stops += 1 },
+    async latest() {
+      frameGeneration += 1
+      return {
+        generation: frameGeneration,
+        width: 800,
+        height: 600,
+        cursor: { x: 1, y: 2 },
+        mime: 'image/jpeg',
+        bytes: Uint8Array.from([1, 2, 3, 4]),
+      }
+    },
+  }
+  const engine = {
+    helper,
+    perception,
+    mode: 'background',
+    published,
+    commands,
+    helperCalls,
+    actions,
+    get activeRun() { return activeRun },
+    set activeRun(value) { activeRun = value },
+    get transcript() { return transcript },
+    publish(type, data) { published.push({ type, data }) },
+    stop(reason) { if (activeRun) activeRun.stopReason = reason; this.lastStopReason = reason },
+    startCommand(goal) { commands.push(goal); return { runId: 'planner-1' } },
+    recordRealtimeAction(record) { actions.push(record); return { step: actions.length, ...record } },
+    recordRealtimeTranscript(text) { transcript = text },
+    events(type) { return published.filter(event => event.type === type) },
+  }
+  return engine
+}
+
+function makeService({ engine = createFakeEngine(), provider = new FakeProvider(), config = {} } = {}) {
+  const fullConfig = {
+    backend: 'gemini',
+    available: true,
+    apiKey: 'test-key',
+    model: 'gemini-live-1',
+    audioRate: 16000,
+    maxFps: 10,
+    speak: false,
+    silenceMs: 300,
+    streaming: true,
+    supportsPartial: true,
+    ...config,
+  }
+  const service = createRealtimeService({
+    engine,
+    config: fullConfig,
+    providerFactory: () => provider,
+    logger: { warn() {} },
+    watchdogIntervalMs: 10,
+  })
+  return { engine, provider, service }
+}
+
+test('RealtimeService starts the provider, shares perception, pumps frames and audio, then stops', async () => {
+  const { engine, provider, service } = makeService()
+  try {
+    assert.equal(service.available, true)
+    assert.equal(service.status().connected, false)
+    await service.start()
+    assert.equal(provider.connected, true)
+    assert.equal(engine.perception.starts, 1)
+    await waitFor(() => provider.frames.length >= 1, { message: 'initial frame was not sent' })
+    await service.sendAudio(Buffer.from([1, 2, 3, 4]), 16000)
+    assert.equal(provider.audio.length, 1)
+    assert.equal(provider.audio[0].rate, 16000)
+    provider.emit({ type: 'audio-output', data: Buffer.from([1, 2, 3, 4]), mimeType: 'audio/pcm;rate=24000' })
+    await waitFor(() => engine.events('realtime.audio').length > 0, { message: 'realtime audio was not published' })
+    const audioEvent = engine.events('realtime.audio')[0].data
+    assert.equal(audioEvent.sampleRate, 24000)
+    assert.equal(audioEvent.dataBase64, Buffer.from([1, 2, 3, 4]).toString('base64'))
+    assert.equal(engine.events('realtime.state').length > 0, true)
+    assert.equal(service.status().connected, true)
+  } finally {
+    await service.stop()
+  }
+  assert.equal(provider.closed, true)
+  assert.equal(engine.perception.stops, 1)
+  assert.equal(service.status().connected, false)
+})
+
+test('RealtimeService executes act/task/say tool calls and records HUD state', async () => {
+  const { engine, provider, service } = makeService()
+  try {
+    await service.start()
+    provider.emit({ type: 'tool-call', id: 'c1', name: 'act', args: { action: 'click', x: 10, y: 20 } })
+    await waitFor(() => provider.toolResults.length === 1, { message: 'act tool result missing' })
+    assert.equal(provider.toolResults[0].id, 'c1')
+    assert.equal(provider.toolResults[0].name, 'act')
+    assert.equal(provider.toolResults[0].result.ok, true)
+    assert.equal(engine.helperCalls.some(call => call.cmd === 'click' && call.args.x === 10 && call.args.mode === 'background'), true)
+    assert.equal(engine.events('overlay').some(event => event.data.kind === 'action' && event.data.step === 1), true)
+    assert.equal(engine.actions.length, 1)
+    assert.equal(engine.actions[0].label, '点击 (10, 20)')
+
+    provider.emit({ type: 'tool-call', id: 'c2', name: 'say', args: { text: '你好' } })
+    provider.emit({ type: 'tool-call', id: 'c3', name: 'task', args: { goal: '打开设置并检查蓝牙' } })
+    await waitFor(() => provider.toolResults.length === 3, { message: 'say/task tool results missing' })
+    assert.deepEqual(engine.commands, ['打开设置并检查蓝牙'])
+    assert.equal(engine.events('say').some(event => event.data.text === '你好'), true)
+    assert.equal(engine.events('realtime.output').some(event => event.data.text === '你好'), true)
+    assert.equal(engine.events('overlay').some(event => event.data.kind === 'answer' && event.data.text === '你好'), true)
+    assert.equal(provider.toolResults.find(item => item.id === 'c3').result.ok, true)
+
+    provider.emit({ type: 'input-transcript', text: '把音量调大', final: true })
+    assert.equal(engine.transcript, '把音量调大')
+    assert.equal(engine.events('transcript.final').some(event => event.data.text === '把音量调大'), true)
+
+    provider.emit({ type: 'usage', usage: { inputTokens: 10, outputTokens: 4, totalTokens: 14, inputAudioTokens: 6, inputImageTokens: 2 } })
+    assert.equal(service.status().usage.totalTokens, 14)
+  } finally {
+    await service.stop()
+  }
+})
+
+test('RealtimeService barge-in stops an active Planner run and tool cancellation drops old work', async () => {
+  const { engine, provider, service } = makeService()
+  const activeRun = { id: 'planner-run', finished: false, promise: Promise.resolve(), stopReason: null }
+  engine.activeRun = activeRun
+  try {
+    await service.start()
+    provider.emit({ type: 'speech-start' })
+    assert.equal(engine.lastStopReason, 'voice')
+    assert.equal(activeRun.stopReason, 'voice')
+    assert.equal(engine.events('voice.bargein').length, 1)
+    provider.emit({ type: 'tool-cancel', ids: ['old-call'] })
+    assert.equal(engine.events('realtime.toolcancelled').length, 1)
+    provider.emit({ type: 'interrupted' })
+    assert.equal(engine.events('voice.bargein').length, 2)
+  } finally {
+    engine.activeRun = null
+    await service.stop()
+  }
+})
+
+test('F9 watchdog stops a Realtime session and reports an emergency stop', async () => {
+  let polls = 0
+  const engine = createFakeEngine({ pollPressed: () => { polls += 1; return polls > 1 } })
+  const provider = new FakeProvider()
+  const service = createRealtimeService({
+    engine,
+    config: { backend: 'gemini', available: true, apiKey: 'test', model: 'gemini-live-1', audioRate: 16000, maxFps: 10, speak: false },
+    providerFactory: () => provider,
+    logger: { warn() {} },
+    watchdogIntervalMs: 5,
+  })
+  await service.start()
+  await waitFor(() => provider.closed, { message: 'F9 did not stop the realtime provider' })
+  assert.equal(engine.events('voice.error').some(event => event.data.code === 'HOTKEY'), true)
+  assert.equal(engine.events('realtime.stopped').some(event => event.data.reason === 'hotkey'), true)
+  assert.equal(engine.perception.stops, 1)
+  await service.stop()
+})
+
+test('RealtimeService guide mode skips input and emits a guide overlay', async () => {
+  const { engine, provider, service } = makeService()
+  engine.mode = 'guide'
+  try {
+    await service.start()
+    assert.equal(service.status().mode, 'guide')
+    provider.emit({ type: 'tool-call', id: 'g1', name: 'act', args: { action: 'click', x: 100, y: 120 } })
+    await waitFor(() => provider.toolResults.length === 1, { message: 'guide act tool result missing' })
+    assert.equal(provider.toolResults[0].result.ok, true)
+    assert.equal(provider.toolResults[0].result.skipped, true)
+    assert.equal(engine.helperCalls.some(call => call.cmd === 'click'), false)
+    assert.equal(engine.events('overlay').some(event => event.data.kind === 'guide' && event.data.mode === 'guide'), true)
+  } finally {
+    await service.stop()
+  }
+})
+
+test('RealtimeService waits for confirmation and blocks a denied high-risk action', async () => {
+  const { engine, provider, service } = makeService()
+  const asked = []
+  engine.confirmAction = async action => {
+    asked.push(action)
+    return { approved: false, cancelled: true, risk: { level: 3, label: '不可逆/对外', reason: 'test' } }
+  }
+  try {
+    await service.start()
+    provider.emit({ type: 'tool-call', id: 'c1', name: 'act', args: { action: 'type', text: 'please send email now' } })
+    await waitFor(() => provider.toolResults.length === 1, { message: 'confirmation failure result missing' })
+    assert.equal(asked.length, 1)
+    assert.equal(asked[0].action, 'type')
+    assert.equal(provider.toolResults[0].result.ok, false)
+    assert.match(provider.toolResults[0].result.error, /确认.*未执行|拒绝/)
+    assert.equal(engine.helperCalls.some(call => call.cmd === 'type'), false)
+    assert.equal(engine.actions.length, 0)
+  } finally {
+    await service.stop()
+  }
+})
+
+test('RealtimeService records the approved risk level in the action log', async () => {
+  const { engine, provider, service } = makeService()
+  engine.confirmAction = async () => ({ approved: true, risk: { level: 2, label: '有副作用', reason: 'test' } })
+  try {
+    await service.start()
+    provider.emit({ type: 'tool-call', id: 'c2', name: 'act', args: { action: 'click', x: 10, y: 20 } })
+    await waitFor(() => provider.toolResults.length === 1, { message: 'approved action result missing' })
+    assert.equal(engine.actions.length, 1)
+    assert.equal(engine.actions[0].risk, 2)
+    assert.equal(engine.actions[0].target, '10,20')
+  } finally {
+    await service.stop()
+  }
+})
+
+test('physical user input interrupts a Realtime action without dropping the session', async () => {
+  let polls = 0
+  const engine = createFakeEngine({ pollUserInput: () => { polls += 1; return polls > 1 } })
+  engine.activeRun = { id: 'planner-run', finished: false, promise: Promise.resolve(), stopReason: null }
+  const provider = new FakeProvider()
+  const service = createRealtimeService({
+    engine,
+    config: { backend: 'gemini', available: true, apiKey: 'test', model: 'gemini-live-1', audioRate: 16000, maxFps: 10, speak: false },
+    providerFactory: () => provider,
+    logger: { warn() {} },
+    watchdogIntervalMs: 5,
+  })
+  try {
+    await service.start()
+    await waitFor(() => engine.events('voice.bargein').some(event => event.data.reason === 'user-input'), {
+      message: 'user input did not interrupt the Realtime action',
+    })
+    assert.equal(engine.lastStopReason, 'user-input')
+    assert.equal(provider.closed, false, 'the Realtime session should stay connected for the next voice turn')
+    assert.equal(service.status().connected, true)
+  } finally {
+    await service.stop()
+  }
+})
+
+test('an unavailable RealtimeService refuses to start', async () => {
+  const engine = createFakeEngine()
+  const service = createRealtimeService({
+    engine,
+    config: { backend: 'off', available: false, reason: '未配置' },
+    providerFactory: () => { throw new Error('should not be called') },
+  })
+  assert.equal(service.available, false)
+  await assert.rejects(() => service.start(), /Realtime 未配置/)
+  assert.equal(engine.perception.starts, 0)
+})
+
+test('RealtimeService disconnects an idle session and reports the reason', async () => {
+  const engine = createFakeEngine()
+  engine.getSettings = () => ({ sessionLimitMinutes: 0, idleDisconnectSeconds: 1 })
+  const provider = new FakeProvider()
+  const service = createRealtimeService({
+    engine,
+    config: { backend: 'gemini', available: true, apiKey: 'test', model: 'gemini-live-1', audioRate: 16000, maxFps: 10, speak: false },
+    providerFactory: () => provider,
+    logger: { warn() {} },
+  })
+  try {
+    await service.start()
+    await waitFor(() => provider.closed, { timeout: 2500, message: 'idle session did not disconnect' })
+    assert.equal(engine.events('voice.error').some(event => event.data.code === 'IDLE_DISCONNECT'), true)
+  } finally {
+    await service.stop()
+  }
+})
+
+test('RealtimeService enforces the per-session time limit', async () => {
+  const engine = createFakeEngine()
+  let clock = Date.now()
+  engine.getSettings = () => ({ sessionLimitMinutes: 1, idleDisconnectSeconds: 0 })
+  const provider = new FakeProvider()
+  const service = createRealtimeService({
+    engine,
+    config: { backend: 'gemini', available: true, apiKey: 'test', model: 'gemini-live-1', audioRate: 16000, maxFps: 10, speak: false },
+    providerFactory: () => provider,
+    logger: { warn() {} },
+    now: () => clock,
+  })
+  try {
+    await service.start()
+    clock += 61_000
+    await waitFor(() => provider.closed, { timeout: 2500, message: 'session limit did not disconnect' })
+    assert.equal(engine.events('voice.error').some(event => event.data.code === 'SESSION_LIMIT'), true)
+  } finally {
+    await service.stop()
+  }
+})

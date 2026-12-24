@@ -5,6 +5,25 @@ import { readFile, unlink } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { HelperClient } from './lib/helper-client.js'
+import { acceptWebSocketUpgrade } from './lib/v2/ws-server.js'
+import { createV2Engine } from './lib/v2/engine.js'
+import { resolveSttProvider } from './lib/v2/stt.js'
+import { createVoiceBus } from './lib/v2/voice.js'
+import { resolveRealtimeConfig } from './lib/v2/realtime/config.js'
+import { createRealtimeService } from './lib/v2/realtime/service.js'
+import { NATIVE_REALTIME_TOOLS } from './lib/v2/realtime/tools.js'
+import {
+  BRAIN_MODES,
+  MODES,
+  REALTIME_BACKENDS,
+  EMERGENCY_KEYS,
+  createSettingsStore,
+  resolveCredential,
+  credentialInfo,
+  setCredential,
+  clearCredential,
+} from './lib/v2/settings.js'
+import { createUsageTracker, hourlyEstimate } from './lib/v2/usage.js'
 import {
   MAX_STEPS,
   SYSTEM_PROMPT,
@@ -20,7 +39,7 @@ const HELPER_SCRIPT = join(here, 'native', 'DesktopPilotHelper.ps1')
 const MAX_BODY_BYTES = 4_500_000
 const EMERGENCY_KEY = 'F9'
 
-export const inject = ['webServer', 'llm', 'attachments', 'agentDefaultModel']
+export const inject = ['webServer', 'llm', 'attachments', 'agentDefaultModel', 'credentials']
 
 class StopRequested extends Error {
   constructor(reason = 'user') {
@@ -448,15 +467,186 @@ export function createPilot(ctx, options = {}) {
   }
 }
 
-/** Cordis entry: register four same-origin, authenticated Host routes. */
-export function apply(ctx) {
-  const pilot = createPilot(ctx)
+/** Cordis entry: same-origin HTTP routes plus the authenticated event stream. */
+export function apply(ctx, options = {}) {
+  const logger = options.logger ?? console
+  const env = options.env ?? process.env
+  const settingsStore = options.settingsStore ?? createSettingsStore({
+    ...(options.settingsPath ? { filePath: options.settingsPath } : {}),
+    logger,
+  })
+  const usageTracker = options.usageTracker ?? createUsageTracker({
+    ...(options.usagePath ? { filePath: options.usagePath } : {}),
+    logger,
+  })
+  const clients = new Set()
+  const engine = createV2Engine(ctx, {
+    ...(options.engine ?? {}),
+    logger,
+    settings: options.engine?.settings ?? settingsStore.get(),
+    usage: options.engine?.usage ?? usageTracker,
+    updateSettings: options.engine?.updateSettings ?? (async patch => settingsStore.update(patch)),
+    hasUi: options.engine?.hasUi ?? (() => clients.size > 0),
+  })
+  const realtimeConfig = options.realtimeConfig ?? resolveRealtimeConfig({ env })
+  const realtime = options.realtime ?? createRealtimeService({
+    engine,
+    config: realtimeConfig,
+    logger,
+    usageTracker,
+    tools: NATIVE_REALTIME_TOOLS,
+    ...(options.realtimeOptions ?? {}),
+  })
+  const voice = createVoiceBus({
+    engine,
+    stt: options.stt ?? resolveSttProvider(ctx),
+    realtime,
+    ...(options.voice ?? {}),
+  })
+  const manageRealtime = !options.realtime
+  let refreshChain = Promise.resolve()
+
+  async function realtimeConfigFromSettings() {
+    const current = settingsStore.get()
+    const geminiApiKey = await resolveCredential(ctx, 'GEMINI_API_KEY', env)
+    const openaiApiKey = await resolveCredential(ctx, 'OPENAI_API_KEY', env)
+    return resolveRealtimeConfig({
+      env,
+      options: {
+        backend: current.brainMode === 'planner' ? 'off' : current.realtimeBackend,
+        geminiApiKey,
+        openaiApiKey,
+        geminiModel: current.geminiModel,
+        openaiModel: current.openaiModel,
+        speak: current.ttsEnabled,
+      },
+    })
+  }
+
+  function refreshRealtime() {
+    if (!manageRealtime || typeof realtime.reconfigure !== 'function') return Promise.resolve()
+    refreshChain = refreshChain.then(async () => {
+      const next = await realtimeConfigFromSettings()
+      await realtime.reconfigure(next)
+    }).catch(error => {
+      logger.warn?.('[dsh-desktop-pilot] realtime refresh failed:', errorText(error))
+    })
+    return refreshChain
+  }
+
+  async function credentialsPayload() {
+    return {
+      gemini: await credentialInfo(ctx, 'GEMINI_API_KEY', env),
+      openai: await credentialInfo(ctx, 'OPENAI_API_KEY', env),
+    }
+  }
+
+  async function settingsPayload() {
+    const current = settingsStore.get()
+    return {
+      ok: true,
+      settings: current,
+      defaults: settingsStore.defaults,
+      schema: { modes: MODES, brainModes: BRAIN_MODES, realtimeBackends: REALTIME_BACKENDS, emergencyKeys: EMERGENCY_KEYS },
+      credentials: await credentialsPayload(),
+      hourly: hourlyEstimate(current),
+      usage: usageTracker.snapshot(),
+      realtime: realtime.status(),
+    }
+  }
+
+  void refreshRealtime()
+  const currentStatus = () => ({ ...engine.status(), voice: voice.status(), realtime: realtime.status() })
+  const broadcast = event => {
+    for (const client of clients) {
+      try { client.sendJson(event) } catch { /* the close handler removes dead clients */ }
+    }
+  }
+  const unsubscribe = engine.subscribe(broadcast)
+  const makeEvent = (type, data = {}) => ({
+    type,
+    id: randomUUID(),
+    session: engine.sessionId,
+    ts: Date.now(),
+    epoch: engine.snapshot().epoch,
+    data,
+  })
+
+  function handleClientEvent(connection, raw) {
+    let message
+    try {
+      message = JSON.parse(raw)
+    } catch {
+      connection.sendJson(makeEvent('error', { message: '事件不是有效的 JSON' }))
+      return
+    }
+    if (!message || typeof message !== 'object' || Array.isArray(message) || typeof message.type !== 'string') {
+      connection.sendJson(makeEvent('error', { message: '事件缺少 type' }))
+      return
+    }
+    const allowed = new Set(['type', 'id', 'session', 'ts', 'epoch', 'data'])
+    const unknown = Object.keys(message).find(key => !allowed.has(key))
+    if (unknown) {
+      connection.sendJson(makeEvent('error', { message: `事件包含未知字段：${unknown.slice(0, 40)}` }))
+      return
+    }
+    const data = message.data && typeof message.data === 'object' && !Array.isArray(message.data) ? message.data : {}
+    try {
+      switch (message.type) {
+        case 'session.create':
+          connection.sendJson(makeEvent('session.created', currentStatus()))
+          break
+        case 'input.text': {
+          const text = typeof data.text === 'string' ? data.text.trim() : ''
+          if (!text) throw httpError(400, '指令不能为空')
+          const rt = realtime.status()
+          const native = engine.getSettings?.()?.brainMode !== 'planner'
+          if (native && rt.connected) {
+            void realtime.sendText(text)
+            connection.sendJson(makeEvent('command.accepted', { runId: null, engine: 'realtime' }))
+          } else {
+            const result = engine.startCommand(text)
+            connection.sendJson(makeEvent('command.accepted', { runId: result.runId, engine: 'planner' }))
+          }
+          break
+        }
+        case 'input.cancel':
+        case 'stop':
+          engine.stop('user')
+          connection.sendJson(makeEvent('ack', { type: message.type }))
+          break
+        case 'ping':
+          connection.sendJson(makeEvent('pong', {}))
+          break
+        case 'confirm.answer':
+          connection.sendJson(makeEvent('ack', {
+            type: message.type,
+            id: typeof data.id === 'string' ? data.id : '',
+            accepted: engine.confirmAnswer(data.id, Boolean(data.approved), data.note),
+          }))
+          break
+        case 'voice.start':
+        case 'voice.stop':
+        case 'voice.cancel':
+          void voice.handleClientEvent(connection, message).catch(error => {
+            connection.sendJson(makeEvent('voice.error', { message: errorText(error), code: 'VOICE_INTERNAL' }))
+          })
+          break
+        default:
+          connection.sendJson(makeEvent('error', { message: `未知事件：${String(message.type).slice(0, 60)}` }))
+      }
+    } catch (error) {
+      const statusCode = Number.isInteger(error?.statusCode) ? error.statusCode : 500
+      connection.sendJson(makeEvent('error', { message: errorText(error), statusCode }))
+    }
+  }
+
   const routes = [
     {
       path: '/api/dsh-desktop-pilot/status',
       method: 'GET',
       async handle(req, res) {
-        sendJson(res, 200, pilot.status())
+        sendJson(res, 200, currentStatus())
       },
     },
     {
@@ -464,8 +654,66 @@ export function apply(ctx) {
       method: 'POST',
       async handle(req, res) {
         const body = await readJsonBody(req)
-        const transcript = await pilot.transcribe(body.audioBase64, body.language)
+        const transcript = await engine.transcribe(body.audioBase64, body.language)
         sendJson(res, 200, { ok: true, ...transcript })
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/settings',
+      method: null,
+      async handle(req, res) {
+        if (req.method === 'GET') {
+          sendJson(res, 200, await settingsPayload())
+          return
+        }
+        if (req.method === 'POST') {
+          const body = await readJsonBody(req)
+          if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, '设置内容必须是 JSON 对象')
+          const patch = body.settings && typeof body.settings === 'object' && !Array.isArray(body.settings) ? body.settings : body
+          for (const key of ['apiKey', 'geminiApiKey', 'openaiApiKey', 'GEMINI_API_KEY', 'OPENAI_API_KEY']) {
+            if (Object.prototype.hasOwnProperty.call(patch, key)) {
+              throw httpError(400, 'API Key 请通过 /api/dsh-desktop-pilot/api-key 单独保存')
+            }
+          }
+          const next = settingsStore.update(patch)
+          engine.applySettings(next)
+          await refreshRealtime()
+          sendJson(res, 200, await settingsPayload())
+          return
+        }
+        res.setHeader?.('Allow', 'GET, POST')
+        sendJson(res, 405, { ok: false, error: '此接口不支持这个请求方法' })
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/api-key',
+      method: 'POST',
+      async handle(req, res) {
+        const body = await readJsonBody(req)
+        const provider = body?.provider === 'openai' ? 'openai' : body?.provider === 'gemini' ? 'gemini' : ''
+        if (!provider) throw httpError(400, 'provider 必须是 gemini 或 openai')
+        const name = provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY'
+        try {
+          if (body.clear === true) await clearCredential(ctx, name)
+          else await setCredential(ctx, name, body.apiKey)
+        } catch (error) {
+          throw httpError(400, errorText(error))
+        }
+        await refreshRealtime()
+        sendJson(res, 200, { ok: true, credentials: await credentialsPayload(), realtime: realtime.status() })
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/usage',
+      method: 'GET',
+      async handle(req, res) {
+        const current = settingsStore.get()
+        sendJson(res, 200, {
+          ok: true,
+          usage: usageTracker.snapshot(),
+          hourly: hourlyEstimate(current),
+          realtime: realtime.status(),
+        })
       },
     },
     {
@@ -473,7 +721,7 @@ export function apply(ctx) {
       method: 'POST',
       async handle(req, res) {
         const body = await readJsonBody(req)
-        const result = pilot.startCommand(body.text)
+        const result = engine.startCommand(body.text)
         sendJson(res, 200, { ok: true, ...result })
       },
     },
@@ -482,7 +730,7 @@ export function apply(ctx) {
       method: 'POST',
       async handle(req, res) {
         await readJsonBody(req).catch(() => ({}))
-        pilot.stop('user')
+        engine.stop('user')
         sendJson(res, 200, { ok: true })
       },
     },
@@ -495,7 +743,7 @@ export function apply(ctx) {
       auth: 'required',
       handler: async (req, res) => {
         try {
-          if (req.method !== route.method) {
+          if (route.method && req.method !== route.method) {
             res.setHeader?.('Allow', route.method)
             sendJson(res, 405, { ok: false, error: '此接口不支持这个请求方法' })
             return
@@ -508,5 +756,41 @@ export function apply(ctx) {
       },
     }))
   }
-  ctx.effect(() => async () => { await pilot.dispose() })
+
+  ctx.effect(() => ctx.webServer.registerUpgrade({
+    path: '/api/dsh-desktop-pilot/stream',
+    auth: 'required',
+    handler(req, socket, head) {
+      const connection = acceptWebSocketUpgrade(req, socket, head)
+      if (!connection) return
+      clients.add(connection)
+      connection.on('close', () => {
+        clients.delete(connection)
+        voice.disconnect(connection)
+      })
+      connection.on('error', () => {
+        clients.delete(connection)
+        voice.disconnect(connection)
+      })
+      connection.on('message', (raw, isBinary) => {
+        if (isBinary) {
+          voice.handleAudio(connection, raw)
+          return
+        }
+        handleClientEvent(connection, raw)
+      })
+      connection.sendJson(makeEvent('session.created', currentStatus()))
+    },
+  }))
+
+  ctx.effect(() => async () => {
+    unsubscribe()
+    await voice.dispose()
+    try { await realtime.stop?.('dispose') } catch { /* ignore */ }
+    for (const client of clients) {
+      try { client.close(1001, 'plugin disposed') } catch { /* ignore */ }
+    }
+    clients.clear()
+    await engine.dispose()
+  })
 }

@@ -1,0 +1,139 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createVoiceBus } from '../lib/v2/voice.js'
+import { encodeMediaFrame } from '../lib/v2/audio.js'
+
+function createRealtime(overrides = {}) {
+  return {
+    started: 0,
+    stopped: 0,
+    audio: [],
+    startError: null,
+    status() { return { available: true, backend: 'gemini', model: 'gemini-live-1', connected: this.started > this.stopped } },
+    async start() {
+      if (this.startError) throw this.startError
+      this.started += 1
+    },
+    async stop() { this.stopped += 1 },
+    async sendAudio(pcm, rate) { this.audio.push({ pcm: Buffer.from(pcm), rate }) },
+    ...overrides,
+  }
+}
+
+function makeBus(realtime) {
+  const published = []
+  const engine = { publish(type, data) { published.push({ type, data }) } }
+  return { voice: createVoiceBus({ engine, stt: null, realtime }), published }
+}
+
+test('VoiceBus routes microphone audio to the Realtime backend instead of STT', async () => {
+  const realtime = createRealtime()
+  const { voice, published } = makeBus(realtime)
+  const connection = {}
+  try {
+    assert.equal(voice.status().available, true)
+    assert.equal(voice.status().provider, 'realtime:gemini')
+    assert.equal(voice.status().streaming, true)
+    await voice.handleClientEvent(connection, {
+      type: 'voice.start',
+      data: { mode: 'continuous', sampleRate: 16000, channels: 1, sessionSeq: 7 },
+    })
+    assert.equal(realtime.started, 1)
+    assert.equal(voice.status().listening, true)
+    const pcm = Buffer.from([1, 2, 3, 4])
+    voice.handleAudio(connection, encodeMediaFrame({ kind: 2, sessionSeq: 7, frameSeq: 0, timestamp: 0, payload: pcm }))
+    assert.equal(realtime.audio.length, 1)
+    assert.deepEqual(realtime.audio[0].pcm, pcm)
+    assert.equal(realtime.audio[0].rate, 16000)
+    await voice.handleClientEvent(connection, { type: 'voice.stop', data: { finalize: false } })
+    assert.equal(realtime.stopped, 1)
+    assert.equal(voice.status().listening, false)
+    assert.equal(published.some(event => event.type === 'voice.state' && event.data.available === true), true)
+  } finally {
+    await voice.dispose()
+  }
+})
+
+test('VoiceBus reports a failed Realtime connection without starting a voice session', async () => {
+  const realtime = createRealtime({ startError: new Error('no key') })
+  const { voice, published } = makeBus(realtime)
+  try {
+    await voice.handleClientEvent({}, {
+      type: 'voice.start',
+      data: { mode: 'continuous', sampleRate: 16000, channels: 1, sessionSeq: 1 },
+    })
+    const error = published.find(event => event.type === 'voice.error')
+    assert.equal(error.data.code, 'REALTIME_FAILED')
+    assert.match(error.data.message, /实时语音连接失败/)
+    assert.equal(voice.status().listening, false)
+  } finally {
+    await voice.dispose()
+  }
+})
+
+test('VoiceBus drops its Realtime session when the provider stops itself', async () => {
+  const listeners = new Set()
+  const published = []
+  const engine = {
+    publish(type, data) {
+      published.push({ type, data })
+      for (const listener of [...listeners]) listener({ type, data })
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+  const realtime = createRealtime()
+  const voice = createVoiceBus({ engine, stt: null, realtime })
+  try {
+    await voice.handleClientEvent({}, {
+      type: 'voice.start',
+      data: { mode: 'continuous', sampleRate: 16000, channels: 1, sessionSeq: 2 },
+    })
+    assert.equal(voice.status().listening, true)
+    engine.publish('realtime.stopped', { reason: 'hotkey' })
+    assert.equal(voice.status().listening, false)
+    assert.equal(published.some(event => event.type === 'voice.state' && event.data.listening === false), true)
+  } finally {
+    await voice.dispose()
+  }
+})
+
+test('Planner brain mode bypasses an available Realtime backend', async () => {
+  const realtime = createRealtime()
+  const stt = { id: 'mock-stt', streaming: false }
+  const engine = { publish() {}, getSettings() { return { brainMode: 'planner' } } }
+  const voice = createVoiceBus({ engine, stt, realtime })
+  try {
+    const status = voice.status()
+    assert.equal(status.brainMode, 'planner')
+    assert.equal(status.native, false)
+    assert.equal(status.provider, 'mock-stt')
+    await voice.handleClientEvent({}, {
+      type: 'voice.start',
+      data: { mode: 'continuous', sampleRate: 16000, channels: 1, sessionSeq: 1 },
+    })
+    assert.equal(realtime.started, 0)
+    assert.equal(voice.status().listening, true)
+  } finally {
+    await voice.dispose()
+  }
+})
+
+test('Native mode reports STT fallback when Realtime is unavailable', async () => {
+  const realtime = createRealtime({ status() { return { available: false, reason: '没有 Realtime 密钥' } } })
+  const stt = { id: 'mock-stt', streaming: false }
+  const engine = { publish() {}, getSettings() { return { brainMode: 'native' } } }
+  const voice = createVoiceBus({ engine, stt, realtime })
+  try {
+    const status = voice.status()
+    assert.equal(status.brainMode, 'native')
+    assert.equal(status.native, false)
+    assert.equal(status.fallback, true)
+    assert.match(status.fallbackReason, /Realtime/)
+    assert.equal(status.provider, 'mock-stt')
+  } finally {
+    await voice.dispose()
+  }
+})

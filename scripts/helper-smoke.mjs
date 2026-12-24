@@ -44,6 +44,15 @@ try {
     console.log('file exists', existsSync(capture.path), 'bytes', capture.path ? (await import('node:fs')).statSync(capture.path).size : 0)
     unlinkSync(capture.path)
   }
+  const watch = await request('watch.start', { fps: 4 })
+  console.log('WATCH.START', JSON.stringify(watch))
+  const frame = await request('frame', { since: -1 })
+  console.log('FRAME', JSON.stringify({ ...frame, path: frame.path ? '<temp jpeg>' : frame.path }))
+  if (frame.path && frame.ok) {
+    console.log('frame exists', existsSync(frame.path), 'bytes', (await import('node:fs')).statSync(frame.path).size)
+    unlinkSync(frame.path)
+  }
+  console.log('WATCH.STOP', JSON.stringify(await request('watch.stop')))
   if (process.argv.includes('--input')) {
     // Moves the pointer only; never clicks or types.
     console.log('MOVE', JSON.stringify(await request('move', { x: ping.screen.width - 20, y: ping.screen.height - 20 })))

@@ -83,12 +83,27 @@ ok('locale metadata is valid for both languages and detail files exist', () => {
 })
 
 ok('JavaScript and PowerShell sources parse', () => {
-  for (const file of ['index.js', 'client.js', 'lib/protocol.js', 'lib/helper-client.js', 'scripts/helper-smoke.mjs']) {
+  for (const file of [
+    'index.js', 'client.js', 'lib/protocol.js', 'lib/helper-client.js',
+    'lib/v2/actions.js', 'lib/v2/engine.js', 'lib/v2/perception.js', 'lib/v2/streaming.js',
+    'lib/v2/settings.js', 'lib/v2/safety.js', 'lib/v2/usage.js',
+    'lib/v2/prompt.js', 'lib/v2/ws-server.js', 'lib/v2/audio.js',
+    'lib/v2/vad.js', 'lib/v2/stt.js', 'lib/v2/voice.js', 'lib/v2/ws-client.js',
+    'lib/v2/realtime/config.js', 'lib/v2/realtime/tools.js', 'lib/v2/realtime/prompt.js',
+    'lib/v2/realtime/provider-base.js', 'lib/v2/realtime/gemini-live.js',
+    'lib/v2/realtime/openai-realtime.js', 'lib/v2/realtime/service.js',
+    'scripts/helper-smoke.mjs', 'scripts/m6-live-smoke.mjs',
+  ]) {
     const result = spawnSync(process.execPath, ['--check', join(root, file)], { encoding: 'utf8' })
     assert.equal(result.status, 0, `${file}: ${result.stderr}`)
   }
   const ps = read('native/DesktopPilotHelper.ps1')
   assert.ok(ps.includes('DesktopPilotNative'), 'native helper C# class is present')
+  assert.ok(ps.includes('DesktopPilotWatcher'), 'native helper has the continuous capture watcher')
+  assert.ok(ps.includes('DesktopPilotOverlay'), 'native helper has the click-through annotation overlay')
+  assert.ok(ps.includes("'watch.start'") && ps.includes("'frame'"), 'native helper exposes watch.start and frame')
+  assert.ok(ps.includes('privacy.configure') && ps.includes('PasswordRects'), 'native helper has the M5 privacy mask and sensitive window gate')
+  assert.ok(ps.includes('sensitive-app') && ps.includes('[password field]'), 'native helper redacts sensitive captures and UIA password names')
   assert.ok(/^[\x00-\x7F]*$/.test(ps), 'PowerShell 5.1 script stays ASCII-safe across Windows codepages')
 })
 
@@ -99,6 +114,14 @@ ok('release bundle contains no credential files or logs', () => {
   }
   assert.equal(files.includes('native'), true)
   assert.equal(read('.gitignore').includes('.gh_token'), true)
+})
+
+ok('design notes are not published to npm', () => {
+  assert.equal(pkg.files.includes('docs'), false, 'files must not include the whole docs directory')
+  assert.equal(pkg.files.includes('docs/V2-DESIGN.zh.md'), false, 'design notes stay out of the npm package')
+  assert.equal(pkg.files.join('\n').includes('V2-DESIGN'), false, 'no design notes in files')
+  assert.equal(pkg.files.includes('docs/DETAIL.md'), true)
+  assert.equal(pkg.files.includes('docs/DETAIL.zh.md'), true)
 })
 
 const failed = checks.filter(check => !check.ok)

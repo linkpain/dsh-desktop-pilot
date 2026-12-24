@@ -1,8 +1,192 @@
-# Desktop Pilot v0.1.0 验证记录
-
-核对日期：2026-12-18（Asia/Shanghai）。本文记录 v0.1.0 的实测；v0.1.1 仅更新版本号与发布后的安装说明，功能代码与 v0.1.0 相同。
+# Desktop Pilot 验证记录
 
 本文件只记录实际执行过的检查，以及仍未被覆盖的部分。「源码已实现」「单元测试通过」「在真实 DSH 中观察到」分开写，不互相替代。
+
+## v2.0.0 M1（2026-12-19）
+
+### 自动化检查
+
+- 在项目根目录执行 `npm run check`（Node v24.22.3 / npm 11.19.1，Windows 11）：**9 项包检查 + 48 个测试全部通过**，0 失败、0 跳过。
+- 新增 21 个测试，覆盖：流式增量 JSON 解析、同一轮 StreamGuard 去重与过期 epoch 拒绝、模型还没写完就已经执行动作、**50 个流式动作各执行一次**、换帧后重新规划、F9 中止挂起模型、停止后后续动作不执行、STOP_PRESSED、动作上限、usage 累加、PerceptionHub 环形缓冲/帧变化等待/临时帧清理、最小 WebSocket 服务的握手与事件往返。
+- `scripts/check-package.mjs` 现在会检查 `lib/v2/*.js` 语法、原生 helper 中 `DesktopPilotWatcher` / `watch.start` / `frame` 存在，并继续保证 `docs/V2-DESIGN.zh.md` 不进 npm 包。
+
+### 原生 helper 连续抓屏
+
+- 用只读脚本向真实 `powershell.exe` helper 发送 `ping` → `watch.start(fps=4)` → `frame` → `frame` → `watch.stop` → `exit`，全部返回 `ok:true`。
+- 抓屏结果为 1920×1080 JPEG；两次 `frame` 之间屏幕未变化时 generation 保持 1（帧差哈希未误报），`frame` 临时文件由调用方删除。
+- 在放行子进程的完整环境里运行更新后的 `scripts/helper-smoke.mjs`（退出码 0）：`ping`、`capture`（约 346 KB JPEG）、`watch.start(fps=4)`、`frame`（1920×1080 JPEG，约 346 KB）、`watch.stop`、`poll` 全部成功。
+
+### 运行中的 DSH
+
+- 插件以本地 link 方式安装在 `desktop` profile。通过插件管理对 `include:dsh-desktop-pilot` 执行 `set_plugin(enabled=true)` 后返回 `application:"applied"`；随后对新路由 `/api/dsh-desktop-pilot/stream` 发起不带凭据的 WebSocket 握手，返回 `HTTP/1.1 401 Unauthorized`（未知路径无响应），说明新升级路由已加载并沿用 `auth: required`。
+- 版本号已升到 `2.0.0`（`package.json`、`client.js` 的 `VERSION`、相关测试断言一致）。
+
+### 尚未验证
+
+- **真实 DSH 中通过 HUD 提交 v2 指令、真实默认视觉模型按 JSON Lines 输出并流式执行的完整链路尚未执行**。计算环境不允许向 DSH 宿主窗口注入输入，本次也没有取得页面会话凭据来自动调用受鉴权路由；因此不能把 v2.0.0 M1 说成已完成真实 E2E。
+- 模型是否稳定遵循 JSON Lines 提示词、真实首击延迟（M1 目标 < 1.2 s）尚未用真实模型实测。
+- 连续抓屏 watcher 在真实长任务中的 CPU/内存占用与长时间稳定性尚未测量。
+- 语音链路仍未端到端实测（与 v0.1.0 相同）。
+- 物理键鼠抢占、L0–L3 安全网关、Realtime 后端、设置页等后续里程碑在 M1 时点尚未实现（后续 M3/M5 已补上）。
+
+---
+
+## v2.0.0 M2（2026-12-20）
+
+2026-12-21 追加：`createDshBatchStt` 现在会检查 DSH `speechToText` 注册表的可用 provider（优先 `snapshot()`，其次 `listProviders()`）；服务存在但没有任何 provider 或 provider 标记为 `unavailable` 时，HUD 不再误启用语音按钮。对应新增 1 个测试，测试总数变为 57；Host 已再次重载，WS 路由仍返回 401。
+
+### 自动化检查
+
+- 在项目根目录执行 `npm run check`（Node v24.22.3 / npm 11.19.1，Windows 11）：**9 项包检查 + 57 个测试全部通过**，0 失败、0 跳过（v1 27 + M1 21 + M2 9）。
+- M2 新增 9 个测试，覆盖：13 字节媒体头/PCM16/WAV/RMS、能量 VAD 的 speech-start/speech-end、DSH `speechToText` batch 适配器（发送 WAV 与语言、裁剪文本）、DSH 语音注册表无可用 provider 时的禁用判断、连续聆听的 VAD 分段 + partial/final + 启动指令、运行中说话触发语音打断并在任务停止后启动新指令、按住说话松开后 finalize、连续聆听停止时丢弃未完成语音、无语音服务时的降级、以及经真实 `apply()` WebSocket 桥接的二进制音频分片集成。
+- `scripts/check-package.mjs` 的语法检查扩展到 `lib/v2/audio.js`、`vad.js`、`stt.js`、`voice.js`。
+
+### 真实环境与尚未验证
+
+- 2026-12-21 通过插件管理对 `include:dsh-desktop-pilot` 再次执行 `set_plugin(enabled=true)` 重载包含语音注册表检查的 M2 代码（`application:"applied"`）；随后 `/api/dsh-desktop-pilot/stream` 未认证握手仍返回 `401 Unauthorized`，说明 Host 的 v2 代码已加载且升级路由正常。
+- 当前 DSH desktop profile 没有启用/配置 `speechToText` 服务（官方可选语音 Bundle 未安装/未启用），因此 `status.voice.available` 为 `false`：HUD 会禁用语音按钮并提示“当前没有可用的语音识别服务，请直接打字下指令”，不再让用户录完才收到 503。**没有真实的麦克风 → VAD → STT → 指令链路实测。**
+- DSH batch STT 适配器只用假 `speechToText` 服务做了单元测试；streaming partial 仅用 mock streaming provider 测试。真实 streaming STT / 真实延迟验收在 M6（或 M3 Realtime 接入后）进行。
+- 浏览器的真实 `AudioContext`、`ScriptProcessorNode`、麦克风权限与降采样路径尚未在真实页面中测试；当前只验证了代码加载和 WebSocket 集成。
+- 语音阈值（`threshold` / `startMs` / `endMs`）是初始值，需要真实麦克风和环境噪声下调整。
+
+---
+
+## v2.0.0 M3（2026-12-21）
+
+### 自动化检查
+
+- `npm run check`（Node v24.22.3 / npm 11.19.1，Windows 11）：**9 项包检查 + 71 个测试全部通过**，0 失败、0 跳过（v1 27 + M1 21 + M2 9 + M3 14）。
+- M3 新增 14 个测试，覆盖：
+  - 自研 `WebSocketClient` 的握手自定义头、JSON/二进制往返；
+  - Gemini Live provider 的 setup（工具、会话恢复、上下文压缩）、音频/帧/工具响应构造、toolCall/转写/usage 解析，以及带 `sessionResumption` handle 的自动重连；
+  - OpenAI Realtime provider 的 session.update、24 kHz 音频重采样、`input_image` 项、工具结果 + `response.create`、事件归一化、旧图像项清理；
+  - RealtimeService 的 provider 启动、PerceptionHub 引用、帧泵、音频转发、act/task/say 工具调用、语音打断、tool-cancel、F9 watchdog、无配置拒绝启动；
+  - VoiceBus 将音频路由到 Realtime、连接失败降级，以及 Realtime 自行停止时清理 voice 会话；
+  - 环境变量配置解析（Gemini / OpenAI / off / 缺 Key）。
+
+### 运行状态与尚未验证
+
+- 2026-12-21 通过 `plugin_manager` 对 `include:dsh-desktop-pilot` 重新执行 `set_plugin(enabled=true)`（`application:"applied"`）加载 M3 代码；`/api/dsh-desktop-pilot/stream` 未认证握手仍返回 `401 Unauthorized`。
+- 当前会话/DSH 未配置 `GEMINI_API_KEY` 或 `OPENAI_API_KEY`，所以 Realtime 配置为 off、`status.realtime.available=false`，HUD 底部显示“实时语音：未配置”。**没有真实 Gemini Live / OpenAI Realtime 连接、工具调用、音频输入输出、重连或费用验证。**
+- M3 的业务逻辑和消息构造只由 fake socket / fake provider / fake helper 测试覆盖；真实 endpoint、模型 ID（默认 `gemini-live-1` / `gpt-realtime-2.1`）、`responseModalities`、OpenAI schema 与 Gemini resumption 行为需要在 M6 用真实 Key 校验。
+- 客户端目前只显示 Realtime 输出转写，不播放模型音频；默认 `speak=false`。若目标 Gemini/OpenAI 模型只支持音频输出，需要在 M6 调整。
+- M3 时点尚未实现设置页/凭据 UI；M5 已补上并保留环境变量回退，见下方 M5 记录。
+
+---
+
+## v2.0.0 M4（2026-12-22）
+
+### 自动化检查
+
+- `npm run check`（Node v24.22.3 / npm 11.19.1，Windows 11）：**9 项包检查 + 79 个测试全部通过**，0 失败、0 跳过（v1 27 + M1 21 + M2 9 + M3 14 + M4 8）。
+- M4 新增 8 个测试：
+  - `test/v2-actions.test.js`（3）：`background` / `drive` / `guide` / `dry-run` 模式归一化与未知值回退；guide 与 dry-run 不向 helper 发送输入；点击、拖动、等待动作的覆盖层投影和空值。
+  - `test/v2-engine.test.js`（3）：guide 模式只显示标注不注入输入；dry-run 不注入输入也不绘制动作覆盖层；物理键鼠输入中止运行中的任务并标记为用户接管。
+  - `test/v2-realtime-service.test.js`（2）：Realtime 的 guide 模式跳过输入并发出 guide 覆盖层；物理用户输入中止 Planner 动作、发出 `voice.bargein`，但保持 Realtime 会话连接，供下一轮语音继续使用。
+- `scripts/check-package.mjs` 的语法检查已覆盖 `lib/v2/actions.js`，并检查 helper 中存在 `DesktopPilotOverlay` 与 `overlay.show`；包仍为 `dsh-desktop-pilot@2.0.0`。
+
+### 后台模式与覆盖层的真实 helper 验证
+
+- 使用独立的 WinForms 靶窗口验证 helper 的 background 路径。该靶窗口的 UIA `FromPoint` 只返回 Pane、没有可用 pattern，因此本次实际走的是 Win32 回退路径：按钮用 `BM_CLICK` 触发，文本框用 `MessageLeftClick` + `SendText` 输入。结果由靶窗口自己写入文件（按钮 `clicked.txt`、文本框内容）；helper 自身的输入被标记抑制，`poll.userInput` 保持 `false`。UIA `Invoke` / `ValuePattern` 等模式分支未在这个靶窗口命中。
+- 用独立 PowerShell 进程发送真实的 `mouse_event` 相对移动 1px，真实 helper 的 `poll` 从基线 `userInput:false` 变为 `userInput:true`；随后恢复光标位置。这验证了外部物理输入检测本身，不代表已通过 HUD 完成一次真实接管。
+- 覆盖层验证使用临时调试副本 helper（去掉 `WDA_EXCLUDEFROMCAPTURE`，便于把覆盖层截进图里）：分别捕获 action、guide、answer 覆盖层，并通过与基线的区域像素差异确认已绘制。生产 helper 保留 `WDA_EXCLUDEFROMCAPTURE`，因此正常截图不会把覆盖层再次提供给模型。
+- 点击穿透：在真实按钮中心显示覆盖层后执行一次 drive 点击，靶窗口写入 `clicked.txt`；覆盖层显示前后焦点元素保持不变。该验证只说明覆盖层不拦截输入、不抢焦点，不等于所有应用/控件组合均已验证。
+- 覆盖层的视觉样式没有经过人工目视确认；本次只做了像素差异与区域统计。生产 helper 与调试副本分开，调试副本只存在于临时目录，不随包发布。
+
+### 运行中的 DSH
+
+- 2026-12-22 通过 `plugin_manager` 对 `include:dsh-desktop-pilot` 先停用再启用，两次均返回 `application:"applied"`、`changed:true`，以加载包含 M4 代码的 Host。随后未认证的 `GET /api/dsh-desktop-pilot/status` 与 WebSocket 升级 `/api/dsh-desktop-pilot/stream` 均返回 `401`。
+
+### 尚未验证
+
+- **真实 DSH 中通过 HUD/语音触发 M4 任务、观察覆盖层并验证默认 background 动作的完整链路尚未执行**。后台点击/输入、覆盖层绘制、点击穿透和物理输入检测是在独立 helper + WinForms 靶窗口上验证的；不能把 M4 说成已完成真实 DSH E2E。
+- 未在实际应用上验证更复杂的 UIA 树、虚拟化列表、网页控件、拖动、右键、双击滚动、管理员窗口或多屏场景。background 模式的输入能力有明确限制，见 README 与设计文档。
+- 未通过真实 Realtime 模型触发 M4 工具调用；Gemini Live / OpenAI Realtime 的真实连接、模型输出、重连与用量仍留待 M6。
+- 覆盖层在 DPI 缩放、多显示器、全屏应用和远程桌面下的显示/穿透尚未验证；视觉样式需要人工审阅。
+- 设置页、运行模式切换 UI、风险确认流、敏感窗口遮罩、额度/花费面板在 M4 时点尚未实现；M5 已补上（见下节），真实账单校准仍属 M6。
+
+---
+
+## v2.0.0 M5（2026-12-22）
+
+### 自动化检查
+
+- `npm run check`（Node v24.22.3 / npm 11.19.1，Windows 11）：**9 项包检查 + 92 个测试全部通过**，0 失败、0 跳过，退出码 0。相对 M4 的 79 项新增 13 项测试。
+- M5 新增/扩展覆盖：设置归一化与 JSON 持久化、API Key 不写入设置文件且只返回掩码、DSH `credentials` 优先于环境变量、usage 按 token 模态估价与月度账本、L0–L3 风险分类与 L2 可选确认、首次推流授权、拒绝确认后不执行动作、Realtime 的高风险动作确认/会话时长与空闲断连、隐私配置同步与隐私配置失败时在抓帧前终止、无坐标 type/key 通过前台焦点元素识别敏感窗口、Host 设置/凭据/usage 路由及 HUD 设置页渲染。
+- `scripts/check-package.mjs` 的语法检查扩展到 `lib/v2/settings.js`、`safety.js`、`usage.js`，并检查原生 helper 中存在 `privacy.configure` / `PasswordRects` / `sensitive-app` / `[password field]`；发布包仍为 `dsh-desktop-pilot@2.0.0`，`docs/V2-DESIGN.zh.md` 不进入 npm 包。
+- 设置/凭据/usage 的客户端与 Host 路由只由 fake helper、fake model、fake credentials 和真实的 `apply()` 路由集成测试覆盖；这些测试不连接真实 provider、不读取真实 Key。
+
+### 原生 helper 的隐私与安全主路径
+
+用独立 WinForms 靶窗口和真实 `powershell.exe` helper（临时脚本在 `D:\AI\AI-KU\DeepSeek\work\m5-tmp`，不随包发布）复测：
+
+- `ping` 返回 `monitor:0`、`screens:1`；`privacy.configure` 正常接受应用名单和 `redactPasswords:true`。
+- 敏感窗口标题 `Bitwarden Test Vault` 位于前台时，`capture` 返回 `ok:true, blocked:true, sensitive:true, reason:"sensitive-app"` 且**没有生成截图路径**。
+- 受控密码窗口中，UIA 在密码框上报 `name:"[password field]"`、`password:true`，可见文本仍为普通名称；`capture` 返回 `redacted:true`，截图对应密码框区域（310,426–685,452）的像素全为 `(0,0,0)`。密码框的 Win32/UIA 两种检测路径与此前的 UIA Name 脱敏均已接入。
+- 已复测无坐标的 `uia.info`（`type`/`key` 场景）：返回前台窗口 `DP Focus Test`、`point:null` 和当前焦点元素（可见文本框），不再回退到屏幕左上角；该路径用于在无点击坐标时判断当前焦点是否位于敏感窗口。
+- 本次验证机只有一块显示器；`watch.start(monitor)`、`capture({monitor})` 的参数传递只做了单屏验证。靶窗口是标准 WinForms 控件，不代表隐藏密码控件、非标准自绘控件或第三方应用都能被识别。
+
+### 运行中的 DSH
+
+- 2026-12-22 通过 `plugin_manager` 对 `include:dsh-desktop-pilot` 先停用再启用，两次均返回 `application:"applied"`、`changed:true`，加载包含 M5 代码的 Host。随后未认证的 `GET /api/dsh-desktop-pilot/status`、`/settings`、`/usage`、`/api-key` 和 WebSocket 升级 `/api/dsh-desktop-pilot/stream` 均返回 `401`，确认新路由已注册且沿用鉴权要求。
+- **没有在真实 DSH 中点击/操作设置页、保存真实 API Key 或验证 `ctx.credentials` 的实际读写**：当前环境不能向 DSH 宿主窗口注入输入，且本次没有页面会话凭据来调用受鉴权路由；`settings.section` 的注册与设置表单由 Client 单元测试和 fake 路由测试覆盖。HUD 的 `/settings`、`/api-key` 路由在真实 DSH 下仅验证到“未认证返回 401”。
+
+### 尚未验证
+
+- 真实 Gemini Live / OpenAI Realtime、真实 STT/TTS 与真实 DSH `speechToText` 仍留待 M6；真实 API 用量与费用（含 DSH 默认 Planner 的套餐内记账）尚未校准，面板数字是本地估算。
+- `deciderKind`、`sttKind`、Key 测试连接、诊断导出目前只有配置持久化/展示或单元测试覆盖，未接入运行路径；`ttsEnabled` 已在 Native Live 接入 Realtime 音频输出；`emergencyKey` 的设置只影响显示，helper 仍同时支持 F9 和 Esc×2。
+- 真实多显示器（尤其主屏左侧/上方的负坐标副屏）、DPI 混合缩放、全屏应用和真实第三方敏感应用中的遮罩仍待验证。
+
+---
+
+## v2.0.0 M6（2026-12-23）· 未完成（用户暂不提供 Key）
+
+### 已执行
+
+- `npm run check`（Node v24.22.3 / npm 11.19.1，Windows 11）：**9 项包检查 + 92 个测试全部通过**，0 失败、0 跳过，退出码 0。相对 M5 测试数不变；本次把 `test/v2-realtime-providers.test.js` 中的 Gemini 消息断言更新为 `realtimeInput.audio/video`。
+- 核对 2026-12 公开文档：`gemini-live-1` 于 2026-12-16 GA，`gpt-realtime-2.1` 为当前 OpenAI Realtime 模型；`lib/v2/usage.js` 的 Gemini/OpenAI 费率与官方价目一致（仍只是本地估算，不是账单）。
+- `node scripts/m6-live-smoke.mjs` 在**无 Key**环境下的行为已验证：不联网，提示“M6 真实 API 联调未执行”，退出码 2；`node --check` 通过。
+- `npm run check` 的语法清单已加入 `scripts/m6-live-smoke.mjs`。
+
+### 协议修正（未经真实 endpoint 验证）
+
+- `lib/v2/realtime/gemini-live.js`：音频改发 `realtimeInput.audio`（16 kHz PCM），屏幕帧改发 `realtimeInput.video`（JPEG）；不再发已弃用的 `realtimeInput.mediaChunks`。模型仍通过 `setup` 配置 `generationConfig`、`inputAudioTranscription`、`tools`、`contextWindowCompression` 与 `sessionResumption`。
+- `scripts/m6-live-smoke.mjs`（仓库内运行 `node scripts/m6-live-smoke.mjs`，不随 npm 包发布）：仅从环境变量读 Key，连接指定 provider 并发送一轮文本，输出 `READY/TEXT/USAGE`；不接收命令行 Key，不打印 Key，不发送音频/画面，不调用工具。
+
+### 尚未验证 / 阻塞
+
+- **当前环境没有 `GEMINI_API_KEY` 或 `OPENAI_API_KEY`**，用户明确选择“暂时不提供 Key”；真实 Gemini Live / OpenAI Realtime 鉴权、连接、模型 ID、`responseModalities`、音视频输入、服务端 VAD、工具调用、打断、重连、限流、usage 与费用**均未执行**。
+- 真实 STT（DSH `speechToText` 或 streaming provider）仍未验证；M2 的语音链路仍只有单元测试/mock 覆盖。
+- 文本冒烟脚本尚未对真实 provider 执行，不能作为“已支持”的证据；MiniSkydive 的 0..1000 坐标归一化、代理与上下文续连仅作参考，尚未移植/验证。
+- 因此 M6 不能记为完成，Gemini Live / OpenAI Realtime / STT 继续标为**未验证/实验**。待用户提供 Key 后，按 README「M6 真实 API 联调」列出的项目逐项执行并更新本节。
+
+---
+
+## v2.0.0 Native Live（2026-12-23）
+
+### 自动化检查
+
+- 在项目根目录执行 `npm run check`（Node v24.22.3 / npm 11.19.1，Windows 11）：**9 项包检查 + 98 个测试全部通过**，0 失败、0 跳过。相对 M5 新增 6 个测试。
+- Native Live 增量覆盖：`brainMode` / `ttsEnabled` 默认值与设置持久化、Native Live 在 Realtime 已连接时把音频和键入指令直送 Realtime、Realtime 输出音频事件与媒体头、Native Live 工具列表只保留 `act` / `say`、Gemini / OpenAI 的 AUDIO 输出模态、Planner 模式与无 Realtime 时的 DSH 模型回退、客户端 WebAudio 回放源码路径。
+- HUD 改为左下角「开始」按钮，点击后在窗口上方中央显示语音波浪条；Client 测试覆盖折叠态只显示开始按钮、中英文标签、源码中的 `dsh-dp-launcher` / `dsh-dp-livebar` / `startLive`，以及 Realtime 音频回放路径。真实浏览器视觉与点击交互仍未验证。
+- 原生 helper 未在本轮改动；M4/M5 的后台、覆盖层、隐私、多屏参数验证结果仍然有效。当前没有真实 `GEMINI_API_KEY` / `OPENAI_API_KEY`，因此 Native Live 的真实 API 连接、AUDIO 模式、工具调用、浏览器实际播放、回声、服务端 VAD 打断、重连与延迟均未验证。
+
+### 运行中的 DSH
+
+- 2026-12-23 通过 `plugin_manager` 对 `include:dsh-desktop-pilot` 先停用再启用，两次均返回 `application:"applied"`、`changed:true`，加载包含 Native Live 的 Host。随后未认证的 `GET /api/dsh-desktop-pilot/status` 与 `/api/dsh-desktop-pilot/stream` 均返回 `401`，确认路由已加载并仍受鉴权保护。
+- 没有向真实 DSH 页面注入输入，也没有可用的 Realtime Key；HUD 的音频播放与设置页的新选项只由源码/单元测试覆盖，不能算真实浏览器验证。DSH 页面需要刷新后才会加载新的 Client 模块。
+
+### 尚未验证 / 阻塞
+
+- **没有真实 Key**：Native Live 的 Gemini Live / OpenAI Realtime 连接、音频输出、`act`/`say` 工具、服务端 VAD 打断、键入直连、重连、限流与费用均未实测；仍不能把 Native Live 说成“已经可用”。
+- 没有真实 DSH 麦克风/语音服务；当前环境没有可用的 `speechToText`，无 Realtime 时的语音回退会禁用语音按钮，打字由 DSH 当前模型处理。
+- Native Live 仍不是 30 FPS 连续视频或 Skydive 的等价实现：只在 provider 的推流上限内送帧，planner 模式仍按轮截图；没有在模型说话中途实时早执行（early action）或真正的双工工具并发验证。
+
+---
+
+# 附录：v0.1.0 验证记录（2026-12-18）
+
+核对日期：2026-12-18（Asia/Shanghai）。以下内容记录 v0.1.0 的实测；v0.1.1 仅更新版本号与发布后的安装说明，功能代码与 v0.1.0 相同。
 
 ## 环境
 
