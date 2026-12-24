@@ -6,7 +6,7 @@
 
 > **独立项目声明**：本项目与 OpenAI 无关，不是 Skydive 的移植、反向工程或官方产品。名字中的 Desktop Pilot 是本项目自己的命名。它也不承诺与实时音视频直驱的产品具有相同的延迟或体验。
 
-## 当前状态（v2.0.0 · M1–M5 与 Native Live 已落地；M6 真实 API 联调未完成）
+## 当前状态（v2.0.1 · M1–M5 与 Native Live 已落地；M6 真实 API 联调未完成）
 
 | 项目 | 状态 |
 |---|---|
@@ -84,7 +84,7 @@ HUD 和顶部语音波浪条会显示当前阶段、转写文本、最近执行�
 
 要求：DSH Desktop 桌面版（本版本针对 `0.3.0-rc.4` 开发与测试）、Windows、可用的图像输入模型。
 
-**npm**：已发布的最新版本仍是 [dsh-desktop-pilot@0.1.1](https://www.npmjs.com/package/dsh-desktop-pilot/v/0.1.1)。**v2.0.0 正在本地开发中，尚未发布到 npm**；不要从 npm 安装 2.0.0，直到发布说明更新。
+**npm**：已发布 [dsh-desktop-pilot@2.0.1](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.0.1)（latest）；`docs/V2-DESIGN.zh.md` 只保留在 GitHub，不在 npm 包内。
 
 **本地 checkout（开发/内测）**：在 DSH 插件管理中把本项目目录 `dsh-desktop-pilot` 作为本地 bundle 安装并启用；或使用 DSH 提供的本地 bundle 安装入口。它是一个标准的 DSH bundle 包，包含 Host 入口、Client 入口、`cordis.patch.yml`、本地化与图标。更新本地代码后，用插件管理重新启用/重载该插件；HUD 客户端代码在页面刷新后加载。
 
