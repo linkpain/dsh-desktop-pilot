@@ -1455,9 +1455,10 @@ test('one run passes an observed reference between apps, without exposing it in 
 })
 
 test('app actions never switch through dialogs, unidentified apps, wrong windows or extra arguments', async () => {
-  for (const scenario of ['modal', 'unrequested', 'args', 'unexpected', 'bad id', 'switch-only']) {
+  for (const scenario of ['modal', 'unrequested', 'args', 'unexpected', 'resampled', 'bad id', 'switch-only']) {
     const env = makeEnv({
       frames: [{ ...makeFrame(1), foregroundHwnd: 30, dialog: scenario === 'modal' ? { id: 'd' } : null },
+        ...(scenario === 'resampled' ? [{ ...makeFrame(1), foregroundHwnd: 42, app: 'edge' }] : []),
         { ...makeFrame(2, [7]), foregroundHwnd: 43, app: 'chrome' }],
       scripts: [JSON.stringify({ action: 'switch_app', app: scenario === 'bad id' ? 'cmd' : 'edge',
         ...(scenario === 'args' ? { path: 'bad' } : {}) })],
@@ -1474,7 +1475,7 @@ test('app actions never switch through dialogs, unidentified apps, wrong windows
       env.engine.startCommand(scenario === 'unrequested' ? 'read text' : '切到 Edge')
       await env.engine.activeRun.promise
       assert.equal(env.engine.snapshot().phase, 'error', scenario)
-      assert.equal(env.helper.calls.filter(x => x.cmd === 'app.activate').length, ['unexpected', 'switch-only'].includes(scenario) ? 1 : 0)
+      assert.equal(env.helper.calls.filter(x => x.cmd === 'app.activate').length, ['unexpected', 'resampled', 'switch-only'].includes(scenario) ? 1 : 0)
       assert.equal(env.images.length, 1)
     } finally { await env.engine.dispose() }
   }
