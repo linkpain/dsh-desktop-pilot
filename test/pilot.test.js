@@ -378,7 +378,7 @@ test('apply registers authenticated exact routes, the event stream and method ch
   try {
     assert.deepEqual([...routes.keys()].sort(), [
       '/api/dsh-desktop-pilot/api-key', '/api/dsh-desktop-pilot/command',
-      '/api/dsh-desktop-pilot/models', '/api/dsh-desktop-pilot/pause',
+      '/api/dsh-desktop-pilot/displays', '/api/dsh-desktop-pilot/models', '/api/dsh-desktop-pilot/pause',
       '/api/dsh-desktop-pilot/probe', '/api/dsh-desktop-pilot/resume',
       '/api/dsh-desktop-pilot/settings', '/api/dsh-desktop-pilot/status',
       '/api/dsh-desktop-pilot/stop', '/api/dsh-desktop-pilot/transcribe',
@@ -401,7 +401,7 @@ test('apply registers authenticated exact routes, the event stream and method ch
     assert.equal(res.headers['cache-control'], 'no-store')
     const payload = JSON.parse(res.body)
     assert.equal(payload.ok, true)
-    assert.equal(payload.version, '2.2.1')
+    assert.equal(payload.version, '2.3.1')
     assert.equal(payload.state.phase, 'idle')
     assert.equal(payload.emergencyKey, 'F9')
     assert.equal(payload.selection.model, 'fake-vision')

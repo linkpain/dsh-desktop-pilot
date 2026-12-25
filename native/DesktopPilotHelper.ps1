@@ -16,7 +16,7 @@ Add-Type -AssemblyName WindowsBase
 $script:sensitiveApps = @('password', 'credential', 'payment', 'checkout', 'bank', 'wallet', 'security', 'sign in', 'login')
 $script:redactPasswords = $true
 
-Add-Type -TypeDefinition @'
+$nativeSource = @'
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -485,25 +485,34 @@ public static class DesktopPilotWatcher
     public static string LastError { get { lock (gate) { return lastError == null ? "" : lastError.Message; } } }
     public static int Monitor { get { lock (gate) { return monitorIndex; } } }
 
+    static string layout;
+    static volatile bool invalidLayout;
+    public static string Layout { get { return layout; } }
+
     public static Rectangle BoundsFor(int index)
     {
-        System.Windows.Forms.Screen primary = System.Windows.Forms.Screen.PrimaryScreen;
-        if (index <= 0 || primary == null) return primary.Bounds;
-        int current = 1;
-        foreach (System.Windows.Forms.Screen screen in System.Windows.Forms.Screen.AllScreens)
-        {
-            if (screen.Primary) continue;
-            if (current == index) return screen.Bounds;
-            current++;
+        DesktopPilot.Display screen;
+        try { screen = DesktopPilot.Display.At(index); }
+        catch {
+            if (running) invalidLayout = true;
+            throw;
         }
-        throw new ArgumentOutOfRangeException("index", "Selected monitor is unavailable");
+        if (running && (invalidLayout || screen.Key != layout)) {
+            invalidLayout = true;
+            throw new InvalidOperationException("DISPLAY_CHANGED");
+        }
+        return screen.Bounds;
     }
 
-    public static void Start(int fps, int monitor)
+    public static void Start(int fps, int monitor, string expected)
     {
-        BoundsFor(monitor);
+        string key = DesktopPilot.Display.At(monitor).Key;
+        if ((!String.IsNullOrEmpty(expected) && key != expected) ||
+            (running && (invalidLayout || layout != key))) throw new InvalidOperationException("DISPLAY_CHANGED");
         if (running && monitorIndex == monitor && targetFps == Math.Max(1, Math.Min(30, fps))) return;
         if (running) Stop();
+        layout = key;
+        invalidLayout = false;
         targetFps = Math.Max(1, Math.Min(30, fps));
         monitorIndex = Math.Max(0, monitor);
         lastError = null;
@@ -550,7 +559,8 @@ public static class DesktopPilotWatcher
 
     static void Loop()
     {
-        while (running)
+        DesktopPilot.Display.PhysicalPixels();
+        while (running && Thread.CurrentThread == worker)
         {
             Stopwatch timer = Stopwatch.StartNew();
             try
@@ -565,7 +575,7 @@ public static class DesktopPilotWatcher
                 string hash = HashBitmap(bitmap);
                 lock (gate)
                 {
-                    if (!running) { bitmap.Dispose(); break; }
+                    if (!running || Thread.CurrentThread != worker) { bitmap.Dispose(); break; }
                     if (hash != lastHash) { generation++; lastHash = hash; }
                     if (latest != null) latest.Dispose();
                     latest = bitmap;
@@ -615,7 +625,9 @@ public static class DesktopPilotWatcher
         }
     }
 }
-'@ -ReferencedAssemblies 'System.Drawing','System.Windows.Forms','System.Core'
+'@
+$displaySource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'DesktopPilotDisplay.cs'))
+Add-Type -TypeDefinition ($nativeSource + [Environment]::NewLine + $displaySource) -ReferencedAssemblies 'System.Drawing','System.Windows.Forms','System.Core'
 
 Add-Type -TypeDefinition @'
 using System;
@@ -627,6 +639,8 @@ using System.Windows.Forms;
 
 public static class DesktopPilotOverlay
 {
+    // Compiled separately from the capture helper.
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     private static readonly object Gate = new object();
     private static OverlayForm form;
     private static Thread thread;
@@ -647,6 +661,10 @@ public static class DesktopPilotOverlay
             {
                 try
                 {
+                    try {
+                        if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
+                            SetThreadDpiAwarenessContext(new IntPtr(-3));
+                    } catch (EntryPointNotFoundException) { }
                     OverlayForm f = new OverlayForm();
                     f.Load += delegate(object s, EventArgs e) { ready.Set(); };
                     f.FormClosed += delegate(object s, FormClosedEventArgs e) { ready.Set(); };
@@ -1092,6 +1110,7 @@ public static class DesktopPilotOverlay
 '@ -ReferencedAssemblies 'System.Drawing','System.Windows.Forms','System.Core'
 
 [DesktopPilotNative]::SetProcessDPIAware() | Out-Null
+[DesktopPilot.Display]::PhysicalPixels() | Out-Null
 
 function Write-Reply {
     param($Value)
@@ -1141,7 +1160,7 @@ function Get-UiInfo {
     if ($null -eq $Element) { return $null }
     try {
         $name = [string]$Element.Current.Name
-        $password = $false
+        $password = $true
         try { $password = [bool]$Element.Current.IsPassword } catch { }
         try {
             $nativeHandle = [long]$Element.Current.NativeWindowHandle
@@ -1239,29 +1258,102 @@ function Get-PrivacyAssessment {
     return @{ blocked = $false; reason = ''; regions = $regions; window = $info }
 }
 
+function Find-VisibleUiRole {
+    param($Root, $Type)
+    $visible = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::IsOffscreenProperty, $false)
+    $role = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
+    $condition = [System.Windows.Automation.AndCondition]::new($role, $visible)
+    return $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
+
+# Browsers can open a dialog without changing HWND. Keep its identity local
+# and report only its frame-relative rectangle to the planner.
+function Get-UiScope {
+    param($Screen, $Window, $Root, [switch]$DialogOnly)
+    if ($null -eq $Window) { $Window = Get-ForegroundInfo }
+    $scope = @{ window = $Window; root = $null; dialog = $null; document = $false }
+    if (($Window.hwnd -eq 0) -or (Test-SensitiveWindow $Window.title $Window.process)) { return $scope }
+    if ($null -eq $Root) { $Root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.hwnd) }
+    if ($null -eq $Root) { return $scope }
+    $scope.root = $Root
+    $pattern = $null
+    if (($Window.className -eq '#32770') -or
+        ($Root.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern, [ref]$pattern) -and $pattern.Current.IsModal)) {
+        $modal = $Root
+    } else {
+        $modal = Find-VisibleUiRole $Root ([System.Windows.Automation.ControlType]::Window)
+    }
+    if ($null -ne $modal) {
+        $box = Get-UiBounds $modal
+        $id = $modal.GetRuntimeId() -join '.'
+        if ((-not $id) -or ($null -eq $box) -or ($box.width -le 0) -or ($box.height -le 0)) { throw 'UIA_DIALOG_UNAVAILABLE' }
+        $scope.root = $modal
+        $scope.dialog = @{ id = $id; x = $box.x - $Screen.X; y = $box.y - $Screen.Y; width = $box.width; height = $box.height }
+    } elseif (-not $DialogOnly) {
+        $doc = Find-VisibleUiRole $Root ([System.Windows.Automation.ControlType]::Document)
+        if ($null -ne $doc) { $scope.root = $doc; $scope.document = $true }
+    }
+    return $scope
+}
+
+# A point inside the rectangle is not sufficient: a retained background
+# edit target or a transparent layer can belong to the underlying document.
+function Test-DialogMember {
+    param($Element, [string]$DialogId)
+    if (-not $DialogId) { return $false }
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    for ($level = 0; ($null -ne $Element) -and ($level -lt 48); $level++) {
+        if (($Element.GetRuntimeId() -join '.') -ceq $DialogId) { return $true }
+        if ($Element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { break }
+        $Element = $walker.GetParent($Element)
+    }
+    return $false
+}
+
 function Get-ControlCandidates {
-    param($Screen)
-    $window = Get-ForegroundInfo
-    if (($window.hwnd -eq 0) -or (Test-SensitiveWindow $window.title $window.process)) { return }
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.hwnd)
+    param($Screen, $Scope)
+    if ($null -eq $Scope) { $Scope = Get-UiScope $Screen }
+    $window = $Scope.window
+    $root = $Scope.root
     if ($null -eq $root) { return }
     $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    if ($Scope.document) {
+        # Skip scrolled-off rows at the provider instead of spending the
+        # bounded walk on them. Keep non-actionable containers in the view.
+        $visible = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::IsOffscreenProperty, $false)
+        $walker = [System.Windows.Automation.TreeWalker]::new($visible)
+    }
     $queue = New-Object System.Collections.Queue
-    $queue.Enqueue($root)
+    $queue.Enqueue(@{ node = $root; clip = $Screen })
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $visited = 0
     $found = 0
     while (($queue.Count -gt 0) -and ($visited -lt 120) -and ($clock.ElapsedMilliseconds -lt 250)) {
-        $item = $walker.GetFirstChild($queue.Dequeue())
+        $parent = $queue.Dequeue()
+        $item = $walker.GetFirstChild($parent.node)
         while (($null -ne $item) -and ($visited -lt 120) -and ($clock.ElapsedMilliseconds -lt 250)) {
             $visited++
             $current = $item.Current
             if ((-not $current.IsOffscreen) -and $current.IsEnabled -and (-not $current.IsPassword)) {
-                $queue.Enqueue($item)
+                $clip = $parent.clip
+                if ($Scope.document) {
+                    # A partially visible row may still have its center outside
+                    # the list. Retain ancestor scroll clips in desktop pixels.
+                    $scroll = $null
+                    if ($item.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$scroll)) {
+                        $rect = Get-UiBounds $item
+                        if ($null -ne $rect) {
+                            $viewport = [System.Drawing.Rectangle]::new($rect.x, $rect.y, $rect.width, $rect.height)
+                            $clip = [System.Drawing.Rectangle]::Intersect($clip, $viewport)
+                        }
+                    }
+                }
+                $queue.Enqueue(@{ node = $item; clip = $clip })
                 $role = $current.ControlType.ProgrammaticName
                 if ($role -match '^ControlType\.(Button|Edit|CheckBox|RadioButton|ComboBox|TabItem|MenuItem|ListItem|Hyperlink|TreeItem)$') {
                     $box = Get-UiBounds $item
-                    if (($null -ne $box) -and $Screen.Contains([int]$box.x, [int]$box.y) -and
+                    if (($null -ne $box) -and $clip.Contains([int]($box.x + [Math]::Floor($box.width / 2)), [int]($box.y + [Math]::Floor($box.height / 2))) -and
+                        $Screen.Contains([int]$box.x, [int]$box.y) -and
                         $Screen.Contains([int]($box.x + $box.width - 1), [int]($box.y + $box.height - 1))) {
                         $info = Get-UiInfo $item
                         if (($null -ne $info) -and (-not $info.password) -and $info.runtimeId) {
@@ -1313,70 +1405,171 @@ function Protect-BitmapFile {
     finally { $copy.Dispose() }
 }
 
+# Resolve a decorative child before risk classification, and repeat exactly
+# the same lookup at dispatch. Never act on a parent after a failed write.
+function Resolve-UiClickTarget {
+    param($Element, [int]$X, [int]$Y)
+    if ($null -eq $Element) { return $null }
+    try {
+        $leaf = $Element.Current
+        if ($leaf.ControlType.ProgrammaticName -notmatch '^ControlType\.(Text|Image)$') { return $Element }
+        if ($leaf.IsPassword -or $leaf.IsOffscreen -or (-not $leaf.IsEnabled)) { return $Element }
+        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+        $node = $Element
+        for ($level = 0; $level -lt 3; $level++) {
+            $node = $walker.GetParent($node)
+            if ($null -eq $node) { break }
+            $parent = $node.Current
+            if (($parent.ProcessId -ne $leaf.ProcessId) -or $parent.IsPassword -or
+                $parent.IsOffscreen -or (-not $parent.IsEnabled)) { break }
+            $role = $parent.ControlType.ProgrammaticName
+            if ($role -match '^ControlType\.(Button|CheckBox|RadioButton|Hyperlink|MenuItem|TabItem)$') {
+                $box = Get-UiBounds $node
+                if (($null -eq $box) -or ($X -lt $box.x) -or ($Y -lt $box.y) -or
+                    ($X -ge $box.x + $box.width) -or ($Y -ge $box.y + $box.height)) { break }
+                # Never hide a risk-bearing leaf label behind a different parent.
+                if ($leaf.Name -and ($leaf.Name -cne $parent.Name)) { break }
+                return $node
+            }
+            if ($role -notmatch '^ControlType\.(Group|Pane|Custom)$') { break }
+        }
+    } catch { }
+    return $Element
+}
+
+# One local, single-use reference binds a background write to the UIA
+# observation that passed the host's safety checks (including after approval).
+function Save-UiTarget {
+    param($Info, [string]$Kind)
+    $script:uiTarget = $null
+    if (($null -eq $Info) -or (-not $Info.runtimeId) -or (-not $Info.processId)) { return }
+    $ref = [Guid]::NewGuid().ToString('N')
+    $script:uiTarget = @{ ref = $ref; info = $Info; kind = $Kind }
+    return $ref
+}
+
+function Test-UiTarget {
+    param($Element, [string]$TargetRef, [string]$Kind)
+    $target = $script:uiTarget
+    $script:uiTarget = $null
+    if ((-not $TargetRef) -or ($null -eq $target) -or ($TargetRef -cne $target.ref) -or ($Kind -cne $target.kind)) { return $false }
+    $now = Get-UiInfo $Element
+    if (($null -eq $now) -or (-not $now.enabled) -or $now.offscreen -or $now.password) { return $false }
+    foreach ($key in @('runtimeId','processId','role','automationId','name','password')) {
+        if ($target.info[$key] -cne $now[$key]) { return $false }
+    }
+    foreach ($key in @('x','y','width','height')) {
+        if ($target.info.bounds.$key -ne $now.bounds.$key) { return $false }
+    }
+    return $true
+}
+
+# Re-read the same pattern, never the focused element. Neither the previous
+# value nor the text read back from the application is returned to the host.
+function Confirm-UiChange {
+    param($Element, $Pattern, [string]$Method, [string]$Expected)
+    $crlf = "`r`n"
+    $lf = "`n"
+    # A form can first accept a value, then normalize or reject it from
+    # an asynchronous handler. Require two successive matching samples.
+    $previous = $null
+    foreach ($delay in @(0,60,120,200,60)) {
+        if ($delay) { Start-Sleep -Milliseconds $delay }
+        try {
+            if ($Element.Current.IsPassword) { break }
+            $verified = $null
+            switch ($Method) {
+                'value' {
+                    $value = $Pattern.Current.Value
+                    if (($null -ne $value) -and [string]::Equals($value.Replace($crlf, $lf), $Expected.Replace($crlf, $lf), [StringComparison]::Ordinal)) {
+                        $verified = 'text-matched'
+                    }
+                }
+                'toggle' {
+                    $state = [string]$Pattern.Current.ToggleState
+                    if ($state -ne $Expected) {
+                        if ($state -eq 'On') { $verified = 'checked' }
+                        if ($state -eq 'Off') { $verified = 'unchecked' }
+                    }
+                }
+                'select' {
+                    if ($Pattern.Current.IsSelected) { $verified = 'selected' }
+                }
+                'expand' {
+                    if ([string]$Pattern.Current.ExpandCollapseState -eq $Expected) { $verified = $Expected.ToLowerInvariant() }
+                }
+            }
+            if ($verified -and ($previous -ceq $verified)) {
+                return @{ ok = $true; background = $true; method = $Method; verified = $verified; bounds = (Get-UiBounds $Element) }
+            }
+            $previous = $verified
+        } catch { $previous = $null }
+    }
+    return @{ ok = $false; uncertain = $true; error = 'UIA_RESULT_UNVERIFIED' }
+}
+
 function Invoke-BackgroundClick {
-    param([int]$X, [int]$Y, [string]$Button, [int]$Count)
+    param([int]$X, [int]$Y, [string]$Button, [int]$Count, [string]$TargetRef)
+    $script:lastBackgroundElement = $null
     if ($Button -ne 'left' -or $Count -ne 1) {
         return @{ ok = $false; error = 'background mode supports only single left clicks' }
     }
-    $element = Get-UiElementAtPoint $X $Y
-    $script:lastBackgroundElement = $element
-    $first = $element
-    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-    $attempts = 0
-    while (($null -ne $element) -and ($attempts -lt 6)) {
-        try {
-            $pattern = $null
-            if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-                $pattern.Invoke()
-                $script:lastBackgroundElement = $element
-                return @{ ok = $true; background = $true; method = 'invoke'; bounds = (Get-UiBounds $element); element = (Get-UiInfo $element) }
+    $element = Resolve-UiClickTarget (Get-UiElementAtPoint $X $Y) $X $Y
+    if (-not (Test-UiTarget $element $TargetRef 'click')) {
+        return @{ ok = $false; error = 'UIA_TARGET_CHANGED' }
+    }
+    # Prefer patterns with an observable state over a generic Invoke. Once
+    # dispatched, a provider exception must never trigger another click.
+    try {
+        $pattern = $null
+        $script:lastBackgroundElement = $element
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+            $before = [string]$pattern.Current.ToggleState
+            $pattern.Toggle()
+            return Confirm-UiChange $element $pattern 'toggle' $before
+        }
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+            $pattern.Select()
+            return Confirm-UiChange $element $pattern 'select' 'selected'
+        }
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+            $before = [string]$pattern.Current.ExpandCollapseState
+            if ($before -eq 'Collapsed') {
+                $pattern.Expand()
+                return Confirm-UiChange $element $pattern 'expand' 'Expanded'
             }
-            if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
-                $pattern.Select()
-                $script:lastBackgroundElement = $element
-                return @{ ok = $true; background = $true; method = 'select'; bounds = (Get-UiBounds $element); element = (Get-UiInfo $element) }
-            }
-            if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
-                $pattern.Toggle()
-                $script:lastBackgroundElement = $element
-                return @{ ok = $true; background = $true; method = 'toggle'; bounds = (Get-UiBounds $element); element = (Get-UiInfo $element) }
-            }
-            if ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
-                if ($pattern.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Collapsed) {
-                    $pattern.Expand()
-                }
-                else {
-                    $pattern.Collapse()
-                }
-                $script:lastBackgroundElement = $element
-                return @{ ok = $true; background = $true; method = 'expand'; bounds = (Get-UiBounds $element); element = (Get-UiInfo $element) }
+            if ($before -eq 'Expanded') {
+                $pattern.Collapse()
+                return Confirm-UiChange $element $pattern 'expand' 'Collapsed'
             }
         }
-        catch { }
-        try { $element = $walker.GetParent($element) } catch { $element = $null }
-        $attempts += 1
-    }
-    $hwnd = [DesktopPilotNative]::HwndAt($X, $Y)
-    if ($hwnd -ne 0) {
-        $className = [DesktopPilotNative]::ClassOf($hwnd)
-        $bounds = if ($null -ne $first) { Get-UiBounds $first } else { $null }
-        $info = if ($null -ne $first) { Get-UiInfo $first } else { @{ name = ''; role = $className; automationId = ''; bounds = $bounds } }
-        if ($className -like '*BUTTON*') {
-            [DesktopPilotNative]::ButtonClick($hwnd)
-            return @{ ok = $true; background = $true; method = 'bm_click'; bounds = $bounds; element = $info }
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+            $pattern.Invoke()
+            return @{ ok = $true; background = $true; method = 'invoke'; bounds = (Get-UiBounds $element) }
         }
-        [DesktopPilotNative]::MessageLeftClick($hwnd, $X, $Y)
-        return @{ ok = $true; background = $true; method = 'window_message'; bounds = $bounds; element = $info }
-    }
-    if ($null -ne $first) {
-        try {
-            $first.SetFocus()
-            $script:lastBackgroundElement = $first
-            return @{ ok = $true; background = $true; method = 'focus'; bounds = (Get-UiBounds $first); element = (Get-UiInfo $first) }
+        # A UIA edit can be selected as the next background text target
+        # without changing keyboard focus or clicking a parent.
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
+            ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit)) {
+            return @{ ok = $true; background = $true; method = 'text-target'; bounds = (Get-UiBounds $element) }
         }
-        catch { }
+        $hwnd = [DesktopPilotNative]::HwndAt($X, $Y)
+        if (($hwnd -ne 0) -and ($hwnd -eq [long]$element.Current.NativeWindowHandle)) {
+            $method = 'window_message'
+            if ([DesktopPilotNative]::ClassOf($hwnd) -like '*BUTTON*') {
+                [DesktopPilotNative]::ButtonClick($hwnd)
+                $method = 'bm_click'
+            } else {
+                [DesktopPilotNative]::MessageLeftClick($hwnd, $X, $Y)
+            }
+            return @{ ok = $true; background = $true; method = $method; bounds = (Get-UiBounds $element) }
+        }
+    } catch {
+        $script:lastBackgroundElement = $null
+        return @{ ok = $false; uncertain = $true; error = 'UIA_DISPATCH_UNCERTAIN' }
     }
-    return @{ ok = $false; error = 'no UIA element with a background action at this point' }
+    $script:lastBackgroundElement = $null
+    return @{ ok = $false; error = 'UIA_ACTION_UNSUPPORTED' }
 }
 
 function Scroll-Background {
@@ -1388,22 +1581,56 @@ function Scroll-Background {
     else {
         try { $element = [System.Windows.Automation.AutomationElement]::FocusedElement } catch { $element = $null }
     }
-    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
     $attempts = 0
-    while (($null -ne $element) -and ($attempts -lt 6)) {
+    $dispatched = $false
+    while (($null -ne $element) -and ($attempts -lt 16)) {
         try {
             $pattern = $null
-            if ($element.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$pattern)) {
+            # Chromium omits some nested scrollers from ControlView. A
+            # Document may advertise ScrollPattern yet have no vertical range.
+            if ($element.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$pattern) -and
+                $pattern.Current.VerticallyScrollable) {
+                $before = $pattern.Current.VerticalScrollPercent
+                if ((($DeltaY -gt 0) -and ($before -le 0)) -or (($DeltaY -lt 0) -and ($before -ge 100))) {
+                    return @{ ok = $false; error = 'UIA_SCROLL_BOUNDARY' }
+                }
                 $amount = if ($DeltaY -gt 0) { [System.Windows.Automation.ScrollAmount]::SmallDecrement } else { [System.Windows.Automation.ScrollAmount]::SmallIncrement }
                 $steps = [Math]::Min(10, [Math]::Abs($DeltaY))
-                for ($i = 0; $i -lt $steps; $i++) {
+                $view = $pattern.Current.VerticalViewSize
+                $dispatched = $true
+                if (($steps -gt 1) -and ($view -gt 0) -and ($view -lt 100)) {
+                    # Chromium coalesces rapid SmallIncrement calls. Request a
+                    # single relative movement with at least 20% page overlap.
+                    $fraction = [Math]::Min(0.8, $steps * 0.16)
+                    $change = 100 * $fraction * $view / (100 - $view)
+                    if ($DeltaY -gt 0) { $change = -$change }
+                    $target = [Math]::Max(0.0, [Math]::Min(100.0, ($before + $change)))
+                    $pattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $target)
+                } else {
                     $pattern.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount, $amount)
                 }
-                return @{ ok = $true; background = $true; method = 'scroll'; bounds = (Get-UiBounds $element); element = (Get-UiInfo $element) }
+                # Chrome publishes its accessibility update asynchronously.
+                # Refresh the provider without dispatching a second action.
+                foreach ($delay in @(25,60,120,240,400,500)) {
+                    Start-Sleep -Milliseconds $delay
+                    $updated = $element.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+                    $after = $updated.Current.VerticalScrollPercent
+                    if (($after -ge 0) -and (($after - $before) * $DeltaY -lt 0)) {
+                        return @{ ok = $true; background = $true; method = 'scroll'; verified = 'scrolled'; bounds = (Get-UiBounds $element) }
+                    }
+                }
+                return @{ ok = $false; uncertain = $true; error = 'UIA_RESULT_UNVERIFIED' }
             }
         }
-        catch { }
-        try { $element = $walker.GetParent($element) } catch { $element = $null }
+        catch {
+            if ($dispatched) { return @{ ok = $false; uncertain = $true; error = 'UIA_DISPATCH_UNCERTAIN' } }
+        }
+        try {
+            # Never bubble a scroll from a dialog to its underlying document.
+            if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { break }
+            $element = $walker.GetParent($element)
+        } catch { $element = $null }
         $attempts += 1
     }
     return @{ ok = $false; error = 'no scrollable UIA element at this point' }
@@ -1418,20 +1645,25 @@ function Get-BackgroundTextTarget {
 }
 
 function Type-Background {
-    param([string]$Text)
+    param([string]$Text, [string]$TargetRef)
     $element = Get-BackgroundTextTarget
     $script:lastBackgroundElement = $null
-    if ($null -ne $element) {
-        try {
-            $pattern = $null
-            if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-                $pattern.SetValue($Text)
-                return @{ ok = $true; background = $true; method = 'value'; bounds = (Get-UiBounds $element); element = (Get-UiInfo $element) }
-            }
-        }
-        catch { }
+    if (-not (Test-UiTarget $element $TargetRef 'type')) {
+        return @{ ok = $false; error = 'UIA_TARGET_CHANGED' }
     }
-    return @{ ok = $false; error = 'Background text target does not support ValuePattern. No keyboard input was sent.' }
+    try {
+        $pattern = $null
+        if (-not $element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -or
+            $pattern.Current.IsReadOnly) {
+            return @{ ok = $false; error = 'UIA_VALUE_UNAVAILABLE' }
+        }
+    } catch { return @{ ok = $false; error = 'UIA_VALUE_UNAVAILABLE' } }
+    try {
+        $pattern.SetValue($Text)
+        return Confirm-UiChange $element $pattern 'value' $Text
+    } catch {
+        return @{ ok = $false; uncertain = $true; error = 'UIA_DISPATCH_UNCERTAIN' }
+    }
 }
 
 function Merge-Reply {
@@ -1449,20 +1681,21 @@ while ($true) {
         $req = $line | ConvertFrom-Json
         $id = $req.id
         $cmd = [string]$req.cmd
-        if ($cmd -in @('move','click','drag','scroll','uia.info','uia.controls','overlay.show','frame')) {
+        if ($cmd -in @('move','click','drag','scroll','type','key','window.current','uia.info','uia.controls','overlay.show','frame')) {
             $screenBounds = [DesktopPilotWatcher]::BoundsFor([DesktopPilotWatcher]::Monitor)
             Convert-FrameCoordinates $req $screenBounds
         }
         switch ($cmd) {
             'ping' {
-                $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                $displays = [DesktopPilot.Display]::All()
+                $bounds = $displays[0].Bounds
                 $cursor = [System.Windows.Forms.Cursor]::Position
                 $screens = @()
-                foreach ($screen in (@([System.Windows.Forms.Screen]::PrimaryScreen) + @([System.Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary }))) {
+                foreach ($screen in $displays) {
                     $screens += @{
                         x = $screen.Bounds.X; y = $screen.Bounds.Y;
                         width = $screen.Bounds.Width; height = $screen.Bounds.Height;
-                        primary = [bool]$screen.Primary
+                        primary = [bool]$screen.Primary; dpi = $screen.Dpi
                     }
                 }
                 Write-Reply @{
@@ -1489,20 +1722,22 @@ while ($true) {
             }
             'watch.start' {
                 $script:lastBackgroundElement = $null
+                $script:uiTarget = $null
                 $fps = 8
                 if ($req.PSObject.Properties.Name -contains 'fps') { $fps = [int]$req.fps }
                 $monitor = 0
                 if ($req.PSObject.Properties.Name -contains 'monitor') { $monitor = [int]$req.monitor }
-                [DesktopPilotWatcher]::Start($fps, $monitor)
+                [DesktopPilotWatcher]::Start($fps, $monitor, [string]$req.displayKey)
                 Write-Reply @{
                     id = $id; ok = $true; running = [DesktopPilotWatcher]::IsRunning;
                     generation = [DesktopPilotWatcher]::Generation;
                     width = [DesktopPilotWatcher]::Width; height = [DesktopPilotWatcher]::Height; fps = $fps;
-                    monitor = [int][DesktopPilotWatcher]::Monitor
+                    monitor = [int][DesktopPilotWatcher]::Monitor; displayKey = [DesktopPilotWatcher]::Layout
                 }
             }
             'watch.stop' {
                 $script:lastBackgroundElement = $null
+                $script:uiTarget = $null
                 [DesktopPilotWatcher]::Stop()
                 Write-Reply @{ id = $id; ok = $true; running = $false }
             }
@@ -1517,7 +1752,7 @@ while ($true) {
                 $force = $false
                 if ($req.PSObject.Properties.Name -contains 'force') { $force = [bool]$req.force }
                 if (-not [DesktopPilotWatcher]::IsRunning) {
-                    [DesktopPilotWatcher]::Start(8, 0)
+                    throw 'Watcher stopped; refusing to switch to the primary display'
                 }
                 $waited = 0
                 while (([DesktopPilotWatcher]::Generation -eq 0) -and ($waited -lt 2000)) {
@@ -1545,7 +1780,11 @@ while ($true) {
                     if (-not (Test-Path -LiteralPath $frameDir)) {
                         New-Item -ItemType Directory -Path $frameDir -Force | Out-Null
                     }
+                    $dialog = $null
+                    if ($force) { $dialog = (Get-UiScope $screenBounds $privacy.window -DialogOnly).dialog }
                     $file = Join-Path $frameDir ('frame-' + [guid]::NewGuid().ToString('N') + '.jpg')
+                    $checkedBounds = [DesktopPilotWatcher]::BoundsFor([DesktopPilotWatcher]::Monitor)
+                    if (($checkedBounds.Width -ne $w) -or ($checkedBounds.Height -ne $h)) { throw 'DISPLAY_CHANGED' }
                     $savedGeneration = [DesktopPilotWatcher]::SaveLatest($file)
                     $redacted = $false
                     if (($null -ne $privacy.regions) -and ($privacy.regions.Count -gt 0)) {
@@ -1555,7 +1794,8 @@ while ($true) {
                     Write-Reply @{
                         id = $id; ok = $true; changed = $true; generation = $savedGeneration;
                         path = $file; mime = 'image/jpeg'; width = $w; height = $h;
-                        redacted = $redacted; foregroundHwnd = $privacy.window.hwnd;
+                        redacted = $redacted; foregroundHwnd = $privacy.window.hwnd; dialog = $dialog;
+                        monitor = [DesktopPilotWatcher]::Monitor; displayKey = [DesktopPilotWatcher]::Layout;
                         cursor = @{ x = ($cursor.X - $screenBounds.X); y = ($cursor.Y - $screenBounds.Y) }
                     }
                 }
@@ -1630,7 +1870,7 @@ while ($true) {
                     Write-Reply @{ id = $id; ok = $true; skipped = $true; mode = $mode }
                 }
                 elseif ($mode -eq 'background') {
-                    $result = Invoke-BackgroundClick ([int]$req.x) ([int]$req.y) $button $count
+                    $result = Invoke-BackgroundClick ([int]$req.x) ([int]$req.y) $button $count ([string]$req.targetRef)
                     Write-Reply (Merge-Reply @{ id = $id; mode = $mode } $result)
                 }
                 else {
@@ -1686,7 +1926,7 @@ while ($true) {
                     Write-Reply @{ id = $id; ok = $true; skipped = $true; mode = $mode }
                 }
                 elseif ($mode -eq 'background') {
-                    $result = Type-Background ([string]$req.text)
+                    $result = Type-Background ([string]$req.text) ([string]$req.targetRef)
                     Write-Reply (Merge-Reply @{ id = $id; mode = $mode } $result)
                 }
                 else {
@@ -1727,10 +1967,12 @@ while ($true) {
                 Write-Reply @{ id = $id; ok = $true; apps = $script:sensitiveApps.Count; redactPasswords = [bool]$script:redactPasswords }
             }
             'window.current' {
-                Write-Reply @{ id = $id; ok = $true; hwnd = [long][DesktopPilotNative]::GetForegroundWindow() }
+                $scope = Get-UiScope $screenBounds -DialogOnly
+                Write-Reply @{ id = $id; ok = $true; hwnd = $scope.window.hwnd; dialog = $scope.dialog }
             }
             'uia.controls' {
-                $candidates = @(Get-ControlCandidates $screenBounds)
+                $scope = Get-UiScope $screenBounds
+                $candidates = @(Get-ControlCandidates $screenBounds $scope)
                 Write-Reply @{ id = $id; ok = $true; controls = $candidates; origin = @{ x = $screenBounds.X; y = $screenBounds.Y } }
             }
             'uia.info' {
@@ -1739,6 +1981,7 @@ while ($true) {
                 $py = if ($hasPoint) { [int]$req.y } else { $null }
                 if ($hasPoint) {
                     $element = Get-UiElementAtPoint $px $py
+                    if ($req.backgroundClick) { $element = Resolve-UiClickTarget $element $px $py }
                     $handle = [DesktopPilotNative]::RootWindow([DesktopPilotNative]::HwndAt($px, $py))
                     $window = Get-WindowInfo $handle
                 }
@@ -1761,9 +2004,20 @@ while ($true) {
                     try { $element = [System.Windows.Automation.AutomationElement]::FocusedElement } catch { $element = $null }
                     $window = Get-ForegroundInfo
                 }
+                $inDialog = $false
+                if ($req.dialogId) { $inDialog = Test-DialogMember $element $req.dialogId }
+                $info = Get-UiInfo $element
+                $onMonitor = $null
+                if ((-not $hasPoint) -and ($null -ne $info.bounds)) {
+                    $b = $info.bounds
+                    $onMonitor = ($b.width -gt 0) -and ($b.height -gt 0) -and (-not $info.offscreen) -and
+                        $screenBounds.Contains([int]($b.x + [Math]::Floor($b.width / 2)), [int]($b.y + [Math]::Floor($b.height / 2)))
+                }
+                $kind = if ($hasPoint) { 'click' } elseif ($req.backgroundText) { 'type' } else { 'other' }
+                $targetRef = Save-UiTarget $info $kind
                 Write-Reply @{
                     id = $id; ok = $true; point = if ($hasPoint) { @{ x = $px; y = $py } } else { $null };
-                    element = (Get-UiInfo $element); bounds = (Get-UiBounds $element); window = $window
+                    element = $info; bounds = (Get-UiBounds $element); window = $window; targetRef = $targetRef; inDialog = $inDialog; onMonitor = $onMonitor
                 }
             }
             'overlay.show' {

@@ -584,7 +584,7 @@ export function apply(ctx, options = {}) {
       plannerProviders: await listProviders(ctx.llm),
       providerPresets,
       defaults: settingsStore.defaults,
-      schema: { modes: MODES, brainModes: BRAIN_MODES, realtimeBackends: REALTIME_BACKENDS, emergencyKeys: EMERGENCY_KEYS },
+      schema: { displays: true, modes: MODES, brainModes: BRAIN_MODES, realtimeBackends: REALTIME_BACKENDS, emergencyKeys: EMERGENCY_KEYS },
       credentials: await credentialsPayload(),
       hourly: hourlyEstimate(current),
       usage: usageTracker.snapshot(),
@@ -755,7 +755,7 @@ export function apply(ctx, options = {}) {
             (!proposed.plannerFollowDefault && (proposed.plannerProvider !== previous.plannerProvider ||
               proposed.plannerModel !== previous.plannerModel))
           if (modelChanged && (engine.confirming || engine.activeRun)) throw httpError(409, '请先处理当前任务，再切换模型')
-          if (modelChanged) proposed.streamingConsent = false
+          if (modelChanged || proposed.monitor !== previous.monitor) proposed.streamingConsent = false
           if (modelChanged && visionTest) {
             const nextRoute = plannerModel(ctx, proposed)
             if (nextRoute?.endpoint || nextRoute?.provider !== visionTest.selection.provider ||
@@ -769,6 +769,17 @@ export function apply(ctx, options = {}) {
         }
         res.setHeader?.('Allow', 'GET, POST')
         sendJson(res, 405, { ok: false, error: '此接口不支持这个请求方法' })
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/displays',
+      method: 'GET',
+      async handle(req, res) {
+        const info = await engine.helper.request('ping')
+        const screens = Array.isArray(info?.screens) ? info.screens.slice(0, 8) : []
+        sendJson(res, 200, { ok: true, displays: screens.map(({ width, height, dpi }, index) => ({
+          index, width, height, scale: Math.round((dpi || 96) * 100 / 96),
+        })) })
       },
     },
     {

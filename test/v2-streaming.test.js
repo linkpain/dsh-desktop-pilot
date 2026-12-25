@@ -43,7 +43,7 @@ test('stream guard accepts each action once per turn and rejects stale epochs', 
 test('v2 prompt asks for JSON Lines and forbids operating the plugin HUD', () => {
   assert.match(V2_SYSTEM_PROMPT, /JSON Lines/)
   assert.match(V2_SYSTEM_PROMPT, /立刻执行/)
-  assert.match(V2_SYSTEM_PROMPT, /左下方/)
+  assert.match(V2_SYSTEM_PROMPT, /绝不要点击、拖动或输入到.*可拖动的 Desktop Pilot.*任务浮窗/)
   const prompt = buildV2UserPrompt({
     command: '打开设置',
     turn: 2,

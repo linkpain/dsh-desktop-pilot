@@ -1,0 +1,44 @@
+# Desktop Pilot
+
+**Pick a vision model and get step-by-step guidance on your Windows desktop.** Follow the highlights yourself or let Desktop Pilot act under your supervision.
+
+[简体中文](README.md) · [DSH plugin on npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.3.1) · [Windows x64 download and checksum](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.3.1) · [Report a problem](https://github.com/linkpain/dsh-desktop-pilot/issues)
+
+![Desktop Pilot in Guide mode with a sample book order](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.3.1/docs/images/guide.png)
+
+*The plugin UI above shows a simulated task on the included practice page.*
+
+## Choose your edition
+
+| | DeepSeek Harness plugin | Standalone Windows app |
+| --- | --- | --- |
+| Get started | Enable `dsh-desktop-pilot` in DSH. For a local bundle, extract the [plugin ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.3.1.zip) and load the directory containing `cordis.patch.yml`. | Download the unsigned x64 EXE and its SHA-256 file. Verify the checksum before launching. Requires Windows 10 or 11, .NET Framework 4.8 and Windows PowerShell 5.1. |
+| Models | Use your DSH providers or configure a compatible endpoint. | Supply an endpoint and model. DSH and Node.js are not required at runtime. |
+| Input | Text and optional voice services | Text |
+
+## Try a task
+
+1. Pick a vision model and run the image test. It sends a synthetic image and may consume credits. A model appearing in a catalog does not guarantee image support.
+2. Choose **Planner** in the plugin, select **Guide** and pick a display. Close sensitive windows before sharing the screen.
+3. Download and open the [local bookshop exercise](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.3.1/docs/demo.html). Enter this instruction in Desktop Pilot.
+
+   > Select in-store pickup (到店自提), turn on the pickup reminder (开启取书提醒), then stop at the order preview (预览订单).
+
+4. Follow the guidance and ask Desktop Pilot to check each step. Look for **到店自提 · 取书提醒已开启** in the preview. The page uses sample data and sends no orders or messages.
+
+Press **F9** to stop. Actions that already ran cannot be undone automatically.
+
+## Controls and privacy
+
+- Guide mode waits for you. Preview mode proposes actions. Background mode can use Windows UI Automation, though keyboard shortcuts can still reach the foreground window. Direct control uses real mouse and keyboard input.
+- The planner checks the active dialog, rechecks targets after confirmation, and can review uncertain outcomes without repeating a write. Custom controls and unusual dialogs can still fool it.
+- DSH saves screenshots sent to its models as attachments. Custom endpoints receive images directly. Even Guide and Preview need screen access. Stop a live session to end sharing, as muting the microphone or pausing actions may leave the screen stream active.
+- Choose from Chat Completions, Responses, Claude Messages and Gemini GenerateContent. Local services such as Ollama and LM Studio require a model that can accept images.
+
+## Verification and contributions
+
+Run `npm run check` with Node.js 20 or newer. See the [validation log](VALIDATION.md) for the WebView2 fixture and limitations. The 39 scripted browser checks measure the native controls layer. End-to-end model success rates and mixed-DPI hardware still need testing.
+
+Found a case where the assistant picked the wrong control? [Open an issue](https://github.com/linkpain/dsh-desktop-pilot/issues/new) with the app, model, display scaling and steps to reproduce. Remove credentials and personal data first. If Desktop Pilot helps you, a **Star** makes the project easier for other Windows users to discover.
+
+[MIT License](LICENSE) · Independent community project by linkpain, unaffiliated with DeepSeek or OpenAI.
