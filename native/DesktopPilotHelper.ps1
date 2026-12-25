@@ -1417,6 +1417,11 @@ function Convert-FrameCoordinates {
         $x = 'x' + $suffix
         $y = 'y' + $suffix
         if ($Request.PSObject.Properties.Name -contains $x) {
+            if ($Request.PSObject.Properties.Name -notcontains $y -or
+                [int]$Request.$x -lt 0 -or [int]$Request.$x -ge $Screen.Width -or
+                [int]$Request.$y -lt 0 -or [int]$Request.$y -ge $Screen.Height) {
+                throw 'DISPLAY_COORDINATE_OUT_OF_RANGE'
+            }
             $Request.$x = [int]$Request.$x + $Screen.X
             $Request.$y = [int]$Request.$y + $Screen.Y
         }
@@ -1899,6 +1904,10 @@ while ($true) {
                     $checkedBounds = [DesktopPilotWatcher]::BoundsFor([DesktopPilotWatcher]::Monitor)
                     if (($checkedBounds.Width -ne $w) -or ($checkedBounds.Height -ne $h)) { throw 'DISPLAY_CHANGED' }
                     $savedGeneration = [DesktopPilotWatcher]::SaveLatest($file)
+                    if ([DesktopPilotNative]::GetForegroundWindow().ToInt64() -ne $privacy.window.hwnd) {
+                        Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+                        throw 'FOREGROUND_CHANGED_DURING_CAPTURE'
+                    }
                     $redacted = $false
                     if (($null -ne $privacy.regions) -and ($privacy.regions.Count -gt 0)) {
                         Protect-BitmapFile $file $privacy.regions $screenBounds
@@ -2081,6 +2090,7 @@ while ($true) {
             }
             'app.activate' {
                 $result = Invoke-AppActivation $req $screenBounds
+                $null = [DesktopPilotWatcher]::BoundsFor([DesktopPilotWatcher]::Monitor)
                 $result.id = $id
                 Write-Reply $result
             }

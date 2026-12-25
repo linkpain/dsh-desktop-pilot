@@ -177,7 +177,7 @@ test('a paused task cannot reopen a replaced monitor or silently fall back to pr
 })
 
 test('DPI and monitor changes discard old frames and remove rejected JPEGs', async () => {
-  for (const mismatch of [{ displayKey: 'screen-144dpi' }, { monitor: 0 }]) {
+  for (const mismatch of [{ displayKey: 'screen-144dpi' }, { monitor: 0 }, { width: 1000 }, { height: 900 }]) {
     const directory = mkdtempSync(join(tmpdir(), 'desktop-pilot-monitor-'))
     const helper = createFrameHelper(directory)
     const request = helper.request.bind(helper)
