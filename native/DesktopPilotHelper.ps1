@@ -292,6 +292,36 @@ public static class DesktopPilotNative
         catch (Exception) { return ""; }
     }
 
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int mode);
+    public static long[] AppWindows(string name, string cls)
+    {
+        var found = new List<long>();
+        EnumWindows(delegate(IntPtr w, IntPtr extra) {
+            long h = w.ToInt64();
+            if (IsWindowVisible(w) && String.Equals(ClassOf(h), cls, StringComparison.OrdinalIgnoreCase)
+                && String.Equals(WindowProcess(h), name, StringComparison.OrdinalIgnoreCase)
+                && WindowTitle(h).Length > 0) found.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+    public static void Activate(long handle)
+    {
+        IntPtr w = new IntPtr(handle);
+        if (IsIconic(w)) ShowWindowAsync(w, 9);
+        SetForegroundWindow(w);
+    }
+    public static bool OnScreen(long handle, Rectangle screen)
+    {
+        RECT r;
+        IntPtr w = new IntPtr(handle);
+        return IsWindowVisible(w) && !IsIconic(w) && GetWindowRect(w, out r)
+            && screen.Contains(r.Left + (r.Right-r.Left)/2, r.Top + (r.Bottom-r.Top)/2);
+    }
+
     public static uint LastInputTick()
     {
         LASTINPUTINFO info = new LASTINPUTINFO();
@@ -1666,6 +1696,78 @@ function Type-Background {
     }
 }
 
+# Resolve only fixed installed programs. Arguments and executable paths never
+# come from the model. Do not send window names or other window lists upstream.
+function Get-AppId($Window) {
+    switch ($Window.process) {
+        'notepad' { return 'notepad' }
+        'explorer' { if ($Window.className -eq 'CabinetWClass') { return 'explorer' } }
+        'chrome' { return 'chrome' }
+        'msedge' { return 'edge' }
+        'mspaint' { return 'paint' }
+        'CalculatorApp' { return 'calculator' }
+    }
+    return ''
+}
+function Invoke-AppActivation($Request,$Screen) {
+    $script:uiTarget = $null
+    $script:lastBackgroundElement = $null
+    $current = Get-ForegroundInfo
+    if (-not $current.hwnd -or $current.hwnd -ne $Request.sourceHwnd -or
+        (Test-SensitiveWindow $current.title $current.process) -or (Get-UiScope $Screen $current -DialogOnly).dialog) {
+        return @{ ok=$false; error='APP_FOCUS' }
+    }
+    $sys = [Environment]::SystemDirectory
+    $pf = [Environment]::GetFolderPath('ProgramFiles')
+    $pf86 = [Environment]::GetFolderPath('ProgramFilesX86')
+    $spec = switch -Exact -CaseSensitive ($Request.app) {
+        'notepad' { @('notepad','Notepad',"$sys\notepad.exe") }
+        'explorer' { @('explorer','CabinetWClass',"$env:SystemRoot\explorer.exe") }
+        'chrome' { @('chrome','Chrome_WidgetWin_1',"$pf\Google\Chrome\Application\chrome.exe","$pf86\Google\Chrome\Application\chrome.exe") }
+        'edge' { @('msedge','Chrome_WidgetWin_1',"$pf86\Microsoft\Edge\Application\msedge.exe","$pf\Microsoft\Edge\Application\msedge.exe") }
+        'paint' { @('mspaint','MSPaintApp',"$sys\mspaint.exe") }
+        'calculator' { @('CalculatorApp','Windows.UI.Core.CoreWindow',"$sys\calc.exe") }
+        default { return @{ ok=$false; error='APP_MISSING' } }
+    }
+    $started = $false
+    $activated = 0
+    $deadline = [DateTime]::UtcNow.AddSeconds(9)
+    do {
+        if ([DesktopPilotNative]::StopPressed()) { return @{ ok=$false; error='STOP_PRESSED' } }
+        $windows = @([DesktopPilotNative]::AppWindows($spec[0],$spec[1]))
+        $front = Get-ForegroundInfo
+        $already = (Get-AppId $front) -ceq $Request.app
+        if ($already -and ($windows -contains $front.hwnd -or $Request.app -in @('calculator','paint'))) {
+            if (Test-SensitiveWindow $front.title $front.process) { return @{ ok=$false; error='APP_FOCUS' } }
+            if (-not [DesktopPilotNative]::OnScreen($front.hwnd,$Screen)) { return @{ ok=$false; error='APP_MONITOR' } }
+            return @{ ok=$true; hwnd=$front.hwnd; app=$Request.app; method='foreground' }
+        }
+        if ($windows.Count -gt 1) { return @{ ok=$false; error='APP_AMBIGUOUS' } }
+        if ($windows.Count -eq 1 -and -not $activated) {
+            $target = Get-WindowInfo $windows[0]
+            if ((Get-AppId $target) -cne $Request.app -or (Test-SensitiveWindow $target.title $target.process)) {
+                return @{ ok=$false; error='APP_FOCUS' }
+            }
+            if (-not $started -and $front.hwnd -ne $Request.sourceHwnd) { return @{ ok=$false; error='APP_FOCUS' } }
+            $activated = $target.hwnd
+            [DesktopPilotNative]::Activate($activated)
+        } elseif (-not $started -and -not $activated) {
+            if ($Request.launch -isnot [bool] -or -not $Request.launch) { return @{ ok=$false; error='APP_MISSING' } }
+            $path = $spec | Select-Object -Skip 2 | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not $path) { return @{ ok=$false; error='APP_MISSING' } }
+            if ($front.hwnd -ne $Request.sourceHwnd) { return @{ ok=$false; error='APP_FOCUS' } }
+            $start = [Diagnostics.ProcessStartInfo]::new($path)
+            $start.UseShellExecute = $false
+            $start.WorkingDirectory = [IO.Path]::GetDirectoryName($path)
+            $process = [Diagnostics.Process]::Start($start)
+            $process.Dispose()
+            $started = $true
+        }
+        Start-Sleep -Milliseconds 120
+    } while ([DateTime]::UtcNow -lt $deadline)
+    return @{ ok=$false; error='APP_FOCUS' }
+}
+
 function Merge-Reply {
     param([hashtable]$Reply, [hashtable]$Extra)
     foreach ($key in $Extra.Keys) { $Reply[$key] = $Extra[$key] }
@@ -1681,7 +1783,7 @@ while ($true) {
         $req = $line | ConvertFrom-Json
         $id = $req.id
         $cmd = [string]$req.cmd
-        if ($cmd -in @('move','click','drag','scroll','type','key','window.current','uia.info','uia.controls','overlay.show','frame')) {
+        if ($cmd -in @('move','click','drag','scroll','type','key','app.activate','window.current','uia.info','uia.controls','overlay.show','frame')) {
             $screenBounds = [DesktopPilotWatcher]::BoundsFor([DesktopPilotWatcher]::Monitor)
             Convert-FrameCoordinates $req $screenBounds
         }
@@ -1794,7 +1896,7 @@ while ($true) {
                     Write-Reply @{
                         id = $id; ok = $true; changed = $true; generation = $savedGeneration;
                         path = $file; mime = 'image/jpeg'; width = $w; height = $h;
-                        redacted = $redacted; foregroundHwnd = $privacy.window.hwnd; dialog = $dialog;
+                        redacted = $redacted; app = (Get-AppId $privacy.window); foregroundHwnd = $privacy.window.hwnd; dialog = $dialog;
                         monitor = [DesktopPilotWatcher]::Monitor; displayKey = [DesktopPilotWatcher]::Layout;
                         cursor = @{ x = ($cursor.X - $screenBounds.X); y = ($cursor.Y - $screenBounds.Y) }
                     }
@@ -1965,6 +2067,11 @@ while ($true) {
             }
             'privacy.status' {
                 Write-Reply @{ id = $id; ok = $true; apps = $script:sensitiveApps.Count; redactPasswords = [bool]$script:redactPasswords }
+            }
+            'app.activate' {
+                $result = Invoke-AppActivation $req $screenBounds
+                $result.id = $id
+                Write-Reply $result
             }
             'window.current' {
                 $scope = Get-UiScope $screenBounds -DialogOnly

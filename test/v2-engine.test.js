@@ -1450,3 +1450,53 @@ test('DSH PNG frames keep the correct attachment extension', async () => {
     assert.equal(env.images[0].mediaType, 'image/png')
   } finally { await env.engine.dispose() }
 })
+
+test('one run passes an observed reference between apps, without exposing it in UI actions', async () => {
+  let hwnd = 30
+  const env = makeEnv({
+    frames: [{ ...makeFrame(1), foregroundHwnd: 30, app: 'notepad' },
+      { ...makeFrame(2, [8]), foregroundHwnd: 40, app: 'explorer' }],
+    scripts: ['{"action":"open_app","app":"explorer","reference":"REF-812"}', '{"action":"finish","summary":"matched"}'],
+    helperHandler(cmd, args) {
+      if (cmd === 'window.current') return { ok: true, hwnd }
+      if (cmd === 'app.activate') {
+        assert.deepEqual(args, { app: 'explorer', launch: true, sourceHwnd: 30 })
+        hwnd = 40
+        return { ok: true, hwnd, app: 'explorer' }
+      }
+    },
+  })
+  try {
+    env.engine.startCommand('记事本编号，在资源管理器核对')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().summary, 'matched')
+    assert.match(turnPrompt(env, 1), /REF-812/)
+    assert.doesNotMatch(JSON.stringify(env.engine.snapshot().actions), /REF-812/)
+  } finally { await env.engine.dispose() }
+})
+
+test('app actions never switch through dialogs, unidentified apps, wrong windows or extra arguments', async () => {
+  for (const scenario of ['modal', 'unrequested', 'args', 'unexpected', 'bad id', 'switch-only']) {
+    const env = makeEnv({
+      frames: [{ ...makeFrame(1), foregroundHwnd: 30, dialog: scenario === 'modal' ? { id: 'd' } : null },
+        { ...makeFrame(2, [7]), foregroundHwnd: 43, app: 'chrome' }],
+      scripts: [JSON.stringify({ action: 'switch_app', app: scenario === 'bad id' ? 'cmd' : 'edge',
+        ...(scenario === 'args' ? { path: 'bad' } : {}) })],
+      helperHandler(cmd, args) {
+        if (cmd === 'window.current') return { ok: true, hwnd: 30 }
+        if (cmd === 'app.activate') {
+          assert.equal(args.launch, false)
+          if (scenario === 'switch-only') return { ok: false, error: 'APP_MISSING' }
+          return { ok: true, hwnd: 42, app: 'edge' }
+        }
+      },
+    })
+    try {
+      env.engine.startCommand(scenario === 'unrequested' ? 'read text' : '切到 Edge')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().phase, 'error', scenario)
+      assert.equal(env.helper.calls.filter(x => x.cmd === 'app.activate').length, ['unexpected', 'switch-only'].includes(scenario) ? 1 : 0)
+      assert.equal(env.images.length, 1)
+    } finally { await env.engine.dispose() }
+  }
+})
