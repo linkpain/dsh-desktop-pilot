@@ -13,7 +13,7 @@ import { createV2Engine } from '../lib/v2/engine.js'
 const script = fileURLToPath(new URL('./accept-windows.ps1', import.meta.url))
 const base = fileURLToPath(new URL('../.tmp/', import.meta.url))
 
-async function setup() {
+export async function setup(row) {
   const id = randomBytes(8).toString('hex')
   const dir = join(base, 'pilot-accept-' + id)
   await mkdir(base, { recursive: true })
@@ -21,13 +21,13 @@ async function setup() {
   await mkdir(join(dir, 'Tickets'))
   const tickets = new Set()
   while (tickets.size < 3) tickets.add('DP-' + randomInt(1000, 10000))
-  const target = [...tickets][randomInt(3)]
+  const target = [...tickets].sort()[row ?? randomInt(3)]
   await writeFile(join(dir, 'PilotTicket-' + id + '.txt'), 'Ticket: ' + target)
   for (const code of tickets) await writeFile(join(dir, 'Tickets', code + '.txt'), '')
   return { dir, target }
 }
 
-function fixture(dir, app) {
+export function fixture(dir, app) {
   let started = false
   const client = new HelperClient({
     scriptPath: script,
