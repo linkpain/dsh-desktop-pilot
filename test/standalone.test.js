@@ -46,7 +46,7 @@ test('standalone validates protocol, destination, mode, and locks safety setting
 })
 
 function fixture(t, responses = []) {
-  const calls = [], events = []
+  const calls = [], events = [], bodies = []
   const helper = {
     async request(cmd) {
       calls.push(cmd)
@@ -63,6 +63,7 @@ function fixture(t, responses = []) {
     },
     async fetchImpl(url, init) {
       calls.push('fetch')
+      bodies.push(JSON.parse(init.body))
       assert.equal(url,task.endpoint + '/chat/completions')
       assert.equal(init.headers.Authorization,'Bearer ' + task.key)
       assert.ok(responses.length)
@@ -82,7 +83,7 @@ function fixture(t, responses = []) {
     assert.fail(JSON.stringify(events.slice(-3)))
   }
   return {
-    calls, events, send:session.receive,
+    calls, events, bodies, send:session.receive,
     async answer(kind, approved=true) {
       const event=await wait(m=>m.type==='ask'&&m.kind===kind)
       await session.receive({type:'answer',id:event.id,approved})
@@ -162,4 +163,24 @@ test('selected monitor is named before capture and its private key stays local',
   await f.done()
   assert.ok(!JSON.stringify(f.events).includes('LOCAL-ONLY'))
   assert.ok(!f.calls.includes('capture'))
+})
+
+test('worker requires consent again for linked text and rejects cleared task IDs', async t => {
+  const f = fixture(t, [{ action: 'finish', summary: 'case-126' }, { action: 'finish', summary: 'case-127' }])
+  await f.send(task)
+  await f.answer('consent')
+  const first = await f.done()
+  assert.equal(first.memoryCount, 1)
+  f.events.length = 0
+  await f.send({ ...task, command: 'next', followUpTo: first.runId })
+  assert.equal(f.bodies.length, 1)
+  assert.match((await f.answer('consent')).question, /追问.*1 轮/)
+  const second = await f.done()
+  assert.equal(second.memoryCount, 2)
+  assert.match(JSON.stringify(f.bodies[1]), /case-126/)
+  await f.send({ type: 'forget', runId: second.runId })
+  assert.equal(f.events.at(-1).memoryCount, 0)
+  await f.send({ ...task, command: 'late', followUpTo: second.runId })
+  assert.equal(f.events.at(-1).type, 'problem')
+  assert.equal(f.bodies.length, 2)
 })

@@ -33,6 +33,13 @@
      </StackPanel>
     </StackPanel>
    </Border>
+   <StackPanel Name="ReviseBox" Visibility="Collapsed" Margin="0,12,0,0">
+    <TextBlock Text="修改目标后继续" FontWeight="SemiBold"/>
+    <TextBox Name="Revision" MaxLength="2000" AcceptsReturn="True" Height="64" Padding="8"
+             VerticalScrollBarVisibility="Auto" Background="#223D62" Foreground="White" CaretBrush="White"
+             TextWrapping="Wrap" BorderBrush="#6081AE" Margin="0,6" AutomationProperties.Name="完整新目标"/>
+    <TextBlock Text="留空沿用原目标。已执行的操作不会撤回。" FontSize="12" Foreground="#B3CBEE"/>
+   </StackPanel>
    <DockPanel Margin="0,14,0,0">
     <Button Name="Stop" DockPanel.Dock="Right" Background="#B93448" Content="停止  F9"/>
     <Button Name="Pause" DockPanel.Dock="Right" Content="暂停" Margin="0,0,8,0"/>

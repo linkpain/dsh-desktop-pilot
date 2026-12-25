@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.3.6'
+    const VERSION = '2.4.0'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -674,6 +674,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false)
       const [liveOpen, setLiveOpen] = useState(false)
       const [typed, setTyped] = useState('')
+      const [followId, setFollowId] = useState(null)
       const [clientError, setClientError] = useState('')
       const [voiceMode, setVoiceMode] = useState(null)
       const [muted, setMuted] = useState(false)
@@ -790,7 +791,9 @@ window.__ModuleLoader__.load({
       const rtControl = !running && !paused && status?.realtime?.connected && status.realtime.controlId
       const rtPaused = rtControl && status.realtime.actionsPaused
       runningRef.current = running
-      const locked = running || voicePending
+      const hasMemory = Boolean(state?.memoryCount && state.runId && !status?.realtime?.active)
+      const following = hasMemory && followId === state.runId
+      const locked = running || voicePending || (paused && !state?.canRevise)
       const voiceInfo = status?.voice || null
       const voiceAvailable = Boolean(voiceInfo?.available)
       const voiceReady = voiceAvailable && wsConnected
@@ -857,6 +860,7 @@ window.__ModuleLoader__.load({
             setOfflineError('')
           } else if (event.type === 'task.updated') {
             if (!event.data || !event.data.state || !aliveRef.current) return
+            if (['starting', 'idle'].includes(event.data.state.phase)) setOverlay(null)
             setStatus(prev => prev ? { ...prev, state: event.data.state } : { ok: true, version: VERSION, state: event.data.state })
             setConfirm(event.data.state.confirm || null)
           } else if (event.type === 'error') {
@@ -983,7 +987,7 @@ window.__ModuleLoader__.load({
         setClientError('')
         setRealtimeOutput('')
         const socket = wsRef.current
-        if (wsReadyRef.current && socket && socket.readyState === 1) {
+        if (!following && !paused && wsReadyRef.current && socket && socket.readyState === 1) {
           try {
             socket.send(JSON.stringify({ type: 'input.text', data: { text } }))
             setTyped('')
@@ -991,7 +995,11 @@ window.__ModuleLoader__.load({
           } catch { /* fall through to the HTTP route */ }
         }
         try {
-          await postJson('/command', { text }, 15_000, TEXT.commandTimeout)
+          const body = paused ? { runId: state.runId, replacement: text }
+            : following ? { text, followUpTo: followId } : { text }
+          await postJson(paused ? '/resume' : '/command', body, 15_000, TEXT.commandTimeout)
+          setFollowId(null)
+          setOverlay(null)
           if (!aliveRef.current) return
           setTyped('')
           await refresh()
@@ -1000,7 +1008,17 @@ window.__ModuleLoader__.load({
           setClientError(error.message || TEXT.busyServer)
           await refresh()
         }
-      }, [refresh])
+      }, [refresh, following, followId, paused, state?.runId])
+
+      const forget = async () => {
+        try {
+          await postJson('/command', { clearMemory: true, runId: state.runId }, 10_000, TEXT.commandTimeout)
+          setOverlay(null)
+          setFollowId(null)
+          setClientError('')
+        } catch (error) { setClientError(error.message || TEXT.busyServer) }
+        await refresh()
+      }
 
       const stopVoice = useCallback((finalize) => {
         const voice = voiceRef.current
@@ -1238,7 +1256,9 @@ window.__ModuleLoader__.load({
         : ''
       const modeLabel = state?.mode || status?.realtime?.mode || ''
       const voiceHint = voiceInfo?.streaming ? TEXT.micHint : TEXT.micBatchHint
-      const commandHint = textOnly ? TEXT.typeCommand : TEXT.placeholder
+      const commandHint = paused ? (zh ? '输入完整新目标，替换原任务' : 'Replace the current goal')
+        : following ? (zh ? '输入追问或补充说明' : 'Ask a follow-up')
+        : textOnly ? TEXT.typeCommand : TEXT.placeholder
       const liveActive = running || voicePending || voiceMode !== null
       const micState = muted ? (zh ? '麦克风静音' : 'Mic muted') : voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening
       const liveTitle = clientError || (rtPaused ? (zh ? '操作已暂停 · 仍在共享屏幕' : 'Actions paused · Screen sharing on')
@@ -1369,6 +1389,18 @@ window.__ModuleLoader__.load({
                   'aria-pressed': voiceMode === 'push-to-talk',
                   title: TEXT.pttStart,
                 }, voiceMode === 'push-to-talk' ? '●  ' + TEXT.pttRelease : voicePending ? '…  ' + TEXT.micStarting : '✋  ' + TEXT.pttStart)),
+              hasMemory && !running && !paused ? h('div', { className: 'dsh-dp-voice-row' },
+                h('button', { type: 'button', className: 'dsh-dp-mainbtn' + (following ? ' is-primary' : ''),
+                  'aria-pressed': following, disabled: Boolean(voiceMode),
+                  onClick: () => { setFollowId(following ? null : state.runId); inputRef.current?.focus() },
+                }, (following ? '✓ ' : '') + (zh ? '追问 · ' + state.memoryCount + ' 轮' : 'Follow up · ' + state.memoryCount)),
+                h('button', { type: 'button', className: 'dsh-dp-mainbtn', onClick: forget },
+                  zh ? '清除记忆' : 'Forget')) : null,
+              paused || hasMemory ? h('div', { className: 'dsh-dp-hint' }, paused
+                ? state?.canRevise ? (zh ? '发送替换目标并继续。已执行的操作不会撤回。' : 'Send to replace the goal and resume. Prior actions remain.')
+                  : (zh ? '仅可继续复核或停止' : 'Resume verification or stop')
+                : following ? (zh ? '追问会附带近期目标与回答摘要。' : 'Includes recent goals and replies.')
+                  : (zh ? '默认开始新任务，不带上文。' : 'New task without context.')) : null,
               h('div', { className: 'dsh-dp-hint' }, textOnly ? TEXT.textMode + ' · ' +
                 (zh ? 'Enter 执行，Shift + Enter 换行' : 'Enter to run, Shift + Enter for a new line') : voiceHint),
               voiceMode ? h('div', { className: 'dsh-dp-hint' }, voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening) : null,
@@ -1382,7 +1414,7 @@ window.__ModuleLoader__.load({
                 h('button', {
                   type: 'button', className: 'dsh-dp-send', disabled: locked || !typed.trim(),
                   onClick: () => { void submitText(typed) }, title: zh ? '执行（Enter）' : 'Run (Enter)',
-                }, TEXT.send)),
+                }, paused ? (zh ? '改后继续' : 'Revise') : following ? (zh ? '追问' : 'Ask') : TEXT.send)),
 
               state?.reviews > 0 ? h('div', { className: 'dsh-dp-hint' },
                 zh ? '只读复核 ' + state.reviews + ' 轮' : 'Read-only reviews · ' + state.reviews) : null,

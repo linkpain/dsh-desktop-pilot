@@ -22,6 +22,21 @@ sealed class Pilot {
     Profile profile;
     string key = "", questionId;
     bool loading, running, paused, quitting;
+    string taskId, memoryId;
+    void Conversation(string id, string count) {
+        bool visible=!String.IsNullOrEmpty(id) && !String.IsNullOrEmpty(count) && count!="0";
+        memoryId=visible?id:null;
+        Find<DockPanel>("Conversation").Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+        Find<CheckBox>("Follow").IsChecked=false;
+        Find<CheckBox>("Follow").Content="追问上次任务  ·  附带最近 "+count+" 轮摘要";
+    }
+    void Forget() {
+        if(running || memoryId==null)return;
+        string id=memoryId;
+        Conversation(null,"0");
+        Send(new {type="forget",runId=id});
+        Label("Result").Text=Label("History").Text=Label("Count").Text="";
+    }
     T Find<T>(string name) where T:class { return (main.FindName(name) ?? bar.FindName(name)) as T; }
     Button B(string n) { return Find<Button>(n); }
     TextBox TBox(string n) { return Find<TextBox>(n); }
@@ -151,7 +166,7 @@ sealed class Pilot {
         try {
             var token=Secret.Password.Trim();
             p.Remember(Find<CheckBox>("Keep").IsChecked==true ? token : "");
-            p.Save();profile=p;key=token;Navigate(false);
+            p.Save();Forget();profile=p;key=token;Navigate(false);
             Label("Result").Text="已保存配置。请在开始前确认目标窗口可见，关闭不想分享的内容。";
             Label("History").Text=Label("Count").Text="";
             TBox("Goal").Focus();
@@ -160,6 +175,7 @@ sealed class Pilot {
     object Request(string action,Profile p,string token) {
         var protocol=(ComboBoxItem)Combo("Protocol").Items[p.Protocol];
         return new {type=action, protocol=(string)protocol.Tag,endpoint=p.Endpoint,model=p.Model,stream=p.Stream,
+            followUpTo=action=="start" && Find<CheckBox>("Follow").IsChecked==true?memoryId:null,
             key=token,mode=Selected(Combo("Mode")),monitor=Combo("Display").SelectedIndex,
             displayKey=action=="start"?Selected(Combo("Display")):null,command=action=="start"?TBox("Goal").Text.Trim():""};
     }
@@ -219,7 +235,11 @@ sealed class Pilot {
         bar.Top=SystemParameters.WorkArea.Top+24;
         main.Hide();bar.Show();
         hotkey=RegisterHotKey(barHandle,91,0x4000,0x78);
-        Send(Request("start",profile,key));
+        var request=Request("start",profile,key);
+        Conversation(null,"0");
+        TBox("Revision").Clear();
+        Find<StackPanel>("ReviseBox").Visibility=Visibility.Collapsed;
+        Send(request);
     }
     void Stop() {
         if (!running) return;
@@ -290,7 +310,11 @@ sealed class Pilot {
                 if(Value(m,"id")==questionId)ResetQuestion();
                 break;
             case "status":
-                if(!running)break;
+                if(!running) {
+                    if(Value(m,"phase")=="idle")Label("Result").Text=message;
+                    break;
+                }
+                taskId=Value(m,"runId");
                 var reviews=Value(m,"reviews");
                 Label("Turns").Text=Label("Count").Text=Value(m,"turn")+" 轮 · "+Value(m,"step")+" 步"+
                     (String.IsNullOrEmpty(reviews)||reviews=="0"?"":" · 复核 "+reviews+" 轮");
@@ -298,14 +322,20 @@ sealed class Pilot {
                 Label("Plan").Text=Value(m,"progress");
                 Label("State").Text=message;
                 paused=Flag(m,"paused");
+                Find<StackPanel>("ReviseBox").Visibility=paused && Flag(m,"canRevise")?Visibility.Visible:Visibility.Collapsed;
+                if(!paused)TBox("Revision").Clear();
                 B("Pause").Content=paused?"继续":"暂停";
                 B("Pause").IsEnabled=questionId==null && (paused || Value(m,"phase")!="starting");
-                if(Flag(m,"ended")&&!paused)End(message);
+                if(Flag(m,"ended")&&!paused){
+                    Conversation(taskId,Value(m,"memoryCount"));
+                    if(memoryId!=null)TBox("Goal").Clear();
+                    End(message);
+                }
                 break;
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.3.6  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -321,10 +351,24 @@ sealed class Pilot {
         B("Save").Click+=delegate{Save();};B("Probe").Click+=delegate{Probe();};
         B("Run").Click+=delegate{Start();};B("Stop").Click+=delegate{Stop();};
         B("Yes").Click+=delegate{Answer(true);};B("No").Click+=delegate{Answer(false);};
-        B("Pause").Click+=delegate{B("Pause").IsEnabled=false;Send(new {type=paused?"resume":"pause"});};
+        B("Forget").Click+=delegate {Forget();};
+        Find<CheckBox>("Follow").Checked+=delegate{B("Run").Content="发送追问    →"; TBox("Goal").Focus();};
+        Find<CheckBox>("Follow").Unchecked+=delegate{B("Run").Content="开始任务    →";};
+        TBox("Revision").TextChanged+=delegate {
+            if(paused) B("Pause").Content=String.IsNullOrWhiteSpace(TBox("Revision").Text)?"继续":"改后继续";
+        };
+        B("Pause").Click+=delegate{
+            B("Pause").IsEnabled=false;
+            string replacement=TBox("Revision").Text.Trim();
+            if(paused && replacement.Length>0 && Find<StackPanel>("ReviseBox").Visibility==Visibility.Visible)
+                Send(new {type="resume",runId=taskId,replacement=replacement});
+            else Send(new {type=paused?"resume":"pause",runId=taskId});
+        };
         TBox("Goal").TextChanged+=delegate {Label("Placeholder").Visibility=TBox("Goal").Text.Length==0?Visibility.Visible:Visibility.Collapsed;};
         TBox("Goal").PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;Start();}};
         Combo("Mode").SelectionChanged+=delegate{Label("ModeHint").Text=descriptions[Combo("Mode").SelectedIndex];};
+        Combo("Display").SelectionChanged+=delegate {Forget();};
+        Combo("Mode").SelectionChanged+=delegate {Forget();};
         Label("ModeHint").Text=descriptions[0];
         Combo("Provider").Items.Add("自定义接口");
         foreach(var preset in presets) Combo("Provider").Items.Add(Value(preset,"name"));
@@ -442,7 +486,16 @@ sealed class Pilot {
                 ui.Label("State").Text="请确认本次任务的共享范围。";
                 ui.Receive(new Msg{{"type","ask"},{"id","example"},{"kind","consent"},
                     {"question","允许本次任务将指令和主屏幕截图发送至 http://127.0.0.1:1234/v1/chat/completions（demo-vision）吗？请先关闭敏感窗口。"}});
-                Render(ui.bar,"monitor.png");return 0;
+                Render(ui.bar,"monitor.png");
+                ui.ResetQuestion();
+                ui.Navigate(false);
+                ui.Conversation("example","2");
+                ui.Label("Result").Text="已找到编号 DP-2048 对应的文件。";
+                Render(ui.main,"conversation.png");
+                ui.Receive(new Msg{{"type","status"},{"paused",true},{"canRevise",true},{"ended",true},
+                    {"phase","paused"},{"message","已暂停。继续时会重新看屏并规划。"},{"step",1},{"turn",2}});
+                ui.TBox("Revision").Text="只选中编号为 DP-2048 的文件，不要打开。";
+                Render(ui.bar,"revise.png");return 0;
             }
             ui.Run(app);return 0;
         } catch(Exception e) {

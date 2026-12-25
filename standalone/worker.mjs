@@ -38,7 +38,7 @@ export function makeSession(send, options = {}) {
     else if (type === 'task.updated') {
       const s = data.state
       const plan = s.plan
-      emit({ type: 'status', phase: s.phase, message: s.error || s.message,
+      emit({ type: 'status', runId: s.runId, memoryCount: s.memoryCount, canRevise: s.canRevise, phase: s.phase, message: s.error || s.message,
         progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
         step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         actions: s.actions.map(a => a.label).join('  →  ') })
@@ -74,7 +74,8 @@ export function makeSession(send, options = {}) {
         }
         displayKey = input.displayKey
         engine.applySettings(settings)
-        engine.startCommand(input.command)
+        if (input.followUpTo !== undefined && input.followUpTo !== null) engine.followUp(input.followUpTo, input.command)
+        else engine.startCommand(input.command)
         return
       }
       case 'answer':
@@ -82,8 +83,9 @@ export function makeSession(send, options = {}) {
           throw Error('确认已失效，请检查当前任务')
         }
         return
-      case 'pause': engine.pause(engine.snapshot().runId); return
-      case 'resume': engine.resume(engine.snapshot().runId); return
+      case 'pause': engine.pause(input.runId); return
+      case 'resume': engine.resume(input.runId, input.replacement); return
+      case 'forget': engine.clearMemory(input.runId); return
       case 'stop': engine.stop(); return
       default: throw Error('未知命令')
     }

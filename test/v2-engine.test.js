@@ -1203,6 +1203,8 @@ test('pausing a post-write recovery cannot turn read-only verification back into
     env.engine.pause(runId)
     await run.promise
     assert.equal(env.engine.snapshot().canResume, true)
+    assert.equal(env.engine.snapshot().canRevise, false)
+    assert.throws(() => env.engine.resume(runId, 'rewrite'), /只读复核/)
     env.engine.resume(runId)
     await env.engine.activeRun.promise
     assert.equal(env.engine.snapshot().reviews, 2)
@@ -1479,4 +1481,101 @@ test('app actions never switch through dialogs, unidentified apps, wrong windows
       assert.equal(env.images.length, 1)
     } finally { await env.engine.dispose() }
   }
+})
+
+test('follow-up is explicit, bounded to three text turns, never inherited by a new task', async () => {
+  const env = makeEnv({ scripts: ['{"action":"ask_user","question":"哪个编号？"}',
+    ...[2, 3, 4, 5, 6].map(n => JSON.stringify({ action: 'finish', summary: 'answer-' + n }))] })
+  const engine = env.engine
+  try {
+    let { runId } = engine.startCommand('old-goal-1')
+    await engine.activeRun.promise
+    assert.equal(engine.snapshot().memoryCount, 1)
+    assert.throws(() => engine.followUp('stale', 'wrong'), { statusCode: 409 })
+    assert.throws(() => engine.clearMemory('stale'), { statusCode: 409 })
+    for (let n = 2; n <= 5; n++) {
+      const next = engine.followUp(runId, 'new-goal-' + n)
+      assert.throws(() => engine.followUp(runId, 'duplicate'), { statusCode: 409 })
+      runId = next.runId
+      await engine.activeRun.promise
+      assert.equal(engine.snapshot().memoryCount, Math.min(n, 3))
+      assert.equal(engine.snapshot().step, 0)
+      assert.equal(engine.snapshot().turn, 1)
+    }
+    assert.match(turnPrompt(env, 1), /哪个编号/)
+    assert.doesNotMatch(turnPrompt(env, 4), /old-goal-1|哪个编号/)
+    assert.match(turnPrompt(env, 4), /answer-2.*answer-4/)
+    assert.doesNotMatch(JSON.stringify(engine.snapshot()), /new-goal-4|answer-4/)
+    const fresh = engine.startCommand('independent')
+    await engine.activeRun.promise
+    assert.doesNotMatch(turnPrompt(env, 5), /new-goal|answer-/)
+    assert.equal(engine.snapshot().memoryCount, 1)
+    engine.clearMemory(fresh.runId)
+    assert.equal(engine.snapshot().transcript, '')
+    assert.equal(engine.snapshot().summary, '')
+    assert.equal(engine.snapshot().memoryCount, 0)
+    assert.throws(() => engine.followUp(fresh.runId, 'after clear'), { statusCode: 409 })
+  } finally { await engine.dispose() }
+})
+
+test('model, monitor, display layout, stop and credential-like text cannot carry memory over', async () => {
+  for (const scenario of ['endpoint', 'monitor', 'layout', 'stop', 'private', 'mode']) {
+    let key = 'first'
+    const env = makeEnv({ scripts: ['{"action":"finish","summary":"ref-8490"}'], options: {
+      settings: { streamingConsent: true }, displayKey: () => key,
+    } })
+    const e = env.engine
+    try {
+      const { runId } = e.startCommand(scenario === 'private' ? '验证码 54321' : 'read reference')
+      await e.activeRun.promise
+      if (scenario !== 'private') assert.equal(e.snapshot().memoryCount, 1)
+      if (scenario === 'endpoint') e.applySettings({ plannerFollowDefault: false, plannerProvider: 'other', plannerModel: 'other' })
+      if (scenario === 'monitor') await e.updateSettings({ monitor: 2 })
+      if (scenario === 'mode') e.applySettings({ mode: 'drive' })
+      if (scenario === 'layout') key = 'second'
+      if (scenario === 'stop') e.stop()
+      assert.throws(() => e.followUp(runId, 'again'), { statusCode: 409 })
+      assert.equal(e.snapshot().memoryCount, 0)
+      assert.equal(env.images.length, 1)
+    } finally { await e.dispose() }
+  }
+})
+
+test('revising a paused task cancels old intent, preserves usage and steps, and requires a new target', async () => {
+  const env = makeEnv({ scripts: ['{"action":"move","x":12,"y":20,"plan":["旧步骤","旧复核"],"planStep":1}',
+    { hang: true }, '{"action":"type","text":"not allowed"}'] })
+  const e = env.engine
+  try {
+    const { runId } = e.startCommand('旧目标 记事本')
+    const run = e.activeRun
+    await waitFor(() => env.model.requests.length === 2)
+    e.pause(runId)
+    await run.promise
+    assert.equal(e.snapshot().canRevise, true)
+    assert.throws(() => e.resume(runId, '  '), { statusCode: 400 })
+    assert.throws(() => e.resume('stale', 'new'), { statusCode: 409 })
+    const next = e.resume(runId, '只查看预览')
+    assert.notEqual(next.runId, runId)
+    await e.activeRun.promise
+    assert.match(turnPrompt(env, 2), /只查看预览/)
+    assert.doesNotMatch(turnPrompt(env, 2), /旧步骤|旧目标|notepad/)
+    assert.equal(e.snapshot().step, 1)
+    assert.equal(e.snapshot().usage.requests, 3)
+    assert.match(e.snapshot().error, /重新点击/)
+    assert.equal(env.helper.calls.some(c => c.cmd === 'type'), false)
+    assert.equal(e.snapshot().memoryCount, 0)
+  } finally { await e.dispose() }
+})
+
+test('remembered app mentions never authorize an app launch on a follow-up', async () => {
+  const env = makeEnv({ scripts: ['{"action":"finish","summary":"ready"}', '{"action":"open_app","app":"edge"}'] })
+  const e = env.engine
+  try {
+    const { runId } = e.startCommand('查看 Edge')
+    await e.activeRun.promise
+    e.followUp(runId, '查看编号')
+    await e.activeRun.promise
+    assert.match(e.snapshot().error, /明确要打开/)
+    assert.equal(env.helper.calls.some(c => c.cmd === 'app.activate'), false)
+  } finally { await e.dispose() }
 })

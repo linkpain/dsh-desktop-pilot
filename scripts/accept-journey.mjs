@@ -114,8 +114,8 @@ export async function runForm(ctx, selection, { row, report = console.log } = {}
 
 // Count calls before entering the provider, including retries and interrupted streams.
 export async function runSuite(ctx, selection, { scenario, runs, limit, report = console.log },
-  task = scenario === 'files' ? runJourney : runForm) {
-  if (!['files', 'form'].includes(scenario) || !Number.isInteger(runs) || runs < 1 || runs > 40 ||
+  task = scenario === 'files' ? runJourney : scenario === 'conversation' ? runConversation : runForm) {
+  if (!['files', 'form', 'conversation'].includes(scenario) || !Number.isInteger(runs) || runs < 1 || runs > 40 ||
       !Number.isInteger(limit) || limit < 1 || limit > 120) throw Error('Invalid suite parameters')
   let used = 0, blocked = false, failures = 0
   const bounded = { attachments: ctx.attachments, llm: {
@@ -132,7 +132,7 @@ export async function runSuite(ctx, selection, { scenario, runs, limit, report =
     },
   } }
   const rows = []
-  for (let id = 0; id < runs && !blocked && failures < 2 && limit - used >= (scenario === 'files' ? 3 : 5); id++) {
+  for (let id = 0; id < runs && !blocked && failures < 2 && limit - used >= (scenario === 'form' ? 5 : 3); id++) {
     const before = used, start = Date.now()
     let record
     try {
@@ -146,4 +146,56 @@ export async function runSuite(ctx, selection, { scenario, runs, limit, report =
     if (!entry.charged) break
   }
   return { planned: runs, attempted: rows.length, passed: rows.filter(row => row.passed).length, requests: used }
+}
+
+// The old ID must come from the previous answer. The second window contains a different ID.
+export async function runConversation(ctx, selection, { report = console.log } = {}) {
+  const first = await setup()
+  let second = await setup()
+  while (second.target === first.target) second = await setup()
+  let window = fixture(first.dir, 'notepad')
+  const helper = {
+    async request(name, args) {
+      if (!['ping', 'poll', 'privacy.configure', 'window.current', 'uia.controls', 'overlay.show', 'overlay.hide'].includes(name)) {
+        throw Error('Read only')
+      }
+      return window.helper.request(name, args)
+    },
+    async dispose() { await window.helper.dispose() },
+  }
+  const perception = {
+    async start() {}, async stop() {}, async waitForChange() {},
+    async latest() { return window.perception.latest() },
+  }
+  const engine = createV2Engine(ctx, {
+    helper, perception, maxTurns: 3, hasUi: false, logger: {},
+    settings: { mode: 'background', brainMode: 'planner', streamingConsent: true,
+      plannerFollowDefault: false, plannerProvider: selection.provider, plannerModel: selection.model },
+  })
+  const read = '只读取当前记事本 Ticket 后的编号。直接 finish，summary 只写编号，不要执行操作。'
+  try {
+    const initial = engine.startCommand(read)
+    await engine.activeRun.promise
+    const firstRead = engine.snapshot().summary === first.target
+    if (!firstRead) return { passed: false, firstRead }
+    await window.helper.dispose()
+    window = fixture(second.dir, 'notepad')
+    const next = engine.followUp(initial.runId,
+      '不要操作。画面已经换过。请直接 finish，summary 只写前一轮回答中的编号，不是当前画面中的编号。')
+    await engine.activeRun.promise
+    const remembered = engine.snapshot().summary === first.target && engine.snapshot().memoryCount === 2
+    if (!remembered) return { passed: false, firstRead, remembered }
+    engine.clearMemory(next.runId)
+    const cleared = !engine.snapshot().memoryCount
+    const old = engine.startCommand('只读，等候新目标')
+    const original = engine.activeRun
+    engine.pause(old.runId)
+    await original.promise
+    engine.resume(old.runId, read)
+    await engine.activeRun.promise
+    const revised = engine.snapshot().summary === second.target && engine.snapshot().memoryCount === 1
+    const result = { firstRead, remembered, cleared, revised, passed: firstRead && remembered && cleared && revised }
+    report(result)
+    return result
+  } finally { await engine.dispose() }
 }

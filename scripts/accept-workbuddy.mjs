@@ -21,10 +21,10 @@ const batch = scenario !== undefined || values.runs !== undefined
 const limit = Number(values.limit)
 if (values.help || !values.live || !['workbuddy', 'workbuddy-global'].includes(provider) ||
     !model?.trim() || !Number.isInteger(limit) || limit < 1 || limit > (batch ? 120 : 15) ||
-    (batch && (!['files', 'form'].includes(scenario) || !Number.isInteger(runs) ||
-      runs < 1 || runs > 40 || values['files-only'] || limit < (scenario === 'files' ? 3 : 5)))) {
+    (batch && (!['files', 'form', 'conversation'].includes(scenario) || !Number.isInteger(runs) ||
+      runs < 1 || runs > 40 || values['files-only'] || limit < (scenario === 'form' ? 5 : 3)))) {
   console.log('node scripts/accept-workbuddy.mjs --live --provider <workbuddy|workbuddy-global> --model <id> --limit <1..15> [--files-only]')
-  console.log('Batch: replace --files-only with --scenario files|form --runs <1..40> and set --limit up to 120.')
+  console.log('Batch: replace --files-only with --scenario files|form|conversation --runs <1..40> and set --limit up to 120.')
   console.log('Sends test-window crops through the specified DSH route. May consume credits. No automatic fallback.')
   process.exit(values.help ? 0 : 2)
 }
