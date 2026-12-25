@@ -6,7 +6,7 @@
 
 > **独立项目声明**：本项目与 OpenAI 无关，不是 Skydive 的移植、反向工程或官方产品。名字中的 Desktop Pilot 是本项目自己的命名。它也不承诺与实时音视频直驱的产品具有相同的延迟或体验。
 
-## Desktop Pilot 2.1.0
+## Desktop Pilot 2.1.1
 
 - **模型选择**　跟随 DSH 默认模型、指定已注册的视觉模型，或连接兼容 Chat Completions、Responses、Claude Messages 和 Gemini GenerateContent 的接口。
 - **桌面交互**　右下角的「开始」按钮可拖动并记住位置。没有语音服务时，单击后直接输入文字指令。
@@ -29,7 +29,7 @@
 | 操控 | 鼠标移动/点击/双击/右键/拖动/滚轮，键盘输入与组合键 |
 | 安全控制 | **M5**：显式开启语音；首次发送屏幕前必须授权；点击「停止」或按 **F9** / 连按 Esc×2 急停；L0–L3 风险分级，L3（付款、删除、外发、安装、提权、敏感窗口等）必须经过 HUD 确认，没有可确认界面时拒绝执行；密码框与敏感窗口在本机遮罩，UIA 密码字段的 Name 也脱敏。物理键鼠输入可抢占当前任务 |
 | 兼容性 | 模型必须支持图片输入。没有配置语音服务时，仍可打字使用 |
-| 实测状态 | 2.1.0 通过 9 项包检查和 154 项自动化测试。在本机 DSH Web 临时配置中验证了插件加载、专用密钥管理、模拟兼容接口与拒绝看屏授权。尚未用真实外部模型验证完整桌面任务。详见 [验证记录](VALIDATION.md) |
+| 实测状态 | 2.1.1 通过 9 项包检查和 155 项自动化测试。在本机 DSH Web 临时配置中验证了插件加载、专用密钥管理、模拟兼容接口与拒绝看屏授权。尚未用真实外部模型验证完整桌面任务。详见 [验证记录](VALIDATION.md) |
 
 **如实说明限制**：M1 已经把它从「一步一截图、等完整动作再执行」的回合制升级成**流式 Planner 内核**；M2 补上连续麦克风、VAD、按住说话、STT 边界和语音打断；M3 已落地 Realtime 后端代码（Gemini Live / OpenAI Realtime），但**没有真实 API Key 做联调**，因此不能宣传为已经可用；M4 已落地默认后台模式与原生覆盖层，但 `background` 依赖 UIA/窗口消息，部分控件或应用可能不支持；普通点击不会自动切换 `drive`，后台文本输入需要控件支持 ValuePattern，失败后停止，键盘/组合键仍走真实输入。M5 已落地设置页、L0–L3 确认流、密码/敏感窗口遮罩、显示器选择与用量估算，但真实账单校准、FastDecider 路由、STT/TTS 提供者切换、Key 测试连接和诊断导出仍待后续工作；设置里的这些字段目前只是持久化/展示，运行行为仍受 M2/M3 适配器限制。**Native Live** 已把 Realtime 路径改为默认语音大脑（`brainMode=native`，`ttsEnabled=true`），键入指令在 Realtime 已连接时直连模型，客户端支持播放 Realtime 音频；但**没有真实 Key 做过联调**，输出音频在浏览器中的实际播放、回声、Gemini/OpenAI 的 AUDIO 模式、无 Key 回退链路都未真实端到端验证。它不是 30 FPS 连续视频或 OpenAI 内部管道的等价复刻。选择 DSH 模型时，Planner 每轮发送给模型的帧仍会通过 `ctx.attachments.saveImage` 存为 DSH 附件（当前 `ctx.llm.stream` 的图片块只接受持久附件引用）；连续抓屏缓冲和 Realtime 推给 provider 的帧不写 DSH 附件。
 
@@ -137,7 +137,7 @@ HUD 和顶部语音波浪条会显示当前阶段、转写文本、最近执行�
 
 要求：DSH Desktop 桌面版（本版本针对 `0.3.0-rc.4` 开发与测试）、Windows、可用的图像输入模型。
 
-**npm**：[dsh-desktop-pilot@2.1.0](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.1.0)。v2 和 v3 设计文档仅收录在 GitHub 仓库中。
+**npm**：[dsh-desktop-pilot@2.1.1](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.1.1)。v2 和 v3 设计文档仅收录在 GitHub 仓库中。
 
 **本地 checkout（开发/内测）**：在 DSH 插件管理中把本项目目录 `dsh-desktop-pilot` 作为本地 bundle 安装并启用；或使用 DSH 提供的本地 bundle 安装入口。它是一个标准的 DSH bundle 包，包含 Host 入口、Client 入口、`cordis.patch.yml`、本地化与图标。更新本地代码后，用插件管理重新启用/重载该插件；HUD 客户端代码在页面刷新后加载。
 
@@ -178,7 +178,7 @@ HUD 和顶部语音波浪条会显示当前阶段、转写文本、最近执行�
 - 指令最多 2000 字符；语音不再按 30 秒截断，停止聆听或松开「按住说话」即结束本段；输入文字单次最多 2000 字符。
 - 每轮操作后等待界面变化（最多约 800 ms），再请求新截图。模型可能误读变化，请核对关键结果。
 
-## 插件架构（v2.1.0）
+## 插件架构（v2.1.1）
 
 ```
 dsh-desktop-pilot/

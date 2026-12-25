@@ -327,3 +327,20 @@ test('client wires Native Live brain mode and plays Realtime audio in the browse
   assert.match(source, /dsh-dp-livebar/)
   assert.match(source, /startLive/)
 })
+
+test('primary controls keep readable white labels even with a near-white DSH accent', () => {
+  const selector = ':is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow)'
+  const rules = source.split(/\r?\n/).filter(line => line.startsWith(selector))
+  for (const state of ['', ':hover:not(:disabled)', ':active:not(:disabled)', ':disabled']) {
+    const rule = rules.find(line => line.startsWith(selector + state + '{'))
+    assert.ok(rule, state)
+    if (!state) assert.match(rule, /color:#fff;/)
+    if (state === ':disabled') assert.match(rule, /opacity:1;/)
+    const rgb = rule.match(/background:#([a-f0-9]{6})[;}]/)[1].match(/../g)
+    const [r, g, b] = rgb.map(pair => {
+      const c = parseInt(pair, 16) / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+    assert.ok(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5, state)
+  }
+})
