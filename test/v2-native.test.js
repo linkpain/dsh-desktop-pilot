@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { apply } from '../index.js'
+import { isolatedHostOptions } from './host-options.js'
 
 function waitFor(predicate, { timeout = 3000, message = 'condition not met' } = {}) {
   return new Promise((resolve, reject) => {
@@ -15,7 +16,7 @@ function waitFor(predicate, { timeout = 3000, message = 'condition not met' } = 
   })
 }
 
-async function startHost({ brainMode, realtimeConnected }) {
+async function startHost(t, { brainMode, realtimeConnected }) {
   const model = {
     requests: [],
     stream(options) {
@@ -81,6 +82,7 @@ async function startHost({ brainMode, realtimeConnected }) {
     else socket.destroy()
   })
   apply(ctx, {
+    ...isolatedHostOptions(t),
     engine: {
       helper, perception, waitForChangeMs: 10, logger: { warn() {} },
       settings: { brainMode, mode: 'background', streamingConsent: true, ttsEnabled: false },
@@ -111,8 +113,8 @@ async function startHost({ brainMode, realtimeConnected }) {
   }
 }
 
-test('Native Live typed input goes straight to a connected Realtime model', async () => {
-  const host = await startHost({ brainMode: 'native', realtimeConnected: true })
+test('Native Live typed input goes straight to a connected Realtime model', async t => {
+  const host = await startHost(t, { brainMode: 'native', realtimeConnected: true })
   try {
     host.client.send(JSON.stringify({ type: 'input.text', data: { text: '打开设置' } }))
     await waitFor(() => host.sentTexts.length === 1, { message: 'typed input did not reach Realtime' })
@@ -124,8 +126,8 @@ test('Native Live typed input goes straight to a connected Realtime model', asyn
   }
 })
 
-test('Planner brain mode keeps typed input on the DSH default model', async () => {
-  const host = await startHost({ brainMode: 'planner', realtimeConnected: true })
+test('Planner brain mode keeps typed input on the DSH default model', async t => {
+  const host = await startHost(t, { brainMode: 'planner', realtimeConnected: true })
   try {
     host.client.send(JSON.stringify({ type: 'input.text', data: { text: '打开设置' } }))
     await waitFor(() => host.events.some(event => event.type === 'task.updated' && event.data.state?.phase === 'done'), {
