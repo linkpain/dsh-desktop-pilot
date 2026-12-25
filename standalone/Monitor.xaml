@@ -1,0 +1,43 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Desktop Pilot  ·  任务中" Width="370" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" ShowActivated="False" Topmost="True" Background="#13243F" Foreground="White" FontFamily="Microsoft YaHei UI" FontSize="13">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#354E75"/>
+   <Setter Property="Padding" Value="13,8"/><Setter Property="Focusable" Value="False"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border Name="Bg" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Opacity" Value="0.82"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bg" Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <Border Background="#13243F" BorderBrush="#516784" BorderThickness="1" Padding="17">
+  <StackPanel>
+   <DockPanel Name="Handle" Background="Transparent" Cursor="SizeAll">
+    <TextBlock Name="Turns" DockPanel.Dock="Right" Foreground="#B3CBEE"/>
+    <TextBlock FontWeight="Bold" FontSize="15" Text="Desktop Pilot"/>
+   </DockPanel>
+   <TextBlock Name="State" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,0" Foreground="#DCEAFF"/>
+   <TextBlock Name="Plan" TextWrapping="Wrap" LineHeight="20" Foreground="#90C3FF"/>
+   <Border Name="Approval" Background="#243D64" Padding="12" CornerRadius="8" Margin="0,11,0,0" Visibility="Collapsed">
+    <StackPanel>
+     <TextBlock Name="PromptTitle" FontWeight="SemiBold" Foreground="#FFE3A4" Margin="0,0,0,6"/>
+     <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="200">
+      <TextBlock Name="Question" TextWrapping="Wrap" LineHeight="21"/>
+     </ScrollViewer>
+     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+      <Button Name="Yes" Background="#225BC5" Content="允许"/>
+      <Button Name="No" Margin="9,0,0,0" Content="拒绝"/>
+     </StackPanel>
+    </StackPanel>
+   </Border>
+   <DockPanel Margin="0,14,0,0">
+    <Button Name="Stop" DockPanel.Dock="Right" Background="#B93448" Content="停止  F9"/>
+    <Button Name="Pause" DockPanel.Dock="Right" Content="暂停" Margin="0,0,8,0"/>
+    <TextBlock Name="Kind" VerticalAlignment="Center" Foreground="#A7BDDF"/>
+   </DockPanel>
+  </StackPanel>
+ </Border>
+</Window>

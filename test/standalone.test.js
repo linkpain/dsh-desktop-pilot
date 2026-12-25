@@ -1,0 +1,119 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { configuration, makeSession } from '../standalone/worker.mjs'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const task = { type: 'start', command: '填写演示表格', key: 'test-key-only', mode: 'guide',
+  protocol: 'chat', endpoint: 'http://127.0.0.1:8888/v1', model: 'demo-vision', stream: false }
+
+test('standalone validates protocol, destination, mode, and locks safety settings', () => {
+  for (const protocol of ['chat','responses','messages','gemini']) {
+    const config = configuration({ ...task, protocol, streamingConsent: true, confirmSideEffects: false })
+    assert.equal(config.plannerProtocol, protocol)
+    assert.equal(config.confirmSideEffects, true)
+    assert.equal(config.streamingConsent, false)
+    assert.equal(config.plannerFollowDefault, false)
+    assert.equal(config.realtimeBackend, 'off')
+    assert.ok(!JSON.stringify(config).includes(task.key))
+  }
+  for (const bad of [{ model: ' ' },{ mode: 'unknown' },{ endpoint: 'http://example.org' },
+    { endpoint: 'https://example.org/?token=abc' },{ protocol: 'unknown' }]) {
+    assert.throws(() => configuration({ ...task, ...bad }))
+  }
+})
+
+function fixture(t, responses = []) {
+  const calls = [], events = []
+  const helper = {
+    async request(cmd) {
+      calls.push(cmd)
+      if (cmd === 'ping') return { ok:true, screen:{ width:800, height:600 } }
+      if (cmd === 'uia.info') return { ok:true,window:{hwnd:1},element:{runtimeId:'12',processId:2,role:'Edit',password:false} }
+      return { ok:true }
+    },
+  }
+  let frame=0
+  const session = makeSession(event => events.push(event), { helper,
+    perception: {
+      async start(){calls.push('capture')}, async stop(){}, async waitForChange(){},
+      async latest(){return {generation:++frame,width:800,height:600,cursor:{x:22,y:44},mime:'image/png',bytes:Buffer.from([frame])}},
+    },
+    async fetchImpl(url, init) {
+      calls.push('fetch')
+      assert.equal(url,task.endpoint + '/chat/completions')
+      assert.equal(init.headers.Authorization,'Bearer ' + task.key)
+      assert.ok(responses.length)
+      return Response.json({choices:[{message:{content:JSON.stringify(responses.shift())}}]})
+    },
+  })
+  t.after(async () => {
+    await session.close()
+    assert.equal(JSON.stringify(events).includes(task.key), false)
+  })
+  async function wait(match) {
+    for (let i=0;i<150;i++) {
+      const found=events.find(match)
+      if (found)return found
+      await sleep(10)
+    }
+    assert.fail(JSON.stringify(events.slice(-3)))
+  }
+  return {
+    calls, events, send:session.receive,
+    async answer(kind, approved=true) {
+      const event=await wait(m=>m.type==='ask'&&m.kind===kind)
+      await session.receive({type:'answer',id:event.id,approved})
+      return event
+    },
+    done:()=>wait(m=>m.type==='status'&&m.ended),
+  }
+}
+
+test('standalone denied consent never starts capture or calls a model', async t => {
+  const f=fixture(t)
+  await f.send(task)
+  const ask=await f.answer('consent',false)
+  assert.ok(ask.question.includes('127.0.0.1:8888'))
+  assert.match((await f.done()).message,/未授权/)
+  assert.deepEqual(f.calls,[])
+})
+
+test('standalone preview returns one proposed action without any input', async t => {
+  const f=fixture(t,[{action:'click',x:44,y:24}])
+  await f.send({...task,mode:'dry-run'})
+  await f.answer('consent')
+  const result=await f.done()
+  assert.match(result.message,/预览下一步/)
+  assert.equal(result.step,1)
+  assert.equal(f.calls.includes('click'),false)
+  assert.equal(f.calls.filter(c=>c==='fetch').length,1)
+})
+
+test('standalone guide waits for the user then checks a fresh frame', async t => {
+  const f=fixture(t,[{action:'click',x:22,y:25,say:'请点这里'},{action:'finish',summary:'已核实'}])
+  await f.send(task)
+  await f.answer('consent')
+  assert.match((await f.answer('guide')).question,/请点这里/)
+  assert.equal((await f.done()).message,'已核实')
+  assert.equal(f.calls.includes('click'),false)
+  assert.equal(f.calls.filter(c=>c==='fetch').length,2)
+})
+
+test('standalone automatic input needs its own approval and denial prevents typing', async t => {
+  const f=fixture(t,[{action:'type',text:'示例文字'}])
+  await f.send({...task,mode:'background'})
+  await f.answer('consent')
+  assert.match((await f.answer('confirm',false)).question,/示例文字/)
+  await f.done()
+  assert.equal(f.calls.includes('type'),false)
+})
+
+test('standalone approved action executes exactly once then checks the result', async t => {
+  const f=fixture(t,[{action:'click',x:22,y:25},{action:'finish',summary:'完成'}])
+  await f.send({...task,mode:'drive'})
+  await f.answer('consent')
+  await f.answer('confirm')
+  assert.equal((await f.done()).message,'完成')
+  assert.equal(f.calls.filter(c=>c==='click').length,1)
+  assert.equal(f.calls.filter(c=>c==='fetch').length,2)
+})

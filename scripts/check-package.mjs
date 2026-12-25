@@ -20,16 +20,16 @@ const pkg = json('package.json')
 const name = pkg.name
 const version = pkg.version
 
-ok('package identity and public release metadata', () => {
+ok('standalone branch cannot be published as a plugin', () => {
   assert.equal(name, 'dsh-desktop-pilot')
   assert.match(version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
-  assert.equal(pkg.private, undefined, 'private:true would block npm publish')
+  assert.equal(pkg.private, true, 'only main can publish the plugin')
   assert.equal(pkg.license, 'MIT')
   assert.match(pkg.description, /Windows desktop control/)
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes('dsh-plugin'))
   assert.equal(pkg.repository?.url, 'git+https://github.com/linkpain/dsh-desktop-pilot.git')
   assert.equal(pkg.homepage, 'https://github.com/linkpain/dsh-desktop-pilot#readme')
-  assert.equal(pkg.publishConfig?.access, 'public')
+  assert.equal(pkg.publishConfig, undefined)
   assert.ok(pkg.files.includes('VALIDATION.md'))
 })
 

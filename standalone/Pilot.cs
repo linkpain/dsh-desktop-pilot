@@ -1,0 +1,318 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Interop;
+using System.Windows.Input;
+using System.Windows.Threading;
+using System.Runtime.InteropServices;
+using System.Windows.Media.Imaging;
+using Msg = System.Collections.Generic.Dictionary<string,object>;
+
+sealed class Pilot {
+    readonly Window main = Resources.View("Main.xaml"), bar = Resources.View("Monitor.xaml");
+    readonly PilotRuntime runtime = new PilotRuntime();
+    readonly string[] presets = { "https://api.openai.com/v1", "https://api.openai.com/v1", "https://api.anthropic.com/v1", "https://generativelanguage.googleapis.com/v1beta" };
+    readonly string[] descriptions = { "只标注目标。你完成操作后点「我已操作」继续复查。", "根据当前屏幕给出下一步建议，不执行键鼠操作。", "通过 Windows 辅助功能操作控件，部分应用不支持。按键仍可能发往前台。", "会移动鼠标并输入文字。开始前请关闭敏感窗口，操作时请留意确认提示。" };
+    readonly string[] modes = { "引导模式", "单步预览", "后台操作", "直接控制" };
+    Profile profile;
+    string key = "", questionId;
+    bool loading, running, paused, quitting;
+    T Find<T>(string name) where T:class { return (main.FindName(name) ?? bar.FindName(name)) as T; }
+    Button B(string n) { return Find<Button>(n); }
+    TextBox TBox(string n) { return Find<TextBox>(n); }
+    TextBlock Label(string n) { return Find<TextBlock>(n); }
+    ComboBox Combo(string n) { return Find<ComboBox>(n); }
+    PasswordBox Secret { get { return Find<PasswordBox>("ApiKey"); } }
+    static string Value(Msg m,string n) { return m.ContainsKey(n) ? Convert.ToString(m[n]) : ""; }
+    static bool Flag(Msg m,string n) { return m.ContainsKey(n) && true.Equals(m[n]); }
+    static Brush ColorOf(string s) { return (Brush)new BrushConverter().ConvertFromString(s); }
+    static string Selected(ComboBox box) { return (string)((ComboBoxItem)box.SelectedItem).Tag; }
+
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h,uint flags);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint modifiers,uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
+    bool hotkey;
+    IntPtr barHandle;
+    IntPtr MonitorHook(IntPtr h,int msg,IntPtr a,IntPtr b,ref bool handled) {
+        if (msg == 0x21) { handled=true; return new IntPtr(3); } // MA_NOACTIVATE
+        if (msg == 0x312 && a.ToInt32()==91 && running) { handled=true; Stop(); }
+        return IntPtr.Zero;
+    }
+
+    void Navigate(bool settings) {
+        Find<StackPanel>("Home").Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        Find<StackPanel>("Settings").Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+        B("Tasks").Background = ColorOf(settings ? "Transparent" : "#28446F");
+        B("Models").Background = ColorOf(settings ? "#28446F" : "Transparent");
+        if (settings) {
+            loading=true;
+            Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
+            TBox("Endpoint").Text=profile==null ? presets[0] : profile.Endpoint;
+            TBox("Model").Text=profile==null ? "" : profile.Model;
+            Secret.Password=key;
+            Find<CheckBox>("Stream").IsChecked=profile==null || profile.Stream;
+            Find<CheckBox>("Keep").IsChecked=profile!=null && !String.IsNullOrEmpty(profile.ProtectedKey);
+            loading=false;
+            Notice("测试只发送随机色块，不读取屏幕。服务商可能计费。");
+        } else {
+            Secret.Clear();
+            Label("ModelLabel").Text=profile==null ? "尚未配置视觉模型" : profile.Model;
+            Label("ModelLabel").ToolTip=profile==null ? null : profile.Endpoint;
+            Find<System.Windows.Shapes.Ellipse>("Dot").Fill=ColorOf(profile==null ? "#D89629" : "#147D69");
+            B("Choose").Content=profile==null ? "配置模型" : "切换模型";
+        }
+    }
+    void Notice(string text) { Label("Notice").Text=text; }
+    void ClearKey() {
+        if (loading) return;
+        Secret.Clear();
+        Notice("地址或协议有变化，请重新填写对应密钥。测试使用色块，可能计费。");
+    }
+    Profile Draft() {
+        var p=new Profile {Protocol=Combo("Protocol").SelectedIndex, Endpoint=TBox("Endpoint").Text.Trim(),
+            Model=TBox("Model").Text.Trim(), Stream=Find<CheckBox>("Stream").IsChecked==true};
+        Uri uri;
+        if (!Uri.TryCreate(p.Endpoint,UriKind.Absolute,out uri) || String.IsNullOrWhiteSpace(uri.Host)
+            || p.Endpoint.IndexOfAny(new char[]{'@','?','#','\\',' ','\n','\r','\t'})>=0
+            || !(uri.Scheme=="https" || (uri.Scheme=="http" && (uri.Host=="localhost" || uri.Host=="127.0.0.1" || uri.Host=="[::1]")))) {
+            Notice("请输入 HTTPS 接口地址，或本机 HTTP 地址。地址中不能包含密钥和查询参数。"); return null;
+        }
+        if (p.Model.Length==0) { Notice("请填写服务商提供的视觉模型 ID。"); return null; }
+        return p;
+    }
+    void Save() {
+        var p=Draft(); if(p==null)return;
+        try {
+            var token=Secret.Password.Trim();
+            p.Remember(Find<CheckBox>("Keep").IsChecked==true ? token : "");
+            p.Save();profile=p;key=token;Navigate(false);
+            Label("Result").Text="已保存配置。请在开始前确认目标窗口可见，关闭不想分享的内容。";
+            Label("History").Text=Label("Count").Text="";
+            TBox("Goal").Focus();
+        } catch { Notice("保存失败，请检查 Windows 本机用户目录和加密服务。"); }
+    }
+    object Request(string action,Profile p,string token) {
+        var protocol=(ComboBoxItem)Combo("Protocol").Items[p.Protocol];
+        return new {type=action, protocol=(string)protocol.Tag,endpoint=p.Endpoint,model=p.Model,stream=p.Stream,
+            key=token,mode=Selected(Combo("Mode")),command=action=="start"?TBox("Goal").Text.Trim():""};
+    }
+    void Probing(bool active) {
+        foreach (var n in new[]{"Tasks","Save","Probe","Protocol","Model","Endpoint","ApiKey","Stream","Keep","Models"})
+            Find<Control>(n).IsEnabled=!active;
+    }
+    void Probe() {
+        var p=Draft(); if(p==null)return;
+        Notice("正在测试连接、看图与 JSON 输出…");
+        Probing(true);
+        Send(Request("probe",p,Secret.Password.Trim()));
+    }
+    void Start() {
+        if (running) return;
+        if (profile==null) { Navigate(true);return; }
+        if (String.IsNullOrWhiteSpace(TBox("Goal").Text)) { Label("Result").Text="请先输入任务。"; TBox("Goal").Focus();return; }
+        running=true;
+        paused=false;
+        Label("Count").Text=Label("History").Text=Label("Turns").Text=Label("Plan").Text="";
+        Label("State").Text="正在准备本机组件…";
+        Label("Kind").Text=modes[Combo("Mode").SelectedIndex];
+        B("Pause").Content="暂停"; B("Pause").IsEnabled=false;
+        B("Stop").IsEnabled=true;
+        ResetQuestion();
+        bar.Left=Math.Max(0,SystemParameters.WorkArea.Right-bar.Width-22);
+        bar.Top=SystemParameters.WorkArea.Top+24;
+        main.Hide();bar.Show();
+        hotkey=RegisterHotKey(barHandle,91,0x4000,0x78);
+        Send(Request("start",profile,key));
+    }
+    void Stop() {
+        if (!running) return;
+        B("Stop").IsEnabled=false;
+        ResetQuestion(); B("Pause").IsEnabled=false;
+        Label("State").Text="正在停止…"; Send(new {type="stop"});
+    }
+    void ResetQuestion() {
+        questionId=null;
+        Find<Border>("Approval").Visibility=Visibility.Collapsed;
+    }
+    void Answer(bool approve) {
+        if(questionId==null)return;
+        string id=questionId;
+        ResetQuestion();
+        Send(new {type="answer",id=id,approved=approve});
+    }
+    void End(string text) {
+        if (hotkey) { UnregisterHotKey(barHandle,91);hotkey=false; }
+        running=false;paused=false;ResetQuestion();
+        bar.Hide();main.Show();main.Activate();
+        Label("Result").Text=text;
+    }
+    void Send(object data) {
+        try {
+            runtime.Start(main.Dispatcher);
+            runtime.Send(data);
+        } catch {
+            runtime.Dispose();
+            Fail("运行组件启动或通信失败，请重新打开应用，检查本机临时目录和 Windows PowerShell。");
+        }
+    }
+    void Fail(string msg) {
+        Probing(false);
+        if(running) End(msg);
+        else { Label("Result").Text=msg;Notice(msg); }
+    }
+    void Receive(Msg m) {
+        string message=Value(m,"message");
+        switch(Value(m,"type")) {
+            case "exit": Fail("运行组件已退出，请重新启动应用。");break;
+            case "probe":
+                Probing(false);
+                Notice(Flag(m,"matched")?"连接成功，色块识别和 JSON 输出通过。":"接口已响应，但未正确识别色块或未返回 JSON。");
+                break;
+            case "problem":
+                if(!Flag(m,"busy"))Fail(message);
+                else { Label("State").Text=message;B("Pause").IsEnabled=questionId==null; }
+                break;
+            case "ask":
+                if(!running || String.IsNullOrEmpty(Value(m,"id")))break;
+                string kind=Value(m,"kind");
+                questionId=Value(m,"id");
+                Label("PromptTitle").Text=kind=="consent"?"确认共享主屏幕":kind=="guide"?"请按提示操作":"请确认这一步";
+                Label("Question").Text=Value(m,"question");
+                B("Yes").Content=kind=="guide"?"我已操作，复查":kind=="consent"?"允许本次共享":"允许本步";
+                B("No").Content=kind=="guide"?"结束引导":"拒绝";
+                B("Pause").IsEnabled=false;
+                Find<Border>("Approval").Visibility=Visibility.Visible;
+                break;
+            case "answered":
+                if(Value(m,"id")==questionId)ResetQuestion();
+                break;
+            case "status":
+                if(!running)break;
+                Label("Turns").Text=Label("Count").Text=Value(m,"turn")+" 轮   ·   "+Value(m,"step")+" 步";
+                Label("History").Text=Value(m,"actions");
+                Label("Plan").Text=Value(m,"progress");
+                Label("State").Text=message;
+                paused=Flag(m,"paused");
+                B("Pause").Content=paused?"继续":"暂停";
+                B("Pause").IsEnabled=questionId==null && (paused || Value(m,"phase")!="starting");
+                if(Flag(m,"ended")&&!paused)End(message);
+                break;
+        }
+    }
+    void ShowLicenses() {
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.1.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
+            IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
+        w.ShowDialog();
+    }
+    public Pilot() {
+        runtime.Received=Receive;
+        B("Tasks").Click+=delegate{Navigate(false);};
+        B("Models").Click+=delegate{Navigate(true);};
+        B("Choose").Click+=delegate{Navigate(true);};
+        B("Licenses").Click+=delegate{ShowLicenses();};
+        B("Save").Click+=delegate{Save();};B("Probe").Click+=delegate{Probe();};
+        B("Run").Click+=delegate{Start();};B("Stop").Click+=delegate{Stop();};
+        B("Yes").Click+=delegate{Answer(true);};B("No").Click+=delegate{Answer(false);};
+        B("Pause").Click+=delegate{B("Pause").IsEnabled=false;Send(new {type=paused?"resume":"pause"});};
+        TBox("Goal").TextChanged+=delegate {Label("Placeholder").Visibility=TBox("Goal").Text.Length==0?Visibility.Visible:Visibility.Collapsed;};
+        TBox("Goal").PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;Start();}};
+        Combo("Mode").SelectionChanged+=delegate{Label("ModeHint").Text=descriptions[Combo("Mode").SelectedIndex];};
+        Label("ModeHint").Text=descriptions[0];
+        Combo("Protocol").SelectionChanged+=delegate{
+            if(loading)return;
+            TBox("Endpoint").Text=presets[Combo("Protocol").SelectedIndex];
+            TBox("Model").Clear();ClearKey();
+        };
+        TBox("Endpoint").TextChanged+=delegate{ClearKey();};
+        bar.SourceInitialized+=delegate{
+            barHandle=new WindowInteropHelper(bar).Handle;
+            HwndSource.FromHwnd(barHandle).AddHook(MonitorHook);
+            SetWindowDisplayAffinity(barHandle,0x11);
+        };
+        Find<DockPanel>("Handle").MouseLeftButtonDown+=(s,e)=>{ if(e.LeftButton==MouseButtonState.Pressed)bar.DragMove(); };
+        bar.SizeChanged+=delegate {bar.Top=Math.Max(SystemParameters.WorkArea.Top,Math.Min(bar.Top,SystemParameters.WorkArea.Bottom-bar.ActualHeight));};
+        bar.Closing+=(s,e)=>{if(!quitting){e.Cancel=true;Stop();}};
+        main.Closing+=delegate{quitting=true;runtime.Dispose();bar.Close();};
+    }
+    void Run(Application app) {
+        try {
+            profile=Profile.Load();
+            if(profile!=null){key=profile.Unlock();Label("Result").Text="已载入上次的模型配置。开始任务时请确认共享范围。";}
+        } catch {profile=null;Label("Result").Text="无法读取原配置，请重新配置模型和密钥。";}
+        Navigate(false);
+        app.MainWindow=main;
+        app.ShutdownMode=ShutdownMode.OnMainWindowClose;
+        app.Run(main);
+    }
+    static void Render(Window w,string name) {
+        var area=(FrameworkElement)w.Content;
+        Size size=w.SizeToContent==SizeToContent.Height ? new Size(370,320) : new Size(864,618);
+        area.Measure(size);area.Arrange(new Rect(size));area.UpdateLayout();
+        var bitmap=new RenderTargetBitmap((int)size.Width,(int)size.Height,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(area);
+        var enc=new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(bitmap));
+        using(var f=new FileStream(name,FileMode.CreateNew,FileAccess.Write))enc.Save(f);
+    }
+    int SelfTest() {
+        var p=new Profile{Endpoint="http://127.0.0.1:1234/v1",Model="offline"};
+        p.Remember("local-self-test");
+        if(p.Unlock()!="local-self-test")return 11;
+        int code=12;
+        var frame=new DispatcherFrame();
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(40)};
+        timer.Tick+=delegate{frame.Continue=false;};
+        runtime.Received=delegate(Msg m) {
+            string type=Value(m,"type");
+            if(type=="ready") runtime.Send(new {type="check"});
+            if(type=="checked") runtime.Send(new {type="start",mode="guide",protocol="chat",model=p.Model,endpoint=p.Endpoint,command="离线验证"});
+            if(type=="ask" && Value(m,"kind")=="consent") {
+                Receive(m);
+                if(questionId==null || !Label("Question").Text.Contains("127.0.0.1") ||
+                    Find<Border>("Approval").Visibility!=Visibility.Visible) {
+                    code=15;frame.Continue=false;return;
+                }
+                code=13;Answer(false);
+            }
+            if(type=="exit"||type=="problem"){code=14;frame.Continue=false;}
+            if(type=="status"&&Flag(m,"ended")) {
+                if(code==13 && Value(m,"message").Contains("未授权"))code=0;
+                frame.Continue=false;
+            }
+        };
+        try {
+            running=true;
+            bar.Opacity=0;bar.ShowInTaskbar=false;bar.Show();
+            timer.Start();runtime.Start(main.Dispatcher);Dispatcher.PushFrame(frame);
+        } finally {timer.Stop();runtime.Dispose();quitting=true;bar.Close();}
+        return code;
+    }
+    [STAThread] public static int Main(string[] args) {
+        bool test=args.Length>0;
+        try {
+            SetProcessDPIAware();
+            var app=new Application();
+            var ui=new Pilot();
+            if(test && args[0]=="--self-test")return ui.SelfTest();
+            if(test && args[0]=="--render-test"){
+                Render(ui.main,"home.png");ui.Navigate(true);Render(ui.main,"models.png");
+                ui.running=true;
+                ui.Label("Kind").Text="引导模式";
+                ui.Label("State").Text="请确认本次任务的共享范围。";
+                ui.Receive(new Msg{{"type","ask"},{"id","example"},{"kind","consent"},
+                    {"question","允许本次任务将指令和主屏幕截图发送至 http://127.0.0.1:1234/v1/chat/completions（demo-vision）吗？请先关闭敏感窗口。"}});
+                Render(ui.bar,"monitor.png");return 0;
+            }
+            ui.Run(app);return 0;
+        } catch(Exception e) {
+            if(test)Console.Error.WriteLine(e.ToString());
+            else MessageBox.Show("启动失败，请检查 Windows 和 .NET Framework 环境。","Desktop Pilot");
+            return 1;
+        }
+    }
+}

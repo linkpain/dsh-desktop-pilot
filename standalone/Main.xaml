@@ -1,0 +1,135 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Desktop Pilot  ·  2.1.0" Width="880" Height="658" MinWidth="740" MinHeight="550" WindowStartupLocation="CenterScreen"
+ FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14" Foreground="#152845" Background="#F4F7FC" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Background" Value="#E9EFF9"/><Setter Property="Foreground" Value="#25416B"/>
+   <Setter Property="Padding" Value="16,10"/>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="Button">
+     <Border Name="Surface" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
+      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.84"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.65"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#72B7FF"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.50"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Card" TargetType="Border">
+   <Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="21,18"/>
+   <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#DEE5F0"/><Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style x:Key="Hint" TargetType="TextBlock">
+   <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Foreground" Value="#526681"/><Setter Property="FontSize" Value="13"/>
+   <Setter Property="LineHeight" Value="21"/>
+  </Style>
+  <Style x:Key="Label" TargetType="TextBlock">
+   <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,11,0,6"/>
+  </Style>
+  <Style TargetType="TextBox"><Setter Property="BorderBrush" Value="#C7D2E3"/><Setter Property="Padding" Value="10,8"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Foreground" Value="#152845"/></Style>
+  <Style TargetType="ComboBox"><Setter Property="Padding" Value="8,7"/><Setter Property="MinHeight" Value="36"/><Setter Property="Foreground" Value="#152845"/></Style>
+ </Window.Resources>
+ <Grid Background="#F4F7FC">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="186"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Border Background="#12213D" Padding="16,26,16,22">
+   <DockPanel>
+    <StackPanel DockPanel.Dock="Top">
+     <StackPanel Orientation="Horizontal" Margin="4,0,0,4">
+      <Border CornerRadius="10" Width="34" Height="34" Background="#3A72F6">
+       <Path Fill="White" Data="M 2,2 L 21,10 L 13,13 L 10,21 Z" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <TextBlock Text="Desktop Pilot" FontFamily="Segoe UI" FontSize="17" FontWeight="SemiBold" Foreground="White" Margin="9,0,0,0" VerticalAlignment="Center"/>
+     </StackPanel>
+     <TextBlock Text="独立版   /   2.1.0" Foreground="#A3B7D6" Margin="47,2,0,34" FontSize="12"/>
+     <Button Name="Tasks" HorizontalContentAlignment="Left" Content="桌面任务" Background="#28446F" Foreground="White"/>
+     <Button Name="Models" HorizontalContentAlignment="Left" Margin="0,6,0,0" Content="模型设置" Background="Transparent" Foreground="#D5E1F5"/>
+    </StackPanel>
+    <StackPanel VerticalAlignment="Bottom">
+     <TextBlock Foreground="#E2ECFF" FontWeight="SemiBold" Text="F9   紧急停止"/>
+     <TextBlock Text="运行中请全程监督。&#10;停止不会撤销已完成的操作。" Foreground="#ADBFD9" FontSize="12" TextWrapping="Wrap" LineHeight="20" Margin="0,8,0,16"/>
+     <Button Name="Licenses" Background="#203455" Foreground="#D5E1F5" Content="关于与许可" FontSize="12" Padding="10,7"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+  <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <Grid Margin="28,26">
+    <StackPanel Name="Home">
+     <TextBlock Text="桌面任务" FontSize="25" FontWeight="Bold"/>
+     <TextBlock Text="打开目标窗口，描述你想完成的操作。" Style="{StaticResource Hint}" Margin="0,5,0,18"/>
+     <Border Style="{StaticResource Card}">
+      <StackPanel>
+       <DockPanel Margin="0,0,0,14">
+        <Button Name="Choose" DockPanel.Dock="Right" Padding="12,6" FontSize="12" Content="配置模型"/>
+        <StackPanel Orientation="Horizontal"><Ellipse Name="Dot" Width="9" Height="9" Fill="#E19C2A" Margin="0,0,10,0"/>
+         <TextBlock Name="ModelLabel" VerticalAlignment="Center" FontWeight="SemiBold" MaxWidth="335" TextTrimming="CharacterEllipsis" Text="尚未配置视觉模型"/>
+        </StackPanel>
+       </DockPanel>
+       <Grid>
+        <TextBox Name="Goal" MaxLength="2000" Height="108" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="15" Padding="13,12" VerticalContentAlignment="Top" Background="#F8FAFE" BorderBrush="#D6E0EF"/>
+        <TextBlock Name="Placeholder" Foreground="#687C99" Margin="14,13" Text="例如，教我在当前表格中设置筛选条件" IsHitTestVisible="False" TextWrapping="Wrap"/>
+       </Grid>
+       <Grid Margin="0,14,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <ComboBox Name="Mode" SelectedIndex="0" Width="204" HorizontalAlignment="Left">
+         <ComboBoxItem Content="引导  ·  我来操作" Tag="guide"/>
+         <ComboBoxItem Content="预览  ·  只看下一步" Tag="dry-run"/>
+         <ComboBoxItem Content="后台操作  ·  UIA" Tag="background"/>
+         <ComboBoxItem Content="直接控制  ·  键鼠" Tag="drive"/>
+        </ComboBox>
+        <Button Name="Run" Grid.Column="1" Content="开始任务    →" Background="#235BC7" Foreground="White" MinWidth="128"/>
+       </Grid>
+       <TextBlock Name="ModeHint" Style="{StaticResource Hint}" Margin="0,11,0,0"/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+      <StackPanel>
+       <DockPanel>
+        <TextBlock Name="Count" DockPanel.Dock="Right" Style="{StaticResource Hint}"/>
+        <TextBlock Text="任务记录" FontSize="16" FontWeight="SemiBold"/>
+       </DockPanel>
+       <TextBlock Name="Result" Text="先配置模型，再输入任务。每次看屏前都会请求你的授权。" Style="{StaticResource Hint}" Margin="0,10,0,0"/>
+       <TextBlock Name="History" TextWrapping="Wrap" Foreground="#385AA4" FontSize="13" Margin="0,5,0,0"/>
+      </StackPanel>
+     </Border>
+     <TextBlock Text="仅使用主屏幕  ·  画面发送给所选接口  ·  Ctrl + Enter 开始" Style="{StaticResource Hint}" Margin="2,14,0,0"/>
+    </StackPanel>
+    <StackPanel Name="Settings" Visibility="Collapsed">
+     <TextBlock Text="模型设置" FontSize="25" FontWeight="Bold"/>
+     <TextBlock Text="请选择支持图片输入、能返回 JSON 动作的视觉模型。" Style="{StaticResource Hint}" Margin="0,5,0,16"/>
+     <Border Style="{StaticResource Card}">
+      <StackPanel>
+       <TextBlock Text="接口协议" FontWeight="SemiBold" Margin="0,0,0,6"/>
+       <ComboBox Name="Protocol" SelectedIndex="0">
+        <ComboBoxItem Tag="chat" Content="Chat Completions  ·  OpenAI 兼容接口"/>
+        <ComboBoxItem Tag="responses" Content="OpenAI Responses"/>
+        <ComboBoxItem Tag="messages" Content="Claude Messages"/>
+        <ComboBoxItem Tag="gemini" Content="Gemini GenerateContent"/>
+       </ComboBox>
+       <TextBlock Style="{StaticResource Label}" Text="接口基础地址"/>
+       <TextBox Name="Endpoint" MaxLength="512"/>
+       <TextBlock Text="远程接口请用 HTTPS。本机可用 http://127.0.0.1:1234/v1。" Style="{StaticResource Hint}" Margin="0,5,0,0"/>
+       <TextBlock Style="{StaticResource Label}" Text="模型 ID"/>
+       <TextBox Name="Model" MaxLength="256"/>
+       <TextBlock Style="{StaticResource Label}" Text="API Key  ·  本机免鉴权服务可留空"/>
+       <PasswordBox Name="ApiKey" MaxLength="4096" BorderBrush="#C7D2E3" Padding="10,8"/>
+       <WrapPanel Margin="0,14,0,0">
+        <CheckBox Name="Keep" Content="使用 Windows 加密记住密钥" Margin="0,0,20,4"/>
+        <CheckBox Name="Stream" Content="流式响应" IsChecked="True"/>
+       </WrapPanel>
+       <TextBlock Name="Notice" Style="{StaticResource Hint}" Margin="0,12,0,10" Text="测试只发送随机色块，不读取屏幕。服务商可能计费。"/>
+       <WrapPanel HorizontalAlignment="Right">
+        <Button Name="Probe" Content="测试看图能力" Margin="0,0,10,0"/>
+        <Button Name="Save" Content="保存并返回" Foreground="White" Background="#235BC7"/>
+       </WrapPanel>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+   </Grid>
+  </ScrollViewer>
+ </Grid>
+</Window>

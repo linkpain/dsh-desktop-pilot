@@ -1,0 +1,113 @@
+// Private stdin/stdout bridge. No local HTTP service, browser or DSH profile.
+import { createInterface } from 'node:readline'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createV2Engine } from '../lib/v2/engine.js'
+import { credentialName, endpointOf, probeCompatible } from '../lib/v2/compatible.js'
+import { validGeminiModel } from '../lib/v2/model-protocols.js'
+import { plannerModel } from '../lib/v2/dsh-models.js'
+
+export function configuration(input) {
+  const { protocol, endpoint, model, mode, stream } = input
+  if (!['dry-run', 'guide', 'background', 'drive'].includes(mode)) throw Error('请选择操作模式')
+  if (!protocol || typeof model !== 'string' || !model.trim() || model.length > 256 ||
+      /[\x00-\x1f]/.test(model) || (protocol === 'gemini' && !validGeminiModel(model))) {
+    throw Error('请填写正确的视觉模型 ID')
+  }
+  return {
+    brainMode: 'planner', realtimeBackend: 'off', plannerCompatible: true, plannerFollowDefault: false,
+    plannerProtocol: protocol, plannerModel: model.trim(), plannerEndpoint: endpointOf(endpoint, protocol),
+    plannerStream: stream === true, mode, monitor: 0, controlHints: true,
+    confirmSideEffects: true, streamingConsent: false, physicalInputInterrupt: true, emergencyKey: 'F9',
+  }
+}
+
+export function makeSession(send, options = {}) {
+  let secret = '', ref = '', probing = false, ended = false
+  const ctx = { credentials: { resolve: name => name === ref ? secret : '' } }
+  const engine = createV2Engine(ctx, { logger: { warn() {} }, ...options, hasUi: true, previewOnly: true })
+  const emit = obj => { if (!ended) send(obj) }
+  engine.subscribe(({ type, data }) => {
+    if (type === 'confirm.request' && data.id) {
+      const { id, kind, question, level } = data
+      emit({ type: 'ask', id, kind, level, question })
+    } else if (type === 'confirm.answered') emit({ type: 'answered', id: data.id })
+    else if (type === 'task.updated') {
+      const s = data.state
+      const plan = s.plan
+      emit({ type: 'status', phase: s.phase, message: s.error || s.message,
+        progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
+        step: s.step, turn: s.turn, ended: !!s.finishedAt, paused: s.canResume,
+        actions: s.actions.map(a => a.label).join('  →  ') })
+      if (s.finishedAt && !s.canResume) secret = ''
+    }
+  })
+  async function handle(input) {
+    if (ended) return
+    const { type } = input
+    switch (type) {
+      case 'check':
+        if (engine.activeRun || probing) throw Error('请先结束当前任务')
+        if (!(await engine.helper.request('ping')).ok) throw Error('Windows 原生助手未启动')
+        emit({ type: 'checked' })
+        return
+      case 'probe':
+      case 'start': {
+        if (engine.activeRun || probing || engine.snapshot().canResume) throw Error('请先结束当前任务')
+        const settings = configuration(input)
+        const selection = plannerModel(ctx, settings)
+        if (!selection?.endpoint) throw Error('请检查接口配置')
+        ref = credentialName(selection.endpoint, selection.protocol)
+        secret = String(input.key || '').trim()
+        if (type === 'probe') {
+          probing = true
+          try {
+            const { matched } = await probeCompatible(ctx, selection, options.fetchImpl)
+            emit({ type: 'probe', matched })
+          } finally { probing = false; secret = '' }
+          return
+        }
+        engine.applySettings(settings)
+        engine.startCommand(input.command)
+        return
+      }
+      case 'answer':
+        if (typeof input.approved !== 'boolean' || !engine.confirmAnswer(input.id, input.approved)) {
+          throw Error('确认已失效，请检查当前任务')
+        }
+        return
+      case 'pause': engine.pause(engine.snapshot().runId); return
+      case 'resume': engine.resume(engine.snapshot().runId); return
+      case 'stop': engine.stop(); return
+      default: throw Error('未知命令')
+    }
+  }
+  return {
+    async receive(input) {
+      try { await handle(input) }
+      catch (e) {
+        const busy = Boolean(engine.activeRun || engine.snapshot().canResume || probing)
+        if (!busy) secret = ''
+        emit({ type: 'problem', busy, message: String(e.message).slice(0, 350) })
+      }
+    },
+    async close() {
+      if (ended) return
+      ended = true
+      secret = ''
+      await engine.dispose()
+    },
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const send = obj => process.stdout.write(JSON.stringify(obj) + '\n')
+  const session = makeSession(send)
+  const reader = createInterface({ input: process.stdin })
+  reader.on('line', line => {
+    try { void session.receive(JSON.parse(line)) }
+    catch { send({ type: 'problem', message: '无法读取请求' }) }
+  })
+  reader.on('close', async () => { await session.close(); process.exit(0) })
+  send({ type: 'ready' })
+}
