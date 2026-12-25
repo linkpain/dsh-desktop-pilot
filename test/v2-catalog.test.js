@@ -122,3 +122,18 @@ test('DSH vision probe sends a synthetic attachment and never executes the respo
   assert.equal(result.dsh, true)
   assert.equal(result.matched, true)
 })
+
+test('DSH probe distinguishes auth, quota, throttling and missing models without leaking errors', async () => {
+  for (const [failure, message] of [[{ code: 'AUTH' }, /认证失败/], [{ status: 429 }, /请求受限/],
+    [{ code: 'QUOTA' }, /额度不足/], [{ code: 'MODEL_NOT_FOUND' }, /刷新模型目录/],
+    [{ status: 403 }, /没有访问/], [{ code: 'unknown' }, /模型测试失败/]]) {
+    const host = {
+      attachments: { saveImage: () => ({ id: 'fake' }) },
+      llm: { async *stream() {
+        yield { type: 'finish', reason: { kind: 'error', failure: { ...failure, message: 'private details' } } }
+      } },
+    }
+    await assert.rejects(probeDsh(host, { provider: 'local', model: 'x' }), e =>
+      message.test(e.message) && !e.message.includes('private details'))
+  }
+})
