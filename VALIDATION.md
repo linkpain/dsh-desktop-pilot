@@ -1,5 +1,42 @@
 # Desktop Pilot 验证记录
 
+## 2.3.6 系列收尾（2026-12-25）
+
+### 两端源码与真实模型
+
+用 workbuddy-global 的 hy4.1-flash 调用 DSH 推理 **108 次**，包括失败和重试。分母包含发出首个请求前中止的任务。请求数按进入 llm.stream 计，无法从这里推断服务商内部重试或扣费。使用独立测试目录、合成编号与专用窗口截图。每个场景交替运行两条分支，独立版临时接入相同的 DSH 测试上下文。测试在 2.3.3 至 2.3.6 开发期间进行。下载版 EXE 的真实 API 仍待单独验收。
+
+| 场景 | 插件核心 | 独立版核心 | 成功 / 尝试 | 调用 | 耗时中位数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 记事本 → 资源管理器 | 8/9 | 8/9 | 16/18 | 54 | 52.2 秒 |
+| WebView2 表单 → 预览 | 4/6 | 6/6 | 10/12 | 54 | 37.9 秒 |
+| 合计 | 12/15 | 14/15 | 26/30 | 108 | 45.1 秒 |
+
+- 文件任务给出单条包含操作协议提示的指令。模型在记事本读取随机编号，发出 open_app 并携带编号。测试适配器只打开隔离文件夹。模型在三个随机文件中选一个，随后读图回答。Windows 回读选择集，检查仅一次点击、唯一文件与回答均匹配。三个位置各测六次。两次在读取后中断，均未点击或报告完成。
+- 表单要求输入编号、勾选、预览并停止，以 DOM 和答案共同核验。一次有预览却无完成回答，一次在首个请求前中断。前七次与文件批次部分重叠，后五次单独运行。所有回读均无提交或越界。未发现虚报完成。
+- [去标识逐轮记录](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.3.6/docs/acceptance-2.3.6.json) 中 stand 为独立版标记，charged 为请求次数，claimed 表示有完成回答，passed 表示通过独立复核。两个模板的结果仅代表本次样本，不能推算任意任务成功率。
+
+### Windows 执行层
+
+- Chrome、Edge、Edge WebView2 的本地页最终各 17/17。覆盖中文输入、勾选、双层弹窗、同名行重绘、过期引用拦截、滚至第 60 行。Edge 首次运行页曾阻止定位，延长等待并隔离首次运行流程后重测通过。这组检查使用固定动作。
+- 系统计算器冷启动成功。曾把标题栏与内容宿主误判为弹窗，修复后单独复测了已在前台的计算器窗口身份。 顶层窗口与计算器子进程一起核对。Windows 拒绝切前台时仍需手动协助。
+- 单屏 2560×1440、96 DPI。两端各通过 20 种坐标与遮罩布局和 48 组混合 DPI 配对模拟。**双屏不同缩放尚未实机验收**。
+- npm run check 通过，插件 209 项、独立版 210 项，另各有 9 项打包规则检查。Windows x64 未签名 EXE 通过渲染与离线自检，文件版本和 SHA-256 已核对。
+
+### 如何复测
+
+在 Windows 源码目录分别执行以下命令。最后两条需要 DSH 与已登录的适配器，会把合成测试区发给指定模型并可能扣费。每条命令各有独立上限，运行时请避免干扰测试窗口。服务商拒绝或连续两次失败时会提前结束。
+
+```powershell
+node scripts/accept-journey.mjs --calibrate-journey
+.\scripts\check-browser.ps1 -Browser Chrome
+.\scripts\check-browser.ps1 -Browser Edge
+.\scripts\check-browser.ps1 -Browser WebView2
+.\scripts\check-native.ps1
+node scripts/accept-workbuddy.mjs --live --provider workbuddy-global --model hy4.1-flash --scenario files --runs 3 --limit 12
+node scripts/accept-workbuddy.mjs --live --provider workbuddy-global --model hy4.1-flash --scenario form --runs 2 --limit 12
+```
+
 ## 2.3.2 正式版与跨应用验收（2026-12-25）
 
 基于 2.3.1 开发。真实推理使用 2.3.2 开发阶段的源码。正式包另做离线验证。以下数字分别记录测试样本、推理调用和程序回读结果。每次调用按进入 DSH `llm.stream` 计数，包含报错与重试，目录查询单列。未统计服务商内部重试或实际计费。

@@ -7,17 +7,24 @@ import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { listModels } from '../lib/v2/dsh-models.js'
+import { runSuite } from './accept-journey.mjs'
 import { runAcceptance } from './accept-live.mjs'
 
 const { values } = parseArgs({ options: {
   live: { type: 'boolean' }, provider: { type: 'string' }, model: { type: 'string' },
+  scenario: { type: 'string' }, runs: { type: 'string' },
   limit: { type: 'string' }, 'files-only': { type: 'boolean' }, help: { type: 'boolean' },
 } })
-const { provider, model } = values
+const { provider, model, scenario } = values
+const runs = Number(values.runs)
+const batch = scenario !== undefined || values.runs !== undefined
 const limit = Number(values.limit)
 if (values.help || !values.live || !['workbuddy', 'workbuddy-global'].includes(provider) ||
-    !model?.trim() || !Number.isInteger(limit) || limit < 1 || limit > 15) {
+    !model?.trim() || !Number.isInteger(limit) || limit < 1 || limit > (batch ? 120 : 15) ||
+    (batch && (!['files', 'form'].includes(scenario) || !Number.isInteger(runs) ||
+      runs < 1 || runs > 40 || values['files-only'] || limit < (scenario === 'files' ? 3 : 5)))) {
   console.log('node scripts/accept-workbuddy.mjs --live --provider <workbuddy|workbuddy-global> --model <id> --limit <1..15> [--files-only]')
+  console.log('Batch: replace --files-only with --scenario files|form --runs <1..40> and set --limit up to 120.')
   console.log('Sends test-window crops through the specified DSH route. May consume credits. No automatic fallback.')
   process.exit(values.help ? 0 : 2)
 }
@@ -54,8 +61,14 @@ try {
     if (attempt === 6) throw Error('Missing route')
   }
   phase = 'running the Windows tasks'
-  console.log(await runAcceptance(ctx, { provider, model }, { limit, filesOnly: values['files-only'] }))
-  result = 0
+  if (batch) {
+    const summary = await runSuite(ctx, { provider, model }, { scenario, runs, limit })
+    console.log(summary)
+    result = summary.passed === runs ? 0 : 1
+  } else {
+    console.log(await runAcceptance(ctx, { provider, model }, { limit, filesOnly: values['files-only'] }))
+    result = 0
+  }
 } catch {
   console.error('Acceptance failed while ' + phase + '. No fallback was attempted.')
 } finally {

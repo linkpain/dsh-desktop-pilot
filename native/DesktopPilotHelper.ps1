@@ -294,16 +294,29 @@ public static class DesktopPilotNative
 
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr extra);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int mode);
+    public static bool HostedCalculator(long handle)
+    {
+        if (ClassOf(handle) != "ApplicationFrameWindow" ||
+            !String.Equals(WindowProcess(handle), "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return false;
+        bool matches = false;
+        EnumChildWindows(new IntPtr(handle), delegate(IntPtr w, IntPtr extra) {
+            long child = w.ToInt64();
+            if (ClassOf(child) == "Windows.UI.Core.CoreWindow" &&
+                String.Equals(WindowProcess(child), "CalculatorApp", StringComparison.OrdinalIgnoreCase)) matches = true;
+            return !matches;
+        }, IntPtr.Zero);
+        return matches;
+    }
     public static long[] AppWindows(string name, string cls)
     {
         var found = new List<long>();
         EnumWindows(delegate(IntPtr w, IntPtr extra) {
             long h = w.ToInt64();
-            if (IsWindowVisible(w) && String.Equals(ClassOf(h), cls, StringComparison.OrdinalIgnoreCase)
-                && String.Equals(WindowProcess(h), name, StringComparison.OrdinalIgnoreCase)
-                && WindowTitle(h).Length > 0) found.Add(h);
+            if (IsWindowVisible(w) && ((String.Equals(ClassOf(h), cls, StringComparison.OrdinalIgnoreCase)
+                && String.Equals(WindowProcess(h), name, StringComparison.OrdinalIgnoreCase))
+                || (name == "CalculatorApp" && HostedCalculator(h))) && WindowTitle(h).Length > 0) found.Add(h);
             return true;
         }, IntPtr.Zero);
         return found.ToArray();
@@ -1293,6 +1306,17 @@ function Find-VisibleUiRole {
     $visible = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::IsOffscreenProperty, $false)
     $role = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
     $condition = [System.Windows.Automation.AndCondition]::new($role, $visible)
+    # On hosted Windows apps the title bar itself reports the Window role.
+    # Skip the OS caption and verified calculator content host only.
+    # The descendant search still visits actual dialogs inside the host.
+    if ($Type -eq [System.Windows.Automation.ControlType]::Window -and $Root.Current.ClassName -eq 'ApplicationFrameWindow') {
+        $caption = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'ApplicationFrameTitleBarWindow')
+        $condition = [System.Windows.Automation.AndCondition]::new($condition, [System.Windows.Automation.NotCondition]::new($caption))
+        if ([DesktopPilotNative]::HostedCalculator($Root.Current.NativeWindowHandle)) {
+            $core = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Windows.UI.Core.CoreWindow')
+            $condition = [System.Windows.Automation.AndCondition]::new($condition, [System.Windows.Automation.NotCondition]::new($core))
+        }
+    }
     return $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
@@ -1721,6 +1745,7 @@ function Get-AppId($Window) {
         'chrome' { return 'chrome' }
         'msedge' { return 'edge' }
         'mspaint' { return 'paint' }
+        'ApplicationFrameHost' { if ([DesktopPilotNative]::HostedCalculator($Window.hwnd)) { return 'calculator' } }
         'CalculatorApp' { return 'calculator' }
     }
     return ''
@@ -1765,11 +1790,33 @@ function Invoke-AppActivation($Request,$Screen) {
                 return @{ ok=$false; error='APP_FOCUS' }
             }
             if (-not $started -and $front.hwnd -ne $Request.sourceHwnd) { return @{ ok=$false; error='APP_FOCUS' } }
+            if (-not [DesktopPilotNative]::IsIconic([IntPtr]::new([long]$target.hwnd)) -and
+                -not [DesktopPilotNative]::OnScreen($target.hwnd,$Screen)) {
+                return @{ ok=$false; error='APP_MONITOR' }
+            }
             $activated = $target.hwnd
             [DesktopPilotNative]::Activate($activated)
+            # Some hosted applications expose focus only through the UIA root.
+            # Never type or send synthetic shortcuts to acquire foreground.
+            if ((Get-ForegroundInfo).hwnd -eq $Request.sourceHwnd -and
+                (Get-AppId (Get-WindowInfo $activated)) -ceq $Request.app -and
+                -not [DesktopPilotNative]::StopPressed()) {
+                try {
+                    $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]::new([long]$activated))
+                    if ($root.Current.NativeWindowHandle -eq $activated -and $root.Current.IsEnabled) { $root.SetFocus() }
+                } catch { }
+            }
         } elseif (-not $started -and -not $activated) {
             if ($Request.launch -isnot [bool] -or -not $Request.launch) { return @{ ok=$false; error='APP_MISSING' } }
             $path = $spec | Select-Object -Skip 2 | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not $path -and $Request.app -eq 'paint') {
+                $installed = Get-AppxPackage -Name Microsoft.Paint -ErrorAction SilentlyContinue |
+                    Where-Object { $_.PackageFamilyName -eq 'Microsoft.Paint_8wekyb3d8bbwe' } | Select-Object -First 1
+                if ($installed.InstallLocation) {
+                    $binary = Join-Path $installed.InstallLocation 'PaintApp\mspaint.exe'
+                    if (Test-Path -LiteralPath $binary -PathType Leaf) { $path = $binary }
+                }
+            }
             if (-not $path) { return @{ ok=$false; error='APP_MISSING' } }
             if ($front.hwnd -ne $Request.sourceHwnd) { return @{ ok=$false; error='APP_FOCUS' } }
             $start = [Diagnostics.ProcessStartInfo]::new($path)
