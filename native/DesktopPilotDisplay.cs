@@ -25,8 +25,21 @@ namespace DesktopPilot {
         public bool Primary { get; private set; }
         public string Device { get; private set; }
         public int Dpi { get; private set; }
-        public string Key {
-            get { return String.Join("|", Device, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, Dpi); }
+        public string Key { get; private set; }
+
+        // Include the complete ordered layout, so hot-plugging another
+        // monitor invalidates an in-flight target even at identical bounds.
+        public static string LayoutKey(int index, string[] ids, Rectangle[] rectangles, int[] dpis) {
+            if (index < 0 || index >= ids.Length || rectangles.Length != ids.Length || dpis.Length != ids.Length)
+                throw new InvalidOperationException("DISPLAY_UNAVAILABLE");
+            var parts = new List<string>();
+            for (int i = 0; i < ids.Length; i++) {
+                var b = rectangles[i];
+                if (String.IsNullOrEmpty(ids[i]) || b.Width <= 0 || b.Height <= 0 || dpis[i] <= 0)
+                    throw new InvalidOperationException("DISPLAY_UNAVAILABLE");
+                parts.Add(String.Join("|", ids[i], b.X, b.Y, b.Width, b.Height, dpis[i]));
+            }
+            return index.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + String.Join(";", parts);
         }
 
         public static IntPtr PhysicalPixels() {
@@ -61,6 +74,10 @@ namespace DesktopPilot {
                     list.RemoveAt(primary);
                     list.Insert(0, first);
                 }
+                var ids = list.ConvertAll(d => d.Device).ToArray();
+                var boxes = list.ConvertAll(d => d.Bounds).ToArray();
+                var dpis = list.ConvertAll(d => d.Dpi).ToArray();
+                for (int i = 0; i < list.Count; i++) list[i].Key = LayoutKey(i, ids, boxes, dpis);
                 return list.ToArray();
             } finally {
                 if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous);

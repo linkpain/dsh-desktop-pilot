@@ -57,3 +57,43 @@ foreach ($screen in $layouts) {
     }
 }
 Write-Output 'Native point, drag and mask checks passed for 20 simulated monitor layouts (100-200%).'
+
+# Also compare actual monitor keys and simulated pairs with unrelated scale
+# factors. No display settings, keyboard, pointer or desktop images are used.
+Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\native\DesktopPilotDisplay.cs'))) -ReferencedAssemblies System.Drawing
+$real = [DesktopPilot.Display]::All()
+foreach ($display in $real) {
+    $r = $display.Bounds
+    $sample = [pscustomobject]@{ x=($r.Width-1); y=($r.Height-1) }
+    Convert-FrameCoordinates $sample $r
+    if ($sample.x -ne ($r.Right-1) -or $sample.y -ne ($r.Bottom-1)) { throw 'Hardware geometry mismatch' }
+    Write-Output "Hardware display $($r.Width)x$($r.Height) dpi=$($display.Dpi)"
+}
+$count = 0
+$primary = [Drawing.Rectangle]::new(0,0,2560,1440)
+foreach ($left in @(96,120,144,192)) {
+    foreach ($right in @(96,120,144,192)) {
+        if ($left -eq $right) { continue }
+        foreach ($offset in @(@(-1920,90),@(2560,-160),@(-360,-1080),@(420,1440))) {
+            $second = [Drawing.Rectangle]::new($offset[0],$offset[1],1920,1080)
+            $keys = @('A','B')
+            $rects = @($primary,$second)
+            $key = [DesktopPilot.Display]::LayoutKey(1,$keys,$rects,@($left,$right))
+            if ($key -eq [DesktopPilot.Display]::LayoutKey(1,$keys,$rects,@(($left+1),$right)) -or
+                $key -eq [DesktopPilot.Display]::LayoutKey(1,$keys,$rects,@($left,($right+1))) -or
+                $key -eq [DesktopPilot.Display]::LayoutKey(0,$keys,$rects,@($left,$right)) -or
+                $key -eq [DesktopPilot.Display]::LayoutKey(1,@('A','C'),$rects,@($left,$right))) { throw 'Layout not invalidated' }
+            $point = [pscustomobject]@{ x=951; y=433 }
+            Convert-FrameCoordinates $point $second
+            if ($point.x -ne (951+$offset[0]) -or $point.y -ne (433+$offset[1])) { throw 'Mixed DPI point moved' }
+            foreach ($bad in @(@(-1,0),@(0,-1),@(1920,0),@(0,1080))) {
+                try {
+                    Convert-FrameCoordinates ([pscustomobject]@{ x=$bad[0]; y=$bad[1] }) $second
+                    throw 'Unsafe cross-display coordinate'
+                } catch { if ($_.Exception.Message -ne 'DISPLAY_COORDINATE_OUT_OF_RANGE') { throw } }
+            }
+            $count++
+        }
+    }
+}
+Write-Output "Mixed DPI simulated display pairs passed: $count"
