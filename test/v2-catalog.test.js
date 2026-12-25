@@ -2,12 +2,40 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { listCompatibleModels, providerPresets } from '../lib/v2/model-catalog.js'
 import { credentialName, probeCompatible } from '../lib/v2/compatible.js'
-import { probeDsh } from '../lib/v2/dsh-models.js'
+import { listModelGroups, probeDsh, checkPlannerModel } from '../lib/v2/dsh-models.js'
 import { inflateSync } from 'node:zlib'
 
 const endpoint = 'https://service.example/api/v1'
 const key = 'synthetic-private-key'
 const ctx = { credentials: { resolve: () => key } }
+
+test('DSH catalogs preserve duplicate model IDs across routes and isolate failed and stalled adapters', async () => {
+  const llm = {
+    listProviders: () => ['a', 'broken', 'b', 'stalled'].map(id => ({ id, name: id.toUpperCase(), token: key })),
+    listModels: provider => {
+      if (provider === 'broken') throw new Error(key)
+      if (provider === 'stalled') return new Promise(() => {})
+      return [{ id: 'same', provider, name: 'Visible · x1', secret: key, inputModalities: provider === 'a' ? ['text'] : undefined }]
+    },
+  }
+  const groups = await listModelGroups(llm, 10)
+  assert.deepEqual(groups.map(g => [g.id, g.models.length, !!g.failed]), [
+    ['a', 1, false], ['broken', 0, true], ['b', 1, false], ['stalled', 0, true],
+  ])
+  assert.equal(groups[0].models[0].image, false)
+  assert.equal(groups[2].models[0].image, null)
+  assert.ok(!JSON.stringify(groups).includes(key))
+})
+
+test('a verified image probe applies only to that exact provider and model', async () => {
+  const selection = { provider: 'one', model: 'shared' }
+  const textOnly = { resolveModelInfo: () => ({ inputModalities: ['text'] }) }
+  const signal = new AbortController().signal
+  await checkPlannerModel(textOnly, selection, signal, selection)
+  for (const verified of [null, { provider: 'two', model: 'shared' }, { provider: 'one', model: 'other' }]) {
+    await assert.rejects(checkPlannerModel(textOnly, selection, signal, verified), /不支持图片/)
+  }
+})
 
 test('presets normalize without exposing keys or including deployment-specific model IDs', () => {
   assert.equal(providerPresets.length, 10)

@@ -87,7 +87,7 @@ test('DSH catalog returns only model metadata, validates IDs and resets consent 
     const initial = await call('settings')
     assert.equal(initial.providerPresets.length, 10)
     const probe = { dsh: true, provider: 'a', model: 'v' }
-    await call('probe', { ...probe, model: 't' }, 400)
+    await call('probe', { ...probe, model: 'not-in-directory' }, 400)
     await call('probe', { ...probe, followDefault: true, model: 'u' }, 409)
     await call('probe', { ...probe, provider: 'unknown' }, 400)
     host.ctx.attachments = { saveImage: () => ({ id: 'synthetic' }) }
@@ -96,12 +96,16 @@ test('DSH catalog returns only model metadata, validates IDs and resets consent 
       yield { type: 'finish', reason: { kind: 'stop' } }
     }
     assert.equal((await call('probe', probe)).json, false)
+    assert.equal((await call('probe', { ...probe, model: 't' })).matched, false)
     assert.equal((await call('probe', { ...probe, followDefault: true })).dsh, true)
     assert.deepEqual(initial.defaultPlanner, { provider: 'a', model: 'v' })
     assert.deepEqual(initial.plannerProviders, [{ id: 'a', name: 'Local' }])
     await call('models', { provider: 'missing' }, 400)
     const result = await call('models', { provider: 'a' })
     assert.deepEqual(result.models.map(m => [m.id, m.image]), [['v', true], ['t', false], ['u', null]])
+    const directory = await call('models', { all: true })
+    assert.deepEqual(directory.groups, [{ id: 'a', name: 'Local', models: result.models }])
+    assert.deepEqual(directory.current, initial.defaultPlanner)
     host.ctx.llm.listModels = async () => { throw new Error('hidden') }
     await call('models', { provider: 'a' }, 502)
     await call('settings', { plannerFollowDefault: false }, 400)

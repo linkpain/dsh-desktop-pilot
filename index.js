@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { HelperClient } from './lib/helper-client.js'
 import { acceptWebSocketUpgrade } from './lib/v2/ws-server.js'
 import { createV2Engine } from './lib/v2/engine.js'
-import { currentModel, listProviders, listModels, plannerModel, probeDsh } from './lib/v2/dsh-models.js'
+import { currentModel, listProviders, listModels, listModelGroups, plannerModel, probeDsh } from './lib/v2/dsh-models.js'
 import { credentialName, endpointOf, probeCompatible } from './lib/v2/compatible.js'
 import { listCompatibleModels, providerPresets } from './lib/v2/model-catalog.js'
 import { PROTOCOLS, validGeminiModel } from './lib/v2/model-protocols.js'
@@ -485,8 +485,12 @@ export function apply(ctx, options = {}) {
     logger,
   })
   const clients = new Set()
+  // Only the most recently tested DSH route can supersede a negative
+  // capability hint. Never persist it or change the host's model settings.
+  let visionTest = null
   const engine = createV2Engine(ctx, {
     ...(options.engine ?? {}),
+    verifiedVision: () => visionTest?.passed ? visionTest.selection : null,
     logger,
     settings: options.engine?.settings ?? settingsStore.get(),
     usage: options.engine?.usage ?? usageTracker,
@@ -752,6 +756,11 @@ export function apply(ctx, options = {}) {
               proposed.plannerModel !== previous.plannerModel))
           if (modelChanged && (engine.confirming || engine.activeRun)) throw httpError(409, '请先处理当前任务，再切换模型')
           if (modelChanged) proposed.streamingConsent = false
+          if (modelChanged && visionTest) {
+            const nextRoute = plannerModel(ctx, proposed)
+            if (nextRoute?.endpoint || nextRoute?.provider !== visionTest.selection.provider ||
+                nextRoute?.model !== visionTest.selection.model) visionTest = null
+          }
           const next = settingsStore.update(proposed)
           engine.applySettings(next)
           await refreshRealtime()
@@ -767,6 +776,11 @@ export function apply(ctx, options = {}) {
       method: 'POST',
       async handle(req, res) {
         const body = await readJsonBody(req)
+        if (body?.all === true) {
+          const groups = await listModelGroups(ctx.llm)
+          sendJson(res, 200, { ok: true, groups, current: currentModel(ctx) })
+          return
+        }
         if (body?.draft === true) {
           const { context, selection } = draftRoute(body, false)
           try {
@@ -803,10 +817,13 @@ export function apply(ctx, options = {}) {
             try { models = await listModels(ctx.llm, provider) }
             catch { throw httpError(502, '无法读取 DSH 模型列表') }
             const found = models.find(m => m.id === model)
-            if (!found || found.image === false) throw httpError(400, '请选择目录中支持图片输入的模型')
+            if (!found) throw httpError(400, '模型已不在 DSH 目录中，请刷新列表')
           }
+          const test = { selection: { provider, model }, passed: false }
+          visionTest = test
           try {
-            const result = await probeDsh(ctx, { provider, model })
+            const result = await probeDsh(ctx, test.selection)
+            test.passed = result.matched
             sendJson(res, 200, { ok: true, ...result })
           } catch (error) { throw httpError(502, errorText(error)) }
           return

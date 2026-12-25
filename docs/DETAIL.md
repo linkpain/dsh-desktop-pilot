@@ -10,7 +10,7 @@ The model must accept image input. When both Realtime and DSH speech recognition
 
 ## Custom models and takeover
 
-In Models and keys, turn off the DSH default and select a registered model or a custom Chat Completions, Responses, Claude Messages or Gemini GenerateContent endpoint. Choose a preset and enter a dedicated key, then fetch models or type an ID. Test before saving to check image input and JSON with a synthetic four-color image. DSH models use host credentials and save the test image as an attachment. Tests may incur fees. Each custom task asks for consent before sending instructions and images directly to the endpoint without creating DSH attachments.
+In Models and keys, open DSH planner model. Search by provider, name or ID and save your choice. Text-only and unknown entries stay selectable. A model advertised as text-only must pass the vision test before screen sharing. You can also use a custom Chat Completions, Responses, Claude Messages or Gemini GenerateContent endpoint. Choose a preset and enter a dedicated key, then fetch models or type an ID. Test before saving to check image input and JSON with a synthetic four-color image. DSH models use host credentials and save the test image as an attachment. Tests may incur fees. Each custom task asks for consent before sending instructions and images directly to the endpoint without creating DSH attachments.
 
 Use `guide` to follow one step at a time. After acting, click **Done, check screen** to get a fresh observation. Optional control hints share IDs, roles and positions only. The HUD displays a plan when the model supplies one.
 

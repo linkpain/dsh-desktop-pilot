@@ -175,11 +175,9 @@ window.__ModuleLoader__.load({
       physicalInterruptHint: '检测到键鼠操作后暂停，点击「继续」才会恢复。实时会话仍会共享屏幕。',
       modelsTitle: '模型与密钥',
       modelsHint: 'Planner 可使用 DSH 或自定义视觉接口。每次任务开始时固定模型，切换后下次任务生效。实时语音单独配置。',
-      plannerFollow: 'Planner 跟随 DSH 默认视觉模型',
       plannerProvider: 'DSH 服务商 ID',
       plannerModel: '规划模型 ID',
       plannerEmpty: '请选择 DSH 服务商并填写模型 ID。',
-      plannerManual: '可手动填写 DSH 中配置的模型 ID。',
       plannerUnavailable: '无法读取模型列表，请手动填写 ID。',
       plannerVision: '支持图片',
       plannerUnknown: '图片能力未知',
@@ -266,11 +264,9 @@ window.__ModuleLoader__.load({
       physicalInterruptHint: 'Mouse or keyboard input pauses actions until you click Resume. Realtime screen sharing stays on.',
       modelsTitle: 'Models and keys',
       modelsHint: 'Choose a DSH model or a custom vision endpoint. Each task keeps the model it started with. Realtime voice is configured separately.',
-      plannerFollow: 'Planner follows the DSH default vision model',
       plannerProvider: 'DSH provider ID',
       plannerModel: 'Planner model ID',
       plannerEmpty: 'Select a DSH provider and enter a model ID.',
-      plannerManual: 'You can enter a model ID configured in DSH.',
       plannerUnavailable: 'Could not load models. Enter an ID manually.',
       plannerVision: 'Image input supported',
       plannerUnknown: 'Image support unknown',
@@ -351,7 +347,15 @@ window.__ModuleLoader__.load({
     }
     const RUNNING_PHASES = new Set(['starting', 'thinking', 'acting', 'waiting'])
 
-    const CSS = `
+    const PRIMARY_CSS = `
+/* Host accent colors can be almost white. Pair the fill and label in every state. */
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow){background:#215bc2;color:#fff;border-color:transparent}
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):hover:not(:disabled){background:#194ca8}
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):active:not(:disabled){background:#143d89}
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):disabled{background:#53647b;opacity:1;cursor:not-allowed}
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):focus-visible{outline:2px solid currentColor;outline-offset:-4px}
+`
+    const CSS = PRIMARY_CSS + `
 .dsh-dp-root{position:fixed;right:16px;bottom:16px;width:max-content;z-index:2147483000;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;line-height:1.45;color:var(--dsw-alias-label-primary,#eef1f5);-webkit-font-smoothing:antialiased}
 .dsh-dp-root *{box-sizing:border-box}
 .dsh-dp-root>*{pointer-events:auto}
@@ -445,6 +449,8 @@ window.__ModuleLoader__.load({
 @keyframes dsh-dp-wave{0%,100%{transform:scaleY(.35);opacity:.55}50%{transform:scaleY(1);opacity:1}}
 @media (prefers-reduced-motion:reduce){.dsh-dp-dot.is-running{animation:none}.dsh-dp-wave.is-active i{animation:none;transform:scaleY(.75)}}
 
+`
+    const SETTINGS_CSS = PRIMARY_CSS + `
 .dsh-dp-settings{padding:22px 24px 28px;display:flex;flex-direction:column;gap:16px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary,#eef1f5)}
 .dsh-dp-settings *{box-sizing:border-box}
 .dsh-dp-settings-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
@@ -457,6 +463,31 @@ window.__ModuleLoader__.load({
 .dsh-dp-settings-field{display:flex;flex-direction:column;gap:4px;min-width:0}
 .dsh-dp-settings-label{font-size:12px;font-weight:600}
 .dsh-dp-settings-input,.dsh-dp-settings-select,.dsh-dp-settings-textarea{width:100%;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:8px;background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.08));color:var(--dsw-alias-label-primary,#eef1f5);font:inherit;font-size:12.5px;padding:7px 9px;outline:none}
+.dsh-dp-picker{display:grid;gap:6px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.dsh-dp-model-trigger,.dsh-dp-choice{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;cursor:pointer;text-align:left;font:inherit;font-size:12.5px;color:inherit;appearance:none}
+.dsh-dp-model-trigger{border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:8px;padding:9px 11px;background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.1))}
+.dsh-dp-model-trigger:hover,.dsh-dp-model-trigger[aria-expanded=true]{border-color:var(--dsw-alias-brand-primary,#417bc2)}
+.dsh-dp-model-trigger svg,.dsh-dp-model-search svg{flex:none}
+.dsh-dp-choice-name,.dsh-dp-model-source,.dsh-dp-model-group span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-dp-choice-name{flex:1;min-width:0;font-weight:550}
+.dsh-dp-model-source,.dsh-dp-model-search{color:var(--dsw-alias-label-secondary,#aab3c3)}
+.dsh-dp-model-source{max-width:48%;font-size:11.5px}
+.dsh-dp-model-pop{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;padding:5px;border-radius:12px;background:var(--dsw-alias-bg-overlay,#25282f);box-shadow:0 4px 18px rgba(0,0,0,.14);border:1px solid var(--dsw-alias-border-l1,rgba(127,140,160,.25))}
+.dsh-dp-model-search{display:flex;align-items:center;gap:8px;padding:3px 4px 5px 8px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(127,140,160,.2))}
+.dsh-dp-model-search input{min-width:0;flex:1;background:transparent;border:none;outline:none;padding:5px 0;font:inherit;font-size:12.5px;color:var(--dsw-alias-label-primary,#eef1f5)}
+.dsh-dp-model-search input::placeholder{color:inherit;opacity:.65}
+.dsh-dp-model-search .dsh-dp-settings-btn{padding:4px 9px;font-size:11.5px}
+.dsh-dp-model-scroll{overflow:auto;overscroll-behavior:contain;max-height:min(32vh,275px);scroll-padding-top:29px;scrollbar-width:thin}
+.dsh-dp-model-group{display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:1;border-radius:6px;background:var(--dsw-alias-bg-layer-2,#343842);color:var(--dsw-alias-label-secondary,#c4cedc);font-size:11.5px;font-weight:600;padding:4px 9px;gap:8px}
+.dsh-dp-choice{background:transparent;border:0;border-radius:6px;min-height:34px;padding:6px 9px;gap:7px}
+.dsh-dp-choice:hover,.dsh-dp-choice.is-active{background:rgba(94,152,230,.15)}
+.dsh-dp-model-trigger:focus-visible,.dsh-dp-choice:focus-visible{outline:2px solid #518bf3;outline-offset:-2px}
+.dsh-dp-modality{border:1px solid var(--dsw-alias-border-l1,rgba(127,140,160,.25));font-size:10.5px;border-radius:5px;padding:0 5px;color:var(--dsw-alias-label-secondary,#b2bdce);white-space:nowrap}
+.dsh-dp-modality.is-vision{background:rgba(34,175,145,.1);border-color:rgba(29,160,124,.4);color:var(--dsw-alias-state-success-primary,#52d7ae)}
+.dsh-dp-tick{color:var(--dsw-alias-label-primary,#eef1f5);font-weight:700;flex:0 0 12px}
+.dsh-dp-model-foot{border-top:1px solid var(--dsw-alias-border-l1,rgba(127,140,160,.2));padding:6px 9px 3px}
+.dsh-dp-manual summary{cursor:pointer}
+.dsh-dp-manual[open] summary{margin-bottom:7px}
 .dsh-dp-settings-textarea{min-height:70px;resize:vertical}
 .dsh-dp-settings-input:focus,.dsh-dp-settings-select:focus,.dsh-dp-settings-textarea:focus{border-color:var(--dsw-alias-brand-primary,#247bbf);box-shadow:0 0 0 2px rgba(36,123,191,.2)}
 .dsh-dp-settings-check{display:flex;gap:8px;align-items:flex-start;font-size:12.5px}
@@ -466,12 +497,6 @@ window.__ModuleLoader__.load({
 .dsh-dp-settings-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:8px;background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.14));color:var(--dsw-alias-label-primary,#eef1f5);font:inherit;font-size:12px;font-weight:600;padding:7px 11px;cursor:pointer}
 .dsh-dp-settings-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1,rgba(127,140,160,.24))}
 .dsh-dp-settings-btn:disabled{opacity:.55;cursor:not-allowed}
-/* Host accent colors can be almost white. Pair the fill and label in every state. */
-:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow){background:#215bc2;color:#fff;border-color:transparent}
-:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):hover:not(:disabled){background:#194ca8}
-:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):active:not(:disabled){background:#143d89}
-:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):disabled{background:#53647b;opacity:1;cursor:not-allowed}
-:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 .dsh-dp-settings-btn.is-danger{border-color:rgba(224,85,85,.45);color:var(--dsw-alias-state-error-primary,#e05555)}
 .dsh-dp-settings-alert{border-radius:9px;padding:8px 10px;font-size:12px;background:rgba(224,85,85,.12);border:1px solid rgba(224,85,85,.32);color:var(--dsw-alias-state-error-primary,#e05555)}
 .dsh-dp-settings-notice{border-radius:9px;padding:8px 10px;font-size:12px;background:rgba(49,182,123,.12);border:1px solid rgba(49,182,123,.32);color:var(--dsw-alias-state-success-primary,#31b67b)}
@@ -1408,6 +1433,155 @@ window.__ModuleLoader__.load({
       return `${minutes}:${String(total % 60).padStart(2, '0')}`
     }
 
+    // The selector owns its own open/refresh state. Reading DSH's registered
+    // catalog never changes a chat session or the global default.
+    function useDshPicker({ enabled, selection, follow, source, onSelect, onDefault, imageLabel }) {
+      const [directory, setDirectory] = useState([])
+      const [open, setOpen] = useState(false)
+      const [query, setQuery] = useState('')
+      const [cursor, setCursor] = useState(-1)
+      const [pending, setPending] = useState(false)
+      const [failed, setFailed] = useState(false)
+      const ticket = useRef(0)
+      const root = useRef(null)
+      const trigger = useRef(null)
+      const search = useRef(null)
+      const activeRow = useRef(null)
+      const refresh = async () => {
+        const request = ++ticket.current
+        setPending(true)
+        setFailed(false)
+        setCursor(-1)
+        try {
+          const result = await postJson('/models', { all: true }, 10_000, SETTINGS_TEXT.plannerUnavailable)
+          if (ticket.current !== request) return
+          if (!Array.isArray(result.groups)) throw Error()
+          setCursor(-1)
+          setDirectory(result.groups)
+          if ('current' in result) onDefault(result.current)
+        } catch {
+          if (ticket.current === request) setFailed(true)
+        } finally {
+          if (ticket.current === request) setPending(false)
+        }
+      }
+      useEffect(() => {
+        setOpen(false)
+        setDirectory([])
+        setPending(false)
+        if (enabled && !follow) void refresh()
+        return () => { ticket.current++ }
+      }, [source, enabled])
+      useEffect(() => {
+        if (!open) return
+        search.current?.focus()
+        if (typeof document === 'undefined') return
+        const dismiss = event => { if (!root.current?.contains(event.target)) setOpen(false) }
+        document.addEventListener('pointerdown', dismiss, true)
+        document.addEventListener('focusin', dismiss)
+        return () => {
+          document.removeEventListener('pointerdown', dismiss, true)
+          document.removeEventListener('focusin', dismiss)
+        }
+      }, [open])
+      useEffect(() => {
+        if (open) activeRow.current?.scrollIntoView?.({ block: 'nearest' })
+      }, [cursor, open, directory])
+      if (!enabled) return {}
+      const groups = directory
+      const group = groups.find(g => g.id === selection?.provider)
+      const picked = group?.models.find(m => m.id === selection?.model)
+      const name = picked?.name || selection?.model || (zh ? '选择模型' : 'Choose a model')
+      const provider = group?.name || selection?.provider || 'DSH'
+      const title = selection ? selection.provider + ' / ' + selection.model : ''
+      const close = () => { setOpen(false); trigger.current?.focus() }
+      const choose = route => { onSelect(route); close() }
+      const choices = []
+      const terms = query.trim().toLowerCase().split(/\s+/)
+      const blocks = open && groups.map(g => {
+        const rows = []
+        for (const m of g.models) {
+          const text = [g.name, g.id, m.name, m.id].join(' ').toLowerCase()
+          if (!terms.every(t => text.includes(t))) continue
+          const entry = { provider: g.id, model: m.id }
+          const i = choices.push(entry) - 1
+          const checked = !follow && g.id === selection?.provider && m.id === selection?.model
+          const active = cursor === i || (cursor < 0 && checked && !query)
+          rows.push(h('button', {
+            key: m.id, id: 'dsh-dp-choice-' + i, role: 'option', type: 'button', tabIndex: -1,
+            'aria-selected': checked, ref: active ? activeRow : null,
+            className: 'dsh-dp-choice' + (active ? ' is-active' : ''),
+            title: g.id + ' / ' + m.id + ' · ' + imageLabel(m),
+            onMouseDown: e => e.preventDefault(), onClick: () => choose(entry),
+          },
+          h('span', { className: 'dsh-dp-choice-name' }, m.name),
+          h('span', { className: 'dsh-dp-modality' + (m.image === true ? ' is-vision' : '') },
+            m.image === true ? (zh ? '支持图片' : 'Vision') : m.image === false ? (zh ? '仅文字' : 'Text only') : (zh ? '待测试' : 'Untested')),
+          h('span', { className: 'dsh-dp-tick', 'aria-hidden': true }, checked ? '✓' : '')))
+        }
+        return rows.length ? h('div', { key: g.id, role: 'group', 'aria-label': g.name },
+          h('div', { className: 'dsh-dp-model-group' },
+            h('span', { title: g.id }, g.name), h('span', null, String(rows.length))), rows) : null
+      })
+      const toggle = () => {
+        if (open) { close(); return }
+        setQuery('')
+        setCursor(-1)
+        setOpen(true)
+        if (!pending) void refresh()
+      }
+      const keys = e => {
+        if (e.nativeEvent?.isComposing || e.isComposing) return
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          close()
+        }
+        if (e.target !== search.current || !choices.length) return
+        if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+          e.preventDefault()
+          const delta = e.key === 'ArrowDown' ? 1 : -1
+          setCursor(i => ((i < 0 && delta < 0 ? 0 : i) + delta + choices.length) % choices.length)
+        } else if (e.key === 'Enter') {
+          e.preventDefault()
+          if (!pending && (cursor >= 0 || query.trim())) choose(choices[cursor] || choices[0])
+        }
+      }
+      const missing = groups.filter(g => g.failed).map(g => g.name)
+      const label = zh ? 'DSH 规划模型' : 'DSH planner model'
+      const defaultText = zh ? '跟随 DSH 默认模型' : 'Follow DSH default'
+      const node = h('div', { className: 'dsh-dp-picker', ref: root, onKeyDown: keys },
+        h('span', { className: 'dsh-dp-settings-label' }, label),
+        h('button', { type: 'button', className: 'dsh-dp-model-trigger', onClick: toggle,
+          ref: trigger, 'aria-expanded': open, 'aria-haspopup': 'listbox', title },
+          h('span', { className: 'dsh-dp-choice-name' }, name),
+          h('span', { className: 'dsh-dp-model-source' }, follow ? (zh ? '跟随默认 · ' : 'Default · ') + provider : provider),
+          h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', 'aria-hidden': true },
+            h('path', { d: open ? 'M4 10L8 6L12 10' : 'M4 6L8 10L12 6', stroke: 'currentColor', fill: 'none', strokeWidth: 1.6 }))),
+        open && h('div', { className: 'dsh-dp-model-pop' },
+          h('div', { className: 'dsh-dp-model-search' },
+            h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 },
+              h('circle', { cx: 6.5, cy: 6.5, r: 4.75 }), h('path', { d: 'M10 10L14.5 14.5' })),
+            h('input', { type: 'search', ref: search, role: 'combobox', autoComplete: 'off',
+              'aria-label': zh ? '搜索模型' : 'Search models', 'aria-expanded': true,
+              'aria-controls': 'dsh-dp-catalog', 'aria-activedescendant': choices[cursor] ? 'dsh-dp-choice-' + cursor : undefined,
+              placeholder: zh ? '搜索模型、ID 或服务商' : 'Search models, IDs or providers',
+              value: query, onChange: e => { setQuery(e.target.value); setCursor(-1) } }),
+            h('button', { type: 'button', onClick: refresh, disabled: pending, className: 'dsh-dp-settings-btn' },
+              pending ? SETTINGS_TEXT.loading : SETTINGS_TEXT.refresh)),
+          !query.trim() && h('button', { type: 'button', className: 'dsh-dp-choice dsh-dp-follow', onClick: () => choose(null) },
+            h('span', { className: 'dsh-dp-choice-name' }, defaultText), h('span', { className: 'dsh-dp-tick' }, follow ? '✓' : '')),
+          h('div', { key: query, className: 'dsh-dp-model-scroll', role: 'listbox', id: 'dsh-dp-catalog', 'aria-label': label, 'aria-busy': pending }, blocks),
+          h('div', { className: 'dsh-dp-settings-hint dsh-dp-model-foot', role: 'status' },
+            failed ? (zh ? '刷新失败，请重试或手动填写 ID。' : 'Refresh failed. Retry or enter IDs manually.')
+              : pending ? (zh ? '正在读取 DSH 模型目录…' : 'Reading DSH models…')
+                : choices.length ? (zh ? '共 ' + choices.length + ' 个模型' : choices.length + ' models')
+                  : query.trim() ? (zh ? '没有匹配的模型' : 'No matching models')
+                    : (zh ? '目录为空，请刷新或手动填写 ID。' : 'Empty directory. Refresh or enter IDs.'),
+            missing.length ? (zh ? ' · 未载入 ' : ' · Unavailable ') + missing.join(' / ') : null)))
+      return { node, picked }
+    }
+
     function DesktopPilotSettings(props) {
       const S = SETTINGS_TEXT
       const [data, setData] = useState(null)
@@ -1418,7 +1592,6 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = useState(false)
       const [keyInputs, setKeyInputs] = useState({ gemini: '', openai: '', compatible: '' })
       const [busyKey, setBusyKey] = useState('')
-      const [catalog, setCatalog] = useState(null)
       const [remote, setRemote] = useState(null)
       const [diagnostic, setDiagnostic] = useState('')
       const resetRemote = () => {
@@ -1430,7 +1603,6 @@ window.__ModuleLoader__.load({
       }
       const custom = !draft?.plannerFollowDefault && draft?.plannerCompatible
       const provider = draft?.plannerFollowDefault || custom ? '' : draft?.plannerProvider?.trim()
-      const registered = Boolean(provider && data?.plannerProviders?.some(item => item.id === provider))
       const aliveRef = useRef(true)
 
       const load = useCallback(async () => {
@@ -1456,24 +1628,29 @@ window.__ModuleLoader__.load({
         return () => { aliveRef.current = false }
       }, [load])
 
-      useEffect(() => {
-        setCatalog(null)
-        if (!registered) return
-        let stale = false
-        postJson('/models', { provider }, 12_000, S.plannerUnavailable).then(result => {
-          if (!stale) setCatalog(result)
-        }).catch(() => {
-          if (!stale) setCatalog({ provider, models: [], failed: true })
-        })
-        return () => { stale = true }
-      }, [provider, registered, data])
-
-      const models = custom ? remote?.models || [] : catalog?.provider === provider ? catalog?.models || [] : []
+      const imageLabel = model => model?.image === true ? S.plannerVision : model?.image === false ? S.plannerText : S.plannerUnknown
+      const dshSelection = draft?.plannerFollowDefault ? data?.defaultPlanner : { provider, model: draft?.plannerModel?.trim() }
+      const chooseDsh = route => {
+        resetRemote()
+        setDraft(prev => ({ ...prev, plannerFollowDefault: !route, plannerCompatible: false,
+          plannerProvider: route?.provider || '', plannerModel: route?.model || '' }))
+      }
+      const picker = useDshPicker({
+        enabled: !!draft && !custom, source: data?.settings, selection: dshSelection,
+        follow: !!draft?.plannerFollowDefault, onSelect: chooseDsh, imageLabel,
+        onDefault: current => {
+          if (draft.plannerFollowDefault && (data.defaultPlanner?.provider !== current?.provider ||
+              data.defaultPlanner?.model !== current?.model)) setDiagnostic('')
+          setData(prev => ({ ...prev, defaultPlanner: current }))
+        },
+      })
+      const models = remote?.models || []
       const selectedModel = models.find(item => item.id === draft?.plannerModel?.trim())
       const field = (key, value) => {
-        if (['plannerFollowDefault', 'plannerCompatible'].includes(key)) resetRemote()
         if (key === 'plannerCompatible') {
-          setDraft(prev => ({ ...prev, plannerCompatible: value, plannerModel: '' }))
+          resetRemote()
+          setDraft(prev => ({ ...prev, plannerCompatible: value, plannerFollowDefault: !value, plannerModel: '', plannerProvider: '',
+            ...(!value ? { plannerEndpoint: '' } : {}) }))
           return
         }
         if (['plannerModel', 'plannerStream'].includes(key)) setDiagnostic('')
@@ -1492,7 +1669,7 @@ window.__ModuleLoader__.load({
           setError(S.plannerEmpty)
           return
         }
-        if (selectedModel?.image === false) {
+        if (custom && selectedModel?.image === false) {
           setError(S.plannerText)
           return
         }
@@ -1562,6 +1739,7 @@ window.__ModuleLoader__.load({
 
       if (loading || !draft) {
         return h('div', { className: 'dsh-dp-settings' },
+          h('style', null, SETTINGS_CSS),
           h('div', { className: 'dsh-dp-settings-title' }, S.title),
           h('div', { className: 'dsh-dp-settings-hint' }, error || S.loading))
       }
@@ -1627,24 +1805,16 @@ window.__ModuleLoader__.load({
       const providers = usage.providers || {}
       const tasks = usage.tasks || {}
       const realtime = data.realtime || {}
-      const imageLabel = model => model?.image === true ? S.plannerVision : model?.image === false ? S.plannerText : S.plannerUnknown
-      const defaultLabel = data.defaultPlanner ? data.defaultPlanner.provider + ' / ' + data.defaultPlanner.model : '—'
       const sameRoute = custom && !data.settings.plannerFollowDefault && data.settings.plannerCompatible &&
         ['plannerEndpoint', 'plannerProtocol'].every(key => data.settings[key] === draft[key])
       const endpointSaved = sameRoute && ['plannerModel', 'plannerStream'].every(key => data.settings[key] === draft[key])
       const presets = data.providerPresets || []
       const preset = presets.find(p => p.protocol === draft.plannerProtocol &&
         [p.endpoint, p.normalized].includes(draft.plannerEndpoint?.trim()))
-      const changeDshProvider = event => {
-        const id = event.target.value
-        setDiagnostic('')
-        setDraft(prev => ({ ...prev, plannerProvider: id, plannerModel: '' }))
-      }
       const changeRoute = (protocol, endpoint) => {
         setDraft(prev => ({ ...prev, plannerProtocol: protocol, plannerEndpoint: endpoint, plannerModel: '' }))
         resetRemote()
       }
-      const dshSelection = draft.plannerFollowDefault ? data.defaultPlanner : { provider, model: draft.plannerModel?.trim() }
       const inspect = async listing => {
         if (locked) return
         setBusyKey(listing ? 'list' : 'test')
@@ -1675,9 +1845,22 @@ window.__ModuleLoader__.load({
       }
       const saveLabel = pendingKey ? (zh ? '保存设置和 Key' : 'Save settings and key') : S.save
       const plannerPicker = h('fieldset', { disabled: locked,
-        style: { display: 'grid', gap: 10, border: 0, padding: 0, margin: 0, minWidth: 0 } },
-        checkField('plannerFollowDefault', S.plannerFollow, defaultLabel),
-        !draft.plannerFollowDefault && checkField('plannerCompatible',
+        style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 10, border: 0, padding: 0, margin: 0, minWidth: 0 } },
+        !custom && picker.node,
+        !custom && !draft.plannerFollowDefault && picker.picked && h('div', { className: 'dsh-dp-settings-hint' },
+          picker.picked.name + ' · ' + imageLabel(picker.picked),
+          picker.picked.image === false ? (zh ? '。可以保存，首次看屏前请先通过下方测试。' : '. Save freely. Pass the image test before a desktop task.') : null),
+        !custom && h('details', { className: 'dsh-dp-manual' },
+          h('summary', { className: 'dsh-dp-settings-hint' }, zh ? '手动填写 DSH 服务商和模型 ID' : 'Enter DSH provider and model IDs manually'),
+          h('div', { className: 'dsh-dp-settings-grid' },
+            ['provider', 'model'].map(key => h('label', { className: 'dsh-dp-settings-field', key },
+              h('span', { className: 'dsh-dp-settings-label' }, key === 'provider' ? S.plannerProvider : S.plannerModel),
+              h('input', { className: 'dsh-dp-settings-input', maxLength: 256, autoComplete: 'off',
+                value: draft.plannerFollowDefault ? '' : key === 'provider' ? draft.plannerProvider : draft.plannerModel,
+                onChange: e => chooseDsh({ provider: draft.plannerFollowDefault ? '' : draft.plannerProvider,
+                  model: draft.plannerFollowDefault ? '' : draft.plannerModel, [key]: e.target.value }),
+              }))))),
+        checkField('plannerCompatible',
           zh ? '自定义视觉模型接口' : 'Custom vision endpoint',
           zh ? '支持 HTTPS 或本机 HTTP。每次任务单独确认，画面直发该接口。' : 'HTTPS or local HTTP. Each task asks before sharing images directly.'),
         custom && h('div', { className: 'dsh-dp-settings-grid' },
@@ -1696,8 +1879,8 @@ window.__ModuleLoader__.load({
             },
           }, Object.entries({ chat: 'Chat Completions', responses: 'OpenAI Responses', messages: 'Claude Messages', gemini: 'Gemini GenerateContent' })
             .map(([value, label]) => h('option', { key: value, value }, label))))),
-        !draft.plannerFollowDefault && h('div', { className: 'dsh-dp-settings-grid' },
-          custom ? h('label', { className: 'dsh-dp-settings-field' },
+        custom && h('div', { className: 'dsh-dp-settings-grid' },
+          h('label', { className: 'dsh-dp-settings-field' },
             h('span', { className: 'dsh-dp-settings-label' }, zh ? '接口地址（不含密钥）' : 'Base URL without key'),
             h('input', {
               className: 'dsh-dp-settings-input', type: 'url', autoComplete: 'off', maxLength: 512,
@@ -1706,15 +1889,7 @@ window.__ModuleLoader__.load({
               onChange: event => {
                 changeRoute(draft.plannerProtocol || 'chat', event.target.value)
               },
-            })) : h('label', { className: 'dsh-dp-settings-field' },
-            h('span', { className: 'dsh-dp-settings-label' }, S.plannerProvider),
-            data.plannerProviders?.length && (!provider || registered)
-              ? h('select', { className: 'dsh-dp-settings-select', value: provider || '', onChange: changeDshProvider },
-                h('option', { value: '' }, zh ? '选择服务商' : 'Select provider'),
-                ...data.plannerProviders.map(item => h('option', { key: item.id, value: item.id },
-                  item.name === item.id ? item.id : item.name + ' · ' + item.id)))
-              : h('input', { className: 'dsh-dp-settings-input', maxLength: 256,
-                value: draft.plannerProvider || '', autoComplete: 'off', onChange: changeDshProvider })),
+            })),
           h('label', { className: 'dsh-dp-settings-field' },
             h('span', { className: 'dsh-dp-settings-label' }, S.plannerModel),
             h('input', {
@@ -1725,9 +1900,7 @@ window.__ModuleLoader__.load({
             h('datalist', { id: 'dsh-dp-models' }, models.map(item =>
               h('option', { key: item.id, value: item.id, label: item.name + ' · ' + imageLabel(item) }))),
             h('span', { className: 'dsh-dp-settings-hint', role: 'status' },
-              custom ? (draft.plannerModel ? imageLabel(selectedModel) : (zh ? '从列表选择或手动输入 ID' : 'Choose or type a model ID')) :
-              registered && catalog?.provider !== provider ? S.loading : catalog?.failed ? S.plannerUnavailable
-                : draft.plannerModel ? imageLabel(selectedModel) : S.plannerManual))),
+              draft.plannerModel ? imageLabel(selectedModel) : (zh ? '从列表选择或手动输入 ID' : 'Choose or type a model ID')))),
         custom && checkField('plannerStream', zh ? '流式接收动作（SSE）' : 'Stream actions (SSE)',
           zh ? '只返回完整 JSON 的服务请关闭此项。' : 'Turn off for JSON-only servers.'),
         custom && h(React.Fragment, null,
@@ -1748,19 +1921,14 @@ window.__ModuleLoader__.load({
             : h('span', { className: 'dsh-dp-settings-hint' }, zh ? '目录为空，请手动填写模型 ID。' : 'Empty list. Type a model ID.')),
           pendingKey && h('span', { className: 'dsh-dp-settings-hint' }, zh ? '点击「保存设置和 Key」后，密钥会保存在 DSH 凭据服务。' : 'Save settings and key stores the key in DSH credentials.')),
         !custom && h(React.Fragment, null,
-          !draft.plannerFollowDefault && registered && models.length > 0 && h('select', {
-            'aria-label': zh ? 'DSH 模型列表' : 'DSH models', className: 'dsh-dp-settings-select', value: selectedModel?.id || '',
-            onChange: e => field('plannerModel', e.target.value),
-          }, h('option', { value: '' }, zh ? '选择 DSH 模型' : 'Select a DSH model'),
-          ...models.map(m => h('option', { key: m.id, value: m.id, disabled: m.image === false }, imageLabel(m) + ' · ' + m.name + ' · ' + m.id))),
           h('button', { type: 'button', className: 'dsh-dp-settings-btn', disabled: locked ||
-            !dshSelection?.provider || !dshSelection?.model || (!draft.plannerFollowDefault && (!selectedModel || selectedModel.image === false)),
+            !dshSelection?.provider || !dshSelection?.model,
             onClick: () => inspect(false) }, busyKey === 'test' ? S.loading : zh ? '测试 DSH 模型看图能力' : 'Test DSH model vision'),
           h('div', { className: 'dsh-dp-settings-hint' }, zh ? '通过所选模型发送一张随机色块图，DSH 会保存为附件，可能消耗积分。不会读取桌面。'
             : 'Sends a synthetic test image via DSH. DSH saves the attachment. May use credits. No desktop capture.')),
         diagnostic && h('div', { className: 'dsh-dp-settings-hint', role: 'status' }, diagnostic),
         h('div', { className: 'dsh-dp-settings-hint' }, S.plannerReset),
-        !draft.plannerFollowDefault && h('div', { className: 'dsh-dp-settings-actions' },
+        (!draft.plannerFollowDefault || !data.settings.plannerFollowDefault) && h('div', { className: 'dsh-dp-settings-actions' },
           h('button', { type: 'button', className: 'dsh-dp-settings-btn is-primary', disabled: locked, onClick: save },
             saving ? S.saving : saveLabel),
           (error || notice) && h('span', { className: 'dsh-dp-settings-hint', role: 'status' }, error || notice)))
@@ -1781,6 +1949,7 @@ window.__ModuleLoader__.load({
           : null)
 
       return h('div', { className: 'dsh-dp-settings' },
+        h('style', null, SETTINGS_CSS),
         h('div', { className: 'dsh-dp-settings-head' },
           h('div', null,
             h('h2', { className: 'dsh-dp-settings-title' }, S.title),

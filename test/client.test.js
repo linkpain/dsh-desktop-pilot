@@ -258,8 +258,8 @@ test('settings displays fixed DSH provider and model choices, including image su
   const draw = settingsRenderer(async (url, options) => {
     calls.push(url)
     if (url.endsWith('/models')) {
-      const { provider } = JSON.parse(options.body)
-      return { ok: true, json: async () => ({ provider, models: [{ id: 'v1', name: 'Vision', image: true }] }) }
+      assert.deepEqual(JSON.parse(options.body), { all: true })
+      return { ok: true, json: async () => ({ groups: [{ id: 'local', name: 'Local', models: [{ id: 'v1', name: 'Vision', image: true }] }] }) }
     }
     return { ok: true, json: async () => ({
       settings: { plannerFollowDefault: false, plannerProvider: 'local', plannerModel: 'v1' },
@@ -272,6 +272,65 @@ test('settings displays fixed DSH provider and model choices, including image su
   assert.deepEqual(calls, ['/api/dsh-desktop-pilot/settings', '/api/dsh-desktop-pilot/models'])
   assert.match(textOf(tree), /支持图片/)
   assert.match(JSON.stringify(tree), /Vision · 支持图片/)
+})
+
+test('DSH picker searches all providers, saves a text model and can return to following the host', async () => {
+  const calls = []
+  const current = { provider: 'desk', model: 'default' }
+  const groups = [
+    { id: 'wb', name: 'WorkBuddy', models: [{ id: 'same', name: 'Alpha · x0', image: true }] },
+    { id: 'wb-global', name: 'WorkBuddy Global', models: [{ id: 'same', name: 'Alpha · x1', image: false }] },
+    { id: 'other', name: '其他', models: [{ id: 'vision-2', name: 'Gamma', image: null }] },
+    { id: 'err', name: 'Slow', models: [], failed: true },
+  ]
+  let settings = { plannerFollowDefault: true, plannerCompatible: false }
+  const draw = settingsRenderer(async (url, options) => {
+    const body = options.body && JSON.parse(options.body)
+    calls.push([url.split('/').pop(), body])
+    if (body?.settings) settings = body.settings
+    return { ok: true, json: async () => url.endsWith('/models') ? { groups, current }
+      : url.endsWith('/probe') ? { dsh: true, matched: false } : { settings, defaultPlanner: current } }
+  })
+  const options = tree => findButtons(tree).filter(b => b.props.role === 'option')
+  const open = async () => {
+    byClass(await draw(), 'dsh-dp-model-trigger').props.onClick()
+    await draw()
+    return draw()
+  }
+  const save = async () => {
+    await findButtons(await draw()).filter(b => textOf(b) === '保存设置').at(-1).props.onClick()
+    await draw()
+  }
+  await draw()
+  const menu = await open()
+  assert.equal(options(menu).length, 3)
+  assert.equal(options(menu).some(b => b.props.disabled), false)
+  assert.match(textOf(menu), /仅文字/)
+  assert.match(textOf(menu), /待测试/)
+  assert.match(textOf(menu), /未载入 Slow/)
+  const search = byClass(menu, 'dsh-dp-model-search').children.find(c => c.type === 'input')
+  search.props.onChange({ target: { value: 'GLOBAL sAmE' } })
+  const filtered = options(await draw())
+  assert.equal(filtered.length, 1)
+  assert.match(textOf(filtered[0]), /Alpha · x1/)
+  filtered[0].props.onClick()
+  const picked = await draw()
+  assert.equal(byClass(picked, 'dsh-dp-model-pop'), undefined)
+  assert.match(textOf(byClass(picked, 'dsh-dp-model-trigger')), /WorkBuddy Global/)
+  assert.equal(calls.some(([path]) => path === 'probe'), false)
+  const probe = findButtons(picked).find(b => textOf(b) === '测试 DSH 模型看图能力')
+  assert.equal(probe.props.disabled, false)
+  await probe.props.onClick()
+  assert.deepEqual(calls.at(-1), ['probe', { dsh: true, followDefault: false, provider: 'wb-global', model: 'same' }])
+  await save()
+  assert.deepEqual(settings, { plannerFollowDefault: false, plannerCompatible: false, plannerProvider: 'wb-global', plannerModel: 'same' })
+  const reopened = await open()
+  assert.equal(options(reopened).filter(b => b.props['aria-selected']).length, 1)
+  byClass(reopened, 'dsh-dp-follow').props.onClick()
+  await save()
+  assert.equal(settings.plannerFollowDefault, true)
+  assert.equal(settings.plannerProvider, '')
+  assert.equal(settings.plannerModel, '')
 })
 
 test('custom settings only probe the saved route when explicitly requested', async () => {

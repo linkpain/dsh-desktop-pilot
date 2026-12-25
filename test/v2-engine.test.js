@@ -528,6 +528,27 @@ test('an incomplete fixed model or explicit text-only route fails before screen 
   }
 })
 
+test('a successfully tested proxy still needs screen consent and cannot grant the next model access', async () => {
+  const settings = { streamingConsent: false, plannerFollowDefault: false, plannerProvider: 'a', plannerModel: 'shared' }
+  const env = makeEnv({ options: { settings, verifiedVision: () => ({ provider: 'a', model: 'shared' }) } })
+  env.model.resolveModelInfo = async () => ({ inputModalities: ['text'] })
+  try {
+    env.engine.startCommand('检查窗口')
+    const first = env.engine.activeRun.promise
+    await waitFor(() => env.engine.snapshot().confirm?.id)
+    assert.equal(env.images.length, 0)
+    assert.equal(env.engine.confirmAnswer(env.engine.snapshot().confirm.id, false), true)
+    await first
+    assert.deepEqual(env.perception.calls, [])
+    env.engine.applySettings({ ...settings, plannerProvider: 'b' })
+    env.engine.startCommand('检查另一个窗口')
+    await env.engine.activeRun.promise
+    assert.match(env.engine.snapshot().error, /不支持图片/)
+    assert.equal(env.images.length, 0)
+    assert.equal(env.model.requests.length, 0)
+  } finally { await env.engine.dispose() }
+})
+
 test('usage chunks accumulate per-run token totals', async () => {
   const env = makeEnv({
     scripts: [async function* () {
