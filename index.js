@@ -870,7 +870,7 @@ export function apply(ctx, options = {}) {
         if (!['gemini', 'openai', 'compatible'].includes(provider)) throw httpError(400, '未知的密钥服务商')
         const selection = plannerModel(ctx, settingsStore.get())
         if (provider === 'compatible' && (!selection?.endpoint || body.endpoint !== selection.endpoint ||
-            (body.protocol ?? 'chat') !== selection.protocol || engine.activeRun)) {
+            (body.protocol ?? 'chat') !== selection.protocol || engine.activeRun || engine.snapshot().canResume)) {
           throw httpError(409, '请结束任务并保存兼容接口设置后再配置密钥')
         }
         const name = provider === 'compatible' ? credentialName(selection.endpoint, selection.protocol)
@@ -881,7 +881,10 @@ export function apply(ctx, options = {}) {
         } catch (error) {
           throw httpError(400, '无法更新 API Key，请检查 DSH 凭据服务和密钥内容')
         }
-        if (provider !== 'compatible') await refreshRealtime()
+        if (provider === 'compatible') {
+          const current = engine.snapshot()
+          if (current.memoryCount) engine.clearMemory(current.runId)
+        } else await refreshRealtime()
         sendJson(res, 200, { ok: true, credentials: await credentialsPayload(), realtime: realtime.status() })
       },
     },
@@ -904,7 +907,9 @@ export function apply(ctx, options = {}) {
       async handle(req, res) {
         const body = await readJsonBody(req)
         if (realtime.status().active) throw httpError(409, '请先结束实时会话，再启动 Planner')
-        const result = engine.startCommand(body.text)
+        const result = body.clearMemory === true ? engine.clearMemory(body.runId)
+          : body.followUpTo !== undefined ? engine.followUp(body.followUpTo, body.text)
+          : engine.startCommand(body.text)
         sendJson(res, 200, { ok: true, ...result })
       },
     },
@@ -930,7 +935,7 @@ export function apply(ctx, options = {}) {
           return
         }
         if (realtime.status().active) throw httpError(409, '请先结束实时会话')
-        sendJson(res, 200, { ok: true, ...engine.resume(body?.runId) })
+        sendJson(res, 200, { ok: true, ...engine.resume(body?.runId, body?.replacement) })
       },
     },
     {

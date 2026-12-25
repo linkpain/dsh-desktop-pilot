@@ -112,9 +112,9 @@ test('English locale is selected from navigator.language', () => {
   assert.equal(textOf(tree).includes('打开 Desktop Pilot'), false)
 })
 
-function hudRenderer(localStorage, fetch) {
+function hudRenderer(localStorage, fetch, initialStatus) {
   const { loaded, React } = loadClient('zh-CN', fetch, { localStorage, innerWidth: 1000, innerHeight: 700 })
-  const slots = []
+  const slots = initialStatus ? [initialStatus] : []
   let index, render
   React.useState = initial => {
     const i = index++
@@ -573,4 +573,32 @@ test('monitor picker shows DPI and keeps a disconnected selection visible', asyn
   const tree = await draw()
   assert.match(textOf(tree), /2560×1440 · 150%/)
   assert.match(textOf(tree), /2（已断开，请重选）/)
+})
+
+test('HUD sends the linked task ID only for explicit follow-up, forgetting or revision', async () => {
+  for (const action of ['follow', 'forget', 'revise']) {
+    const requests = []
+    const paused = action === 'revise'
+    const status = { ok: true, state: { phase: paused ? 'paused' : 'done', runId: 'task-id',
+      memoryCount: paused ? 0 : 2, canResume: paused, canRevise: paused } }
+    const render = hudRenderer(null, async (url, options) => {
+      if (options.body) requests.push([url.split('/').at(-1), JSON.parse(options.body)])
+      return { ok: true, json: async () => status }
+    }, status)
+    const opener = paused ? findButtons(render()).find(b => b.props['aria-expanded'] === false)
+      : byClass(render(), 'dsh-dp-launcher')
+    opener.props.onClick({ detail: 0 })
+    const button = name => findButtons(render()).find(b => textOf(b).includes(name))
+    if (action === 'forget') {
+      await button('清除记忆').props.onClick()
+      assert.deepEqual(requests, [['command', { clearMemory: true, runId: 'task-id' }]])
+    } else {
+      if (!paused) button('追问').props.onClick()
+      byClass(render(), 'dsh-dp-textarea').props.onChange({ target: { value: 'read again' } })
+      byClass(render(), 'dsh-dp-send').props.onClick()
+      await new Promise(resolve => setImmediate(resolve))
+      assert.deepEqual(requests, paused ? [['resume', { runId: 'task-id', replacement: 'read again' }]]
+        : [['command', { text: 'read again', followUpTo: 'task-id' }]])
+    }
+  }
 })
