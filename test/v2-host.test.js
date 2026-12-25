@@ -85,6 +85,18 @@ test('DSH catalog returns only model metadata, validates IDs and resets consent 
   }
   try {
     const initial = await call('settings')
+    assert.equal(initial.providerPresets.length, 10)
+    const probe = { dsh: true, provider: 'a', model: 'v' }
+    await call('probe', { ...probe, model: 't' }, 400)
+    await call('probe', { ...probe, followDefault: true, model: 'u' }, 409)
+    await call('probe', { ...probe, provider: 'unknown' }, 400)
+    host.ctx.attachments = { saveImage: () => ({ id: 'synthetic' }) }
+    host.ctx.llm.stream = async function* () {
+      yield { type: 'text-delta', text: 'hidden' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    assert.equal((await call('probe', probe)).json, false)
+    assert.equal((await call('probe', { ...probe, followDefault: true })).dsh, true)
     assert.deepEqual(initial.defaultPlanner, { provider: 'a', model: 'v' })
     assert.deepEqual(initial.plannerProviders, [{ id: 'a', name: 'Local' }])
     await call('models', { provider: 'missing' }, 400)
@@ -187,6 +199,7 @@ test('custom endpoint validation, key isolation and stale requests at authentica
   apply(host.ctx, { env: {}, settingsPath, usagePath: join(dir, 'usage.json'), engine: {
     async fetchImpl(url, init) {
       calls.push({ url, authorization: init.headers.Authorization })
+      if (init.method === 'GET') return Response.json({ data: [{ id: 'vision', input_modalities: ['image'] }] })
       return Response.json({ choices: [{ message: { content: '{}' } }] })
     },
   } })
@@ -214,6 +227,19 @@ test('custom endpoint validation, key isolation and stale requests at authentica
     await call('probe', { endpoint: next.settings.plannerEndpoint, model: 'foo' })
     assert.equal(calls.length, 2)
     assert.equal(calls[1].authorization, undefined)
+    const draft = { draft: true, endpoint: 'https://one.example/v1', protocol: 'chat' }
+    await call('models', { ...draft, useSaved: true }, 409)
+    await call('models', { ...draft, endpoint: 'http://example.com' }, 400)
+    assert.equal((await call('models', draft)).models[0].image, true)
+    assert.equal(calls[2].authorization, undefined)
+    assert.equal(calls[2].url, 'https://one.example/v1/models')
+    const temporary = { ...draft, apiKey: 'local-test-secret-temporary' }
+    await call('models', temporary)
+    await call('probe', { ...temporary, model: 'foo' })
+    assert.equal(calls[3].authorization, 'Bearer local-test-secret-temporary')
+    assert.equal(calls[4].authorization, 'Bearer local-test-secret-temporary')
+    assert.deepEqual([...host.secrets.values()], ['local-test-secret'])
+    assert.doesNotMatch(readFileSync(settingsPath, 'utf8'), /local-test-secret/)
     await call('pause', { runId: 'missing' }, 409)
     await call('resume', { runId: 'missing' }, 409)
   } finally {

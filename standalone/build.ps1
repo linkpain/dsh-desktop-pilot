@@ -23,7 +23,8 @@ $stream = [IO.File]::Create($zip)
 $pack = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
 try {
     $list = @('package.json','standalone/worker.mjs','native/DesktopPilotHelper.ps1','lib/helper-client.js','lib/protocol.js')
-    $list += @('actions','compatible','dsh-models','engine','model-protocols','perception','planning','prompt','safety','settings','streaming') | ForEach-Object { "lib/v2/$_.js" }
+    $list += 'lib/v2/provider-presets.json'
+    $list += @('actions','compatible','dsh-models','engine','model-catalog','model-protocols','perception','planning','prompt','safety','settings','streaming','vision-probe') | ForEach-Object { "lib/v2/$_.js" }
     foreach ($name in $list) {
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($pack, (Join-Path $source $name),$name) | Out-Null
     }
@@ -32,7 +33,8 @@ try {
 
 $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $fx 'csc.exe'
-$out = Join-Path $dist 'DesktopPilot-2.1.0-win-x64.exe'
+$version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
+$out = Join-Path $dist "DesktopPilot-$version-win-x64.exe"
 Add-Type -AssemblyName System.Drawing
 $icon = Join-Path $cache 'pilot.ico'
 $img = [Drawing.Bitmap]::new(128,128)
@@ -54,6 +56,7 @@ $opts = @('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:650
   '/r:System.Web.Extensions.dll','/r:System.Xaml.dll','/r:System.Security.dll','/r:System.IO.Compression.dll',
   "/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\PresentationCore.dll",
   "/resource:$zip,payload","/resource:$notice,NODE_LICENSE",'/resource:LICENSE,MIT',
+  '/resource:lib\v2\provider-presets.json,presets',
   '/resource:standalone\Main.xaml,Main.xaml','/resource:standalone\Monitor.xaml,Monitor.xaml')
 & $compiler @opts "/win32icon:$icon" standalone\Runtime.cs standalone\Pilot.cs
 if ($LASTEXITCODE -ne 0) {throw 'Compilation failed'}

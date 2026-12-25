@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createV2Engine } from '../lib/v2/engine.js'
 import { credentialName, endpointOf, probeCompatible } from '../lib/v2/compatible.js'
 import { validGeminiModel } from '../lib/v2/model-protocols.js'
+import { listCompatibleModels } from '../lib/v2/model-catalog.js'
 import { plannerModel } from '../lib/v2/dsh-models.js'
 
 export function configuration(input) {
@@ -51,19 +52,21 @@ export function makeSession(send, options = {}) {
         if (!(await engine.helper.request('ping')).ok) throw Error('Windows 原生助手未启动')
         emit({ type: 'checked' })
         return
+      case 'models':
       case 'probe':
       case 'start': {
         if (engine.activeRun || probing || engine.snapshot().canResume) throw Error('请先结束当前任务')
-        const settings = configuration(input)
-        const selection = plannerModel(ctx, settings)
+        const settings = type === 'models' ? null : configuration(input)
+        const selection = settings ? plannerModel(ctx, settings)
+          : { protocol: input.protocol, endpoint: endpointOf(input.endpoint, input.protocol) }
         if (!selection?.endpoint) throw Error('请检查接口配置')
         ref = credentialName(selection.endpoint, selection.protocol)
         secret = String(input.key || '').trim()
-        if (type === 'probe') {
+        if (type !== 'start') {
           probing = true
           try {
-            const { matched } = await probeCompatible(ctx, selection, options.fetchImpl)
-            emit({ type: 'probe', matched })
+            const inspect = type === 'models' ? listCompatibleModels : probeCompatible
+            emit({ type, ...await inspect(ctx, selection, options.fetchImpl) })
           } finally { probing = false; secret = '' }
           return
         }

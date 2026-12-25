@@ -6,6 +6,28 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const task = { type: 'start', command: '填写演示表格', key: 'test-key-only', mode: 'guide',
   protocol: 'chat', endpoint: 'http://127.0.0.1:8888/v1', model: 'demo-vision', stream: false }
 
+test('standalone can list with no model, then test without capturing or reusing the previous key', async () => {
+  const events = [], calls = []
+  const worker = makeSession(event => events.push(event), {
+    helper: { running: () => false, request() { throw Error('no helper expected') } },
+    fetchImpl: async (url, init) => {
+      calls.push([url, init.headers.Authorization])
+      return init.method === 'GET' ? Response.json({ data: [{ id: 'local-vl', input_modalities: ['image'] }] })
+        : Response.json({ choices: [{ message: { content: 'no JSON here' } }] })
+    },
+  })
+  try {
+    await worker.receive({ ...task, type: 'models', model: '' })
+    assert.equal(events[0].models[0].image, true)
+    await worker.receive({ ...task, type: 'probe', key: '', model: 'local-vl' })
+    assert.equal(events[1].json, false)
+    assert.equal(events[1].image, null)
+    assert.ok(!JSON.stringify(events).includes(task.key))
+    assert.deepEqual(calls, [[task.endpoint + '/models', 'Bearer ' + task.key],
+      [task.endpoint + '/chat/completions', undefined]])
+  } finally { await worker.close() }
+})
+
 test('standalone validates protocol, destination, mode, and locks safety settings', () => {
   for (const protocol of ['chat','responses','messages','gemini']) {
     const config = configuration({ ...task, protocol, streamingConsent: true, confirmSideEffects: false })

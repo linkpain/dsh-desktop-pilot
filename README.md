@@ -1,15 +1,15 @@
-# Desktop Pilot 2.1.0 · Windows 独立版
+# Desktop Pilot 2.2.0 · Windows 独立版
 
-[下载 EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.1.0/DesktopPilot-2.1.0-win-x64.exe) · [校验文件](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.1.0/DesktopPilot-2.1.0-win-x64.exe.sha256) · [版本说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.1.0) · [DSH 插件版](https://github.com/linkpain/dsh-desktop-pilot/tree/main)
+[GitHub 发布记录](https://github.com/linkpain/dsh-desktop-pilot/releases) · [双端开发计划](docs/ROADMAP.zh.md) · [DSH 插件](https://github.com/linkpain/dsh-desktop-pilot/tree/main)
 
-这是 `standalone` 分支的首个 Windows x64 预览版，基于插件 `v2.1.0` 的规划与桌面操作代码。单文件启动，无需安装 DSH、Node.js 或 npm。使用 Windows 10/11 x64、.NET Framework 4.8 和 Windows PowerShell 5.1。当前 EXE 没有代码签名。请使用本仓库 Release，并将 `Get-FileHash .\DesktopPilot-2.1.0-win-x64.exe -Algorithm SHA256` 的结果与校验文件核对。
+这是 `standalone` 分支的 Windows x64 便携预览版，与插件 2.2.0 共用模型目录和图片测试。无需安装 DSH、Node.js 或 npm。使用 Windows 10/11 x64、.NET Framework 4.8 和 Windows PowerShell 5.1。当前 EXE 没有代码签名。下载后用 `Get-FileHash .\DesktopPilot-2.2.0-win-x64.exe -Algorithm SHA256` 核对同名校验文件。
 
 ![独立版任务窗口](standalone/images/home.png)
 
 ## 第一次使用
 
-1. 双击 EXE，在「模型设置」选协议。四种协议为 Chat Completions、OpenAI Responses、Claude Messages 和 Gemini GenerateContent。使用兼容服务或中转站时，先把预填地址替换为服务商的基础地址，再填写支持图片输入的模型 ID 和该服务的 API Key。本机免鉴权服务可留空。协议或地址变化会清空待填密钥。
-2. 点「测试看图能力」。测试会发送一张随机色块图，检查图像输入和 JSON 输出，可能产生费用。测试通过不代表桌面操作一定正确。仅支持普通 JSON 响应的服务请关闭「流式响应」。
+1. 打开「模型设置」，选服务商预设或自定义接口。支持 Chat Completions、OpenAI Responses、Claude Messages 和 Gemini GenerateContent。核对协议和地址后填写该服务的 API Key，免鉴权服务可留空。切换地址或协议会清空待填密钥与目录。
+2. 点击「获取模型」，从右侧列表选择支持图片的模型，或直接输入 ID。点击「测试看图能力」发送一张随机四色图，检查图像输入、JSON、实际响应格式和延迟，可能产生费用。能力未知时可实测。仅支持普通 JSON 的服务请关闭流式响应。测试通过不能保证桌面操作准确。
 3. 保存并返回。打开目标应用，关闭不希望被模型看到的窗口，在任务页输入文字，例如「教我在这个表格里筛选数据」。首次建议使用默认的「引导」模式。
 4. 点击「开始任务」或按 Ctrl + Enter。主窗口隐藏后，检查右上角浮窗中的共享目标与模型。仅在确认可以发送当前主屏幕画面后允许。拖动标题可以移动浮窗。
 5. 通过浮窗暂停、继续或停止。F9 为急停键。停止不会撤销之前的操作。退出应用会结束本次运行组件。
@@ -29,7 +29,7 @@
 - 自动操作中的点击、拖动、按键和文本输入需要逐步确认，移动鼠标和滚动等操作可直接进行。对无法复核的操作会停止。隐私遮罩不能保证覆盖所有敏感信息。请勿用于密码、支付、生产系统或不可逆操作。
 - 配置保存在 `%LOCALAPPDATA%\DesktopPilot\profile.json`。默认仅在本次打开期间使用密钥。勾选记住后采用当前 Windows 用户的 DPAPI 加密保存。取消勾选并保存即可移除已保存的密钥。任务记录保留在当前窗口中。
 - 应用按需将内置运行组件释放到 `%LOCALAPPDATA%\DesktopPilot\runtime` 下独立的会话目录。截图经临时文件交给规划引擎，读入后删除。正常退出时清理会话目录。异常结束可能残留临时文件。
-- 首版支持文字指令和主屏。尚未接入独立语音服务、多屏选择或 DSH 模型目录。模型 ID 需自行填写。当前为未签名的便携预览程序，未提供安装向导或后台常驻服务。
+- 当前支持文字指令和主屏。尚未接入独立语音服务、多屏选择或 DSH 模型目录。DSH 注册的模型要通过独立可访问的兼容 API 才能接入。当前为未签名的便携预览程序，未提供安装向导或后台常驻服务。
 
 ## 开发与验证
 
@@ -40,7 +40,7 @@
 ```powershell
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-2.1.0-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-2.2.0-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 

@@ -63,11 +63,15 @@ test('probe sends a real test PNG and endpoint-specific key to local HTTP, never
     for await (const chunk of req) s += chunk
     const body = JSON.parse(s)
     const png = Buffer.from(body.messages[1].content[1].image_url.url.split(',')[1], 'base64')
-    const rgb = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33))).subarray(1, 4).join(',')
-    const color = { '255,0,0': 'red', '0,255,0': 'green', '0,0,255': 'blue', '255,255,0': 'yellow' }[rgb]
+    const pixels = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)))
+    assert.equal(png.readUInt32BE(16), 384)
+    const names = { '255,0,0': 'red', '0,255,0': 'green', '0,0,255': 'blue',
+      '255,255,0': 'yellow', '255,255,255': 'white', '0,0,0': 'black' }
+    const colors = [48, 144, 240, 336].map(x => names[pixels.subarray(1 + x * 3, 4 + x * 3).join(',')])
+    assert.equal(new Set(colors).size, 4)
     seen = { key: req.headers.authorization, path: req.url, stream: body.stream }
     res.setHeader('content-type', 'application/json')
-    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ color }) } }] }))
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ colors }) } }] }))
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
@@ -75,6 +79,9 @@ test('probe sends a real test PNG and endpoint-specific key to local HTTP, never
   const ctx = { credentials: { resolve: ref => ref === credentialName(local) ? 'fixture-key' : null } }
   const result = await probeCompatible(ctx, { ...selection, endpoint: local, stream: false })
   assert.equal(result.matched, true)
+  assert.equal(result.sse, false)
+  assert.equal(result.json, true)
+  assert.equal(result.image, true)
   assert.deepEqual(seen, { key: 'Bearer fixture-key', path: '/v1/chat/completions', stream: false })
 })
 

@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.1.0'
+    const VERSION = '2.2.0'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -174,7 +174,7 @@ window.__ModuleLoader__.load({
       physicalInterrupt: '物理键鼠输入时让出控制',
       physicalInterruptHint: '检测到键鼠操作后暂停，点击「继续」才会恢复。实时会话仍会共享屏幕。',
       modelsTitle: '模型与密钥',
-      modelsHint: 'Planner 使用 DSH 中配置的视觉模型。每次任务开始时固定模型，切换后下次任务生效。实时语音单独配置。',
+      modelsHint: 'Planner 可使用 DSH 或自定义视觉接口。每次任务开始时固定模型，切换后下次任务生效。实时语音单独配置。',
       plannerFollow: 'Planner 跟随 DSH 默认视觉模型',
       plannerProvider: 'DSH 服务商 ID',
       plannerModel: '规划模型 ID',
@@ -265,7 +265,7 @@ window.__ModuleLoader__.load({
       physicalInterrupt: 'Yield on physical input',
       physicalInterruptHint: 'Mouse or keyboard input pauses actions until you click Resume. Realtime screen sharing stays on.',
       modelsTitle: 'Models and keys',
-      modelsHint: 'Planner uses a DSH vision model. Each task keeps the model it started with. Realtime voice is configured separately.',
+      modelsHint: 'Choose a DSH model or a custom vision endpoint. Each task keeps the model it started with. Realtime voice is configured separately.',
       plannerFollow: 'Planner follows the DSH default vision model',
       plannerProvider: 'DSH provider ID',
       plannerModel: 'Planner model ID',
@@ -381,13 +381,10 @@ window.__ModuleLoader__.load({
 .dsh-dp-confirm-risk{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa5b5)}
 .dsh-dp-confirm-actions{display:flex;gap:7px}
 .dsh-dp-confirm-actions button{flex:1 1 0;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:8px;padding:7px 9px;font:inherit;font-size:12px;font-weight:650;cursor:pointer;color:var(--dsw-alias-label-primary,#eef1f5);background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.14))}
-.dsh-dp-confirm-actions button.is-allow{background:var(--dsw-alias-brand-primary,#247bbf);border-color:transparent;color:#fff}
 .dsh-dp-confirm-actions button.is-deny{color:var(--dsw-alias-state-error-primary,#e05555);border-color:rgba(224,85,85,.42)}
 .dsh-dp-mainbtn{appearance:none;width:100%;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:10px;padding:8px 10px;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--dsw-alias-label-primary,#eef1f5);background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.14));display:inline-flex;align-items:center;justify-content:center;gap:7px}
 .dsh-dp-mainbtn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1,rgba(127,140,160,.22))}
 .dsh-dp-mainbtn:disabled{opacity:.55;cursor:not-allowed}
-.dsh-dp-mainbtn.is-primary{background:var(--dsw-alias-brand-primary,#247bbf);border-color:transparent;color:#fff}
-.dsh-dp-mainbtn.is-primary:hover:not(:disabled){filter:brightness(1.08);background:var(--dsw-alias-brand-primary,#247bbf)}
 .dsh-dp-mainbtn.is-recording{background:rgba(224,85,85,.15);border-color:rgba(224,85,85,.5);color:var(--dsw-alias-state-error-primary,#ef7777)}
 .dsh-dp-mainbtn.is-danger{border-color:rgba(224,85,85,.5);color:var(--dsw-alias-state-error-primary,#e05555);background:rgba(224,85,85,.08)}
 .dsh-dp-voice-row{display:flex;gap:6px;align-items:stretch}
@@ -469,11 +466,18 @@ window.__ModuleLoader__.load({
 .dsh-dp-settings-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:8px;background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.14));color:var(--dsw-alias-label-primary,#eef1f5);font:inherit;font-size:12px;font-weight:600;padding:7px 11px;cursor:pointer}
 .dsh-dp-settings-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1,rgba(127,140,160,.24))}
 .dsh-dp-settings-btn:disabled{opacity:.55;cursor:not-allowed}
-.dsh-dp-settings-btn.is-primary{background:var(--dsw-alias-brand-primary,#247bbf);border-color:transparent;color:#fff}
+/* Host accent colors can be almost white. Pair the fill and label in every state. */
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow){background:#215bc2;color:#fff;border-color:transparent}
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):hover:not(:disabled){background:#194ca8}
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):active:not(:disabled){background:#143d89}
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):disabled{background:#53647b;opacity:1;cursor:not-allowed}
+:is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow):focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 .dsh-dp-settings-btn.is-danger{border-color:rgba(224,85,85,.45);color:var(--dsw-alias-state-error-primary,#e05555)}
 .dsh-dp-settings-alert{border-radius:9px;padding:8px 10px;font-size:12px;background:rgba(224,85,85,.12);border:1px solid rgba(224,85,85,.32);color:var(--dsw-alias-state-error-primary,#e05555)}
 .dsh-dp-settings-notice{border-radius:9px;padding:8px 10px;font-size:12px;background:rgba(49,182,123,.12);border:1px solid rgba(49,182,123,.32);color:var(--dsw-alias-state-success-primary,#31b67b)}
-.dsh-dp-keyrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.dsh-dp-keyrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dsh-dp-keyrow input{flex:1 1 148px;min-width:0}
+.dsh-dp-keyrow .dsh-dp-settings-actions{flex:0 1 auto}
 .dsh-dp-keymeta{font-size:11.5px;color:var(--dsw-alias-label-secondary,#9aa5b5);margin-top:2px}
 .dsh-dp-usage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
 .dsh-dp-usage-cell{border:1px solid var(--dsw-alias-border-l1,rgba(127,140,160,.24));border-radius:10px;padding:10px 11px;background:var(--dsw-alias-bg-layer-1,rgba(127,140,160,.05))}
@@ -1415,6 +1419,15 @@ window.__ModuleLoader__.load({
       const [keyInputs, setKeyInputs] = useState({ gemini: '', openai: '', compatible: '' })
       const [busyKey, setBusyKey] = useState('')
       const [catalog, setCatalog] = useState(null)
+      const [remote, setRemote] = useState(null)
+      const [diagnostic, setDiagnostic] = useState('')
+      const resetRemote = () => {
+        setRemote(null)
+        setDiagnostic('')
+        setNotice('')
+        setError('')
+        setKeyInputs(prev => ({ ...prev, compatible: '' }))
+      }
       const custom = !draft?.plannerFollowDefault && draft?.plannerCompatible
       const provider = draft?.plannerFollowDefault || custom ? '' : draft?.plannerProvider?.trim()
       const registered = Boolean(provider && data?.plannerProviders?.some(item => item.id === provider))
@@ -1427,6 +1440,7 @@ window.__ModuleLoader__.load({
           if (!aliveRef.current) return
           setData(next)
           setDraft(next.settings || {})
+          resetRemote()
           setError('')
         } catch (err) {
           if (!aliveRef.current) return
@@ -1454,12 +1468,22 @@ window.__ModuleLoader__.load({
         return () => { stale = true }
       }, [provider, registered, data])
 
-      const models = catalog?.provider === provider ? catalog?.models || [] : []
+      const models = custom ? remote?.models || [] : catalog?.provider === provider ? catalog?.models || [] : []
       const selectedModel = models.find(item => item.id === draft?.plannerModel?.trim())
-      const field = (key, value) => setDraft(prev => (prev ? { ...prev, [key]: value } : prev))
+      const field = (key, value) => {
+        if (['plannerFollowDefault', 'plannerCompatible'].includes(key)) resetRemote()
+        if (key === 'plannerCompatible') {
+          setDraft(prev => ({ ...prev, plannerCompatible: value, plannerModel: '' }))
+          return
+        }
+        if (['plannerModel', 'plannerStream'].includes(key)) setDiagnostic('')
+        setDraft(prev => (prev ? { ...prev, [key]: value } : prev))
+      }
+      const pendingKey = custom ? keyInputs.compatible.trim() : ''
+      const locked = saving || Boolean(busyKey)
 
       const save = async () => {
-        if (!draft || saving) return
+        if (!draft || locked) return
         if (custom && (!draft.plannerEndpoint?.trim() || !draft.plannerModel?.trim())) {
           setError(zh ? '请填写接口地址和模型 ID。' : 'Enter the endpoint and model ID.')
           return
@@ -1480,7 +1504,19 @@ window.__ModuleLoader__.load({
           if (aliveRef.current) {
             setData(next)
             setDraft(next.settings || draft)
-            setNotice(S.saved)
+            if (pendingKey) {
+              try {
+                const result = await postJson('/api-key', { provider: 'compatible', apiKey: pendingKey,
+                  endpoint: next.settings.plannerEndpoint, protocol: next.settings.plannerProtocol }, 15_000, S.keyFailed)
+                if (!aliveRef.current) return
+                setData({ ...next, credentials: result.credentials })
+                setKeyInputs(prev => ({ ...prev, compatible: '' }))
+              } catch (err) {
+                if (aliveRef.current) setError(S.saved + ' · ' + S.keyFailed + ' ' + err.message)
+                return
+              }
+            }
+            setNotice(pendingKey ? S.saved + ' · ' + S.keySaved : S.saved)
           }
         } catch (err) {
           if (aliveRef.current) setError(err.message || S.saveFailed)
@@ -1555,7 +1591,7 @@ window.__ModuleLoader__.load({
           hint ? h('span', { className: 'dsh-dp-settings-hint' }, hint) : null))
 
       const credentialRow = (provider, label) => {
-        const info = data.credentials?.[provider] || {}
+        const info = provider === 'compatible' && !sameRoute ? {} : data.credentials?.[provider] || {}
         const busy = busyKey === provider
         return h('div', { key: provider, className: 'dsh-dp-settings-field' },
           h('span', { className: 'dsh-dp-settings-label' }, label),
@@ -1563,15 +1599,20 @@ window.__ModuleLoader__.load({
             h('input', {
               className: 'dsh-dp-settings-input', type: 'password', autoComplete: 'off',
               value: keyInputs[provider] || '', placeholder: S.keyPlaceholder,
-              onChange: event => setKeyInputs(prev => ({ ...prev, [provider]: event.target.value })),
+              maxLength: 4096, disabled: locked,
+              onChange: event => {
+                const value = event.target.value
+                if (provider === 'compatible') { setRemote(null); setDiagnostic('') }
+                setKeyInputs(prev => ({ ...prev, [provider]: value }))
+              },
             }),
-            h('div', { className: 'dsh-dp-settings-actions' },
+            (provider !== 'compatible' || endpointSaved) && h('div', { className: 'dsh-dp-settings-actions' },
               h('button', {
-                type: 'button', className: 'dsh-dp-settings-btn is-primary', disabled: busy,
+                type: 'button', className: 'dsh-dp-settings-btn is-primary', disabled: locked,
                 onClick: () => { void saveKey(provider) },
               }, busy ? S.saving : S.saveKey),
               h('button', {
-                type: 'button', className: 'dsh-dp-settings-btn is-danger', disabled: busy || !info.configured,
+                type: 'button', className: 'dsh-dp-settings-btn is-danger', disabled: locked || !info.configured,
                 onClick: () => { void clearKey(provider) },
               }, S.clearKey))),
           h('span', { className: 'dsh-dp-keymeta' },
@@ -1588,37 +1629,73 @@ window.__ModuleLoader__.load({
       const realtime = data.realtime || {}
       const imageLabel = model => model?.image === true ? S.plannerVision : model?.image === false ? S.plannerText : S.plannerUnknown
       const defaultLabel = data.defaultPlanner ? data.defaultPlanner.provider + ' / ' + data.defaultPlanner.model : '—'
-      const endpointSaved = custom && !data.settings.plannerFollowDefault && data.settings.plannerCompatible &&
-        ['plannerEndpoint', 'plannerProtocol', 'plannerModel', 'plannerStream'].every(key => data.settings[key] === draft[key])
-      const probe = async () => {
-        setBusyKey('compatible')
+      const sameRoute = custom && !data.settings.plannerFollowDefault && data.settings.plannerCompatible &&
+        ['plannerEndpoint', 'plannerProtocol'].every(key => data.settings[key] === draft[key])
+      const endpointSaved = sameRoute && ['plannerModel', 'plannerStream'].every(key => data.settings[key] === draft[key])
+      const presets = data.providerPresets || []
+      const preset = presets.find(p => p.protocol === draft.plannerProtocol &&
+        [p.endpoint, p.normalized].includes(draft.plannerEndpoint?.trim()))
+      const changeDshProvider = event => {
+        const id = event.target.value
+        setDiagnostic('')
+        setDraft(prev => ({ ...prev, plannerProvider: id, plannerModel: '' }))
+      }
+      const changeRoute = (protocol, endpoint) => {
+        setDraft(prev => ({ ...prev, plannerProtocol: protocol, plannerEndpoint: endpoint, plannerModel: '' }))
+        resetRemote()
+      }
+      const dshSelection = draft.plannerFollowDefault ? data.defaultPlanner : { provider, model: draft.plannerModel?.trim() }
+      const inspect = async listing => {
+        if (locked) return
+        setBusyKey(listing ? 'list' : 'test')
         setNotice('')
+        setDiagnostic('')
         setError('')
+        if (listing) setRemote(null)
+        const route = { endpoint: draft.plannerEndpoint, protocol: draft.plannerProtocol }
+        const temporary = { ...route, draft: true, ...(pendingKey ? { apiKey: pendingKey } : { useSaved: !!sameRoute }) }
         try {
-          const result = await postJson('/probe', { endpoint: draft.plannerEndpoint, protocol: draft.plannerProtocol, model: draft.plannerModel }, 25_000, S.loadFailed)
+          if (listing) {
+            const result = await postJson('/models', temporary, 18_000, S.plannerUnavailable)
+            if (aliveRef.current) setRemote(result)
+            return
+          }
+          const request = !custom ? { dsh: true, ...dshSelection, followDefault: !!draft.plannerFollowDefault }
+            : endpointSaved && !pendingKey ? { ...route, model: draft.plannerModel }
+              : { ...temporary, stream: !!draft.plannerStream, model: draft.plannerModel }
+          const r = await postJson('/probe', request, 25_000, S.loadFailed)
           if (!aliveRef.current) return
-          setNotice(result.matched
-            ? (zh ? '接口已连接，色块识别和 JSON 输出通过。' : 'Connected. Color and JSON checks passed.')
-            : (zh ? '接口已连接，未通过色块或 JSON 检查。' : 'Connected, but color or JSON check failed.'))
-        } catch (err) { if (aliveRef.current) setError(err.message) }
+          const result = r.matched ? (zh ? '色块识别和 JSON 输出通过' : 'Color and JSON checks passed')
+            : r.json ? (zh ? 'JSON 通过，颜色识别失败' : 'JSON passed, color mismatch')
+              : (zh ? '未按要求返回 JSON，无法确认看图能力' : 'Unexpected JSON format, image support unverified')
+          const transport = r.dsh ? 'DSH' : r.sse ? 'SSE' : r.streamRequested ? (zh ? '未返回 SSE，可关闭流式' : 'No SSE, try disabling streaming') : 'JSON'
+          setDiagnostic([zh ? '已连接' : 'Connected', result, transport, r.elapsedMs != null && r.elapsedMs + ' ms'].filter(Boolean).join(' · '))
+        } catch (err) { if (aliveRef.current) setDiagnostic(err.message) }
         finally { if (aliveRef.current) setBusyKey('') }
       }
-      const plannerPicker = h(React.Fragment, null,
+      const saveLabel = pendingKey ? (zh ? '保存设置和 Key' : 'Save settings and key') : S.save
+      const plannerPicker = h('fieldset', { disabled: locked,
+        style: { display: 'grid', gap: 10, border: 0, padding: 0, margin: 0, minWidth: 0 } },
         checkField('plannerFollowDefault', S.plannerFollow, defaultLabel),
         !draft.plannerFollowDefault && checkField('plannerCompatible',
           zh ? '自定义视觉模型接口' : 'Custom vision endpoint',
           zh ? '支持 HTTPS 或本机 HTTP。每次任务单独确认，画面直发该接口。' : 'HTTPS or local HTTP. Each task asks before sharing images directly.'),
-        custom && h('label', { className: 'dsh-dp-settings-field' },
+        custom && h('div', { className: 'dsh-dp-settings-grid' },
+          h('label', { className: 'dsh-dp-settings-field' },
+            h('span', { className: 'dsh-dp-settings-label' }, zh ? '服务商预设' : 'Provider preset'),
+            h('select', { className: 'dsh-dp-settings-select', value: preset?.id || '', onChange: e => {
+              const next = presets.find(p => p.id === e.target.value)
+              changeRoute(next?.protocol || 'chat', next?.endpoint || '')
+            } }, h('option', { value: '' }, zh ? '自定义接口' : 'Custom endpoint'),
+            ...presets.map(p => h('option', { key: p.id, value: p.id }, p.name)))),
+          h('label', { className: 'dsh-dp-settings-field' },
           h('span', { className: 'dsh-dp-settings-label' }, zh ? '接口协议' : 'API protocol'),
           h('select', { className: 'dsh-dp-settings-select', value: draft.plannerProtocol || 'chat',
             onChange: event => {
-              const protocol = event.target.value
-              setDraft(prev => ({ ...prev, plannerProtocol: protocol, plannerEndpoint: '', plannerModel: '' }))
-              setKeyInputs(prev => ({ ...prev, compatible: '' }))
-              setNotice('')
+              changeRoute(event.target.value, '')
             },
           }, Object.entries({ chat: 'Chat Completions', responses: 'OpenAI Responses', messages: 'Claude Messages', gemini: 'Gemini GenerateContent' })
-            .map(([value, label]) => h('option', { key: value, value }, label)))),
+            .map(([value, label]) => h('option', { key: value, value }, label))))),
         !draft.plannerFollowDefault && h('div', { className: 'dsh-dp-settings-grid' },
           custom ? h('label', { className: 'dsh-dp-settings-field' },
             h('span', { className: 'dsh-dp-settings-label' }, zh ? '接口地址（不含密钥）' : 'Base URL without key'),
@@ -1627,22 +1704,17 @@ window.__ModuleLoader__.load({
               placeholder: draft.plannerProtocol === 'gemini' ? 'generativelanguage.googleapis.com/v1beta (HTTPS)'
                 : (zh ? '含协议的完整基础地址，如 …/v1' : 'Full base URL, e.g. …/v1'), value: draft.plannerEndpoint || '',
               onChange: event => {
-                field('plannerEndpoint', event.target.value)
-                setKeyInputs(prev => ({ ...prev, compatible: '' }))
-                setNotice('')
+                changeRoute(draft.plannerProtocol || 'chat', event.target.value)
               },
             })) : h('label', { className: 'dsh-dp-settings-field' },
             h('span', { className: 'dsh-dp-settings-label' }, S.plannerProvider),
-            h('input', {
-              className: 'dsh-dp-settings-input', list: 'dsh-dp-providers', maxLength: 256,
-              value: draft.plannerProvider || '', autoComplete: 'off',
-              onChange: event => {
-                const id = event.target.value
-                setDraft(prev => ({ ...prev, plannerProvider: id, plannerModel: '' }))
-              },
-            }),
-            h('datalist', { id: 'dsh-dp-providers' }, (data.plannerProviders || []).map(item =>
-              h('option', { key: item.id, value: item.id, label: item.name })))),
+            data.plannerProviders?.length && (!provider || registered)
+              ? h('select', { className: 'dsh-dp-settings-select', value: provider || '', onChange: changeDshProvider },
+                h('option', { value: '' }, zh ? '选择服务商' : 'Select provider'),
+                ...data.plannerProviders.map(item => h('option', { key: item.id, value: item.id },
+                  item.name === item.id ? item.id : item.name + ' · ' + item.id)))
+              : h('input', { className: 'dsh-dp-settings-input', maxLength: 256,
+                value: draft.plannerProvider || '', autoComplete: 'off', onChange: changeDshProvider })),
           h('label', { className: 'dsh-dp-settings-field' },
             h('span', { className: 'dsh-dp-settings-label' }, S.plannerModel),
             h('input', {
@@ -1653,29 +1725,56 @@ window.__ModuleLoader__.load({
             h('datalist', { id: 'dsh-dp-models' }, models.map(item =>
               h('option', { key: item.id, value: item.id, label: item.name + ' · ' + imageLabel(item) }))),
             h('span', { className: 'dsh-dp-settings-hint', role: 'status' },
-              custom ? (zh ? '填写服务端支持的视觉模型 ID' : 'Enter a vision model ID') :
+              custom ? (draft.plannerModel ? imageLabel(selectedModel) : (zh ? '从列表选择或手动输入 ID' : 'Choose or type a model ID')) :
               registered && catalog?.provider !== provider ? S.loading : catalog?.failed ? S.plannerUnavailable
                 : draft.plannerModel ? imageLabel(selectedModel) : S.plannerManual))),
         custom && checkField('plannerStream', zh ? '流式接收动作（SSE）' : 'Stream actions (SSE)',
           zh ? '只返回完整 JSON 的服务请关闭此项。' : 'Turn off for JSON-only servers.'),
-        custom && (endpointSaved ? h(React.Fragment, null,
+        custom && h(React.Fragment, null,
           credentialRow('compatible', zh ? '此接口的专用密钥（可选）' : 'Dedicated API key (optional)'),
-          h('button', { type: 'button', className: 'dsh-dp-livebar-btn', disabled: saving || Boolean(busyKey), onClick: probe },
-            zh ? '测试连接与看图能力' : 'Test connection and image input'),
-          h('div', { className: 'dsh-dp-settings-hint' }, zh ? '测试只发送随机色块，不读取桌面。服务商可能计费。' : 'Sends only a test tile, never your desktop. Provider fees may apply.'))
-          : h('div', { className: 'dsh-dp-settings-hint' }, zh ? '先保存地址和模型，再配置密钥或测试。' : 'Save the endpoint and model before adding a key or testing.')),
-        h('div', { className: 'dsh-dp-settings-hint' }, S.plannerReset))
+          h('div', { className: 'dsh-dp-settings-hint' },
+            zh ? '获取列表和测试使用此接口的密钥，不读取桌面。测试会发送随机色块，可能计费。' : 'List and test use this key, never your desktop. Testing sends a test tile and may incur fees.'),
+          h('div', { className: 'dsh-dp-settings-actions' },
+            h('button', { type: 'button', className: 'dsh-dp-settings-btn', disabled: locked || !draft.plannerEndpoint?.trim(),
+              onClick: () => inspect(true) }, busyKey === 'list' ? S.loading : zh ? '获取模型' : 'Fetch models'),
+            h('button', { type: 'button', className: 'dsh-dp-settings-btn',
+              disabled: locked || !draft.plannerModel?.trim() || !draft.plannerEndpoint?.trim() || selectedModel?.image === false,
+              onClick: () => inspect(false) }, busyKey === 'test' ? S.loading : zh ? '测试连接与看图能力' : 'Test connection and image input')),
+          remote && (models.length ? h('select', {
+            'aria-label': zh ? '已获取模型' : 'Available models', className: 'dsh-dp-settings-select', value: selectedModel?.id || '',
+            onChange: e => field('plannerModel', e.target.value),
+          }, h('option', { value: '' }, (zh ? '请选择模型' : 'Select a model') + ' · ' + models.length + (remote.truncated ? '+' : '')),
+          ...models.map(m => h('option', { key: m.id, value: m.id, disabled: m.image === false }, imageLabel(m) + ' · ' + m.id)))
+            : h('span', { className: 'dsh-dp-settings-hint' }, zh ? '目录为空，请手动填写模型 ID。' : 'Empty list. Type a model ID.')),
+          pendingKey && h('span', { className: 'dsh-dp-settings-hint' }, zh ? '点击「保存设置和 Key」后，密钥会保存在 DSH 凭据服务。' : 'Save settings and key stores the key in DSH credentials.')),
+        !custom && h(React.Fragment, null,
+          !draft.plannerFollowDefault && registered && models.length > 0 && h('select', {
+            'aria-label': zh ? 'DSH 模型列表' : 'DSH models', className: 'dsh-dp-settings-select', value: selectedModel?.id || '',
+            onChange: e => field('plannerModel', e.target.value),
+          }, h('option', { value: '' }, zh ? '选择 DSH 模型' : 'Select a DSH model'),
+          ...models.map(m => h('option', { key: m.id, value: m.id, disabled: m.image === false }, imageLabel(m) + ' · ' + m.name + ' · ' + m.id))),
+          h('button', { type: 'button', className: 'dsh-dp-settings-btn', disabled: locked ||
+            !dshSelection?.provider || !dshSelection?.model || (!draft.plannerFollowDefault && (!selectedModel || selectedModel.image === false)),
+            onClick: () => inspect(false) }, busyKey === 'test' ? S.loading : zh ? '测试 DSH 模型看图能力' : 'Test DSH model vision'),
+          h('div', { className: 'dsh-dp-settings-hint' }, zh ? '通过所选模型发送一张随机色块图，DSH 会保存为附件，可能消耗积分。不会读取桌面。'
+            : 'Sends a synthetic test image via DSH. DSH saves the attachment. May use credits. No desktop capture.')),
+        diagnostic && h('div', { className: 'dsh-dp-settings-hint', role: 'status' }, diagnostic),
+        h('div', { className: 'dsh-dp-settings-hint' }, S.plannerReset),
+        !draft.plannerFollowDefault && h('div', { className: 'dsh-dp-settings-actions' },
+          h('button', { type: 'button', className: 'dsh-dp-settings-btn is-primary', disabled: locked, onClick: save },
+            saving ? S.saving : saveLabel),
+          (error || notice) && h('span', { className: 'dsh-dp-settings-hint', role: 'status' }, error || notice)))
       const providerNames = zh
         ? { dsh: 'DSH 套餐', gemini: 'Gemini Live', openai: 'OpenAI Realtime', compatible: '自定义接口' }
         : { dsh: 'DSH plan', gemini: 'Gemini Live', openai: 'OpenAI Realtime', compatible: 'Custom endpoint' }
 
       const toolbar = h('div', { className: 'dsh-dp-settings-actions' },
         h('button', {
-          type: 'button', className: 'dsh-dp-settings-btn is-primary', disabled: saving,
+          type: 'button', className: 'dsh-dp-settings-btn is-primary', disabled: locked,
           onClick: () => { void save() },
-        }, saving ? S.saving : S.save),
+        }, saving ? S.saving : saveLabel),
         h('button', {
-          type: 'button', className: 'dsh-dp-settings-btn', onClick: () => { void load() },
+          type: 'button', className: 'dsh-dp-settings-btn', disabled: locked, onClick: () => { void load() },
         }, S.refresh),
         typeof props?.close === 'function'
           ? h('button', { type: 'button', className: 'dsh-dp-settings-btn', onClick: () => props.close() }, S.close)

@@ -14,7 +14,9 @@ using Msg = System.Collections.Generic.Dictionary<string,object>;
 sealed class Pilot {
     readonly Window main = Resources.View("Main.xaml"), bar = Resources.View("Monitor.xaml");
     readonly PilotRuntime runtime = new PilotRuntime();
-    readonly string[] presets = { "https://api.openai.com/v1", "https://api.openai.com/v1", "https://api.anthropic.com/v1", "https://generativelanguage.googleapis.com/v1beta" };
+    readonly Msg[] presets = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Msg[]>(Resources.Read("presets"));
+    readonly System.Collections.Generic.Dictionary<string,int> catalog = new System.Collections.Generic.Dictionary<string,int>();
+    const string TestHint = "测试只发送随机色块，不读取屏幕。服务商可能计费。";
     readonly string[] descriptions = { "只标注目标。你完成操作后点「我已操作」继续复查。", "根据当前屏幕给出下一步建议，不执行键鼠操作。", "通过 Windows 辅助功能操作控件，部分应用不支持。按键仍可能发往前台。", "会移动鼠标并输入文字。开始前请关闭敏感窗口，操作时请留意确认提示。" };
     readonly string[] modes = { "引导模式", "单步预览", "后台操作", "直接控制" };
     Profile profile;
@@ -51,13 +53,15 @@ sealed class Pilot {
         if (settings) {
             loading=true;
             Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
-            TBox("Endpoint").Text=profile==null ? presets[0] : profile.Endpoint;
+            TBox("Endpoint").Text=profile==null ? Value(presets[0],"endpoint") : profile.Endpoint;
+            MatchProvider();
+            ResetCatalog();
             TBox("Model").Text=profile==null ? "" : profile.Model;
             Secret.Password=key;
             Find<CheckBox>("Stream").IsChecked=profile==null || profile.Stream;
             Find<CheckBox>("Keep").IsChecked=profile!=null && !String.IsNullOrEmpty(profile.ProtectedKey);
             loading=false;
-            Notice("测试只发送随机色块，不读取屏幕。服务商可能计费。");
+            Notice(TestHint);
         } else {
             Secret.Clear();
             Label("ModelLabel").Text=profile==null ? "尚未配置视觉模型" : profile.Model;
@@ -67,12 +71,65 @@ sealed class Pilot {
         }
     }
     void Notice(string text) { Label("Notice").Text=text; }
-    void ClearKey() {
-        if (loading) return;
-        Secret.Clear();
-        Notice("地址或协议有变化，请重新填写对应密钥。测试使用色块，可能计费。");
+    void MatchProvider() {
+        int match=Array.FindIndex(presets,p=>Value(p,"protocol")==Selected(Combo("Protocol")) &&
+            Value(p,"endpoint")==TBox("Endpoint").Text.Trim().TrimEnd('/'));
+        Combo("Provider").SelectedIndex=match+1;
     }
-    Profile Draft() {
+    void ResetCatalog() {
+        catalog.Clear();
+        ComboBox box=Combo("Catalog");
+        box.Items.Clear();
+        box.Items.Add(new ComboBoxItem{Content="获取后选择模型",IsEnabled=false});
+        box.SelectedIndex=0;
+        box.IsEnabled=false;
+    }
+    void RouteChanged() {
+        Secret.Clear();
+        ResetCatalog();
+        TBox("Model").Clear();
+        Notice("接口已切换，请核对地址和密钥。"+TestHint);
+    }
+    void ChooseProvider() {
+        if(loading || Combo("Provider").SelectedIndex<0)return;
+        int row=Combo("Provider").SelectedIndex-1;
+        loading=true;
+        if(row>=0) {
+            var item=presets[row];
+            foreach(ComboBoxItem option in Combo("Protocol").Items)
+                if((string)option.Tag==Value(item,"protocol"))Combo("Protocol").SelectedItem=option;
+            TBox("Endpoint").Text=Value(item,"endpoint");
+        } else TBox("Endpoint").Clear();
+        loading=false;
+        RouteChanged();
+    }
+    void ShowModels(Msg response) {
+        ResetCatalog();
+        ComboBox box=Combo("Catalog");
+        int vision=0;
+        foreach(Msg row in (System.Collections.IEnumerable)response["models"]) {
+            string id=Value(row,"id");
+            bool known=row["image"] is bool, supports=Flag(row,"image");
+            string label=supports?"支持图片":known?"不支持图片":"图片能力未知";
+            if(supports)vision++;
+            catalog[id]=box.Items.Count;
+            box.Items.Add(new ComboBoxItem{Content=label+"  ·  "+id, ToolTip=id, Tag=id, IsEnabled=!known||supports});
+        }
+        int count=catalog.Count;
+        ((ComboBoxItem)box.Items[0]).Content=count>0?"选择模型  ·  "+count+(Flag(response,"truncated")?"+":""):"目录为空，可手填";
+        box.IsEnabled=count>0;
+        SyncModel();
+        Notice("获取 "+count+" 个模型，"+vision+" 个标注支持图片。"+TestHint);
+    }
+    void SyncModel() {
+        if(loading)return;
+        int index;
+        ComboBox box=Combo("Catalog");
+        int next=catalog.TryGetValue(TBox("Model").Text.Trim(),out index)?index:0;
+        if(box.SelectedIndex!=next)box.SelectedIndex=next;
+        Notice(TestHint);
+    }
+    Profile Draft(bool listing=false) {
         var p=new Profile {Protocol=Combo("Protocol").SelectedIndex, Endpoint=TBox("Endpoint").Text.Trim(),
             Model=TBox("Model").Text.Trim(), Stream=Find<CheckBox>("Stream").IsChecked==true};
         Uri uri;
@@ -80,6 +137,11 @@ sealed class Pilot {
             || p.Endpoint.IndexOfAny(new char[]{'@','?','#','\\',' ','\n','\r','\t'})>=0
             || !(uri.Scheme=="https" || (uri.Scheme=="http" && (uri.Host=="localhost" || uri.Host=="127.0.0.1" || uri.Host=="[::1]")))) {
             Notice("请输入 HTTPS 接口地址，或本机 HTTP 地址。地址中不能包含密钥和查询参数。"); return null;
+        }
+        if(listing)return p;
+        int index;
+        if(catalog.TryGetValue(p.Model,out index) && !((ComboBoxItem)Combo("Catalog").Items[index]).IsEnabled) {
+            Notice("所选模型不支持图片输入，请切换模型。");return null;
         }
         if (p.Model.Length==0) { Notice("请填写服务商提供的视觉模型 ID。"); return null; }
         return p;
@@ -101,8 +163,16 @@ sealed class Pilot {
             key=token,mode=Selected(Combo("Mode")),command=action=="start"?TBox("Goal").Text.Trim():""};
     }
     void Probing(bool active) {
-        foreach (var n in new[]{"Tasks","Save","Probe","Protocol","Model","Endpoint","ApiKey","Stream","Keep","Models"})
+        Combo("Catalog").IsEnabled=!active && catalog.Count>0;
+        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","Stream","Keep","Models"})
             Find<Control>(n).IsEnabled=!active;
+    }
+    void Fetch() {
+        var p=Draft(true);if(p==null)return;
+        ResetCatalog();
+        Notice("正在获取模型列表…");
+        Probing(true);
+        Send(Request("models",p,Secret.Password.Trim()));
     }
     void Probe() {
         var p=Draft(); if(p==null)return;
@@ -168,9 +238,15 @@ sealed class Pilot {
         string message=Value(m,"message");
         switch(Value(m,"type")) {
             case "exit": Fail("运行组件已退出，请重新启动应用。");break;
+            case "models":
+                Probing(false);
+                ShowModels(m);
+                break;
             case "probe":
                 Probing(false);
-                Notice(Flag(m,"matched")?"连接成功，色块识别和 JSON 输出通过。":"接口已响应，但未正确识别色块或未返回 JSON。");
+                string result=Flag(m,"matched")?"色块识别和 JSON 输出通过":Flag(m,"json")?"JSON 通过，颜色识别失败":"未按要求返回 JSON，无法确认看图能力";
+                string transport=Flag(m,"sse")?"SSE":Flag(m,"streamRequested")?"未返回 SSE，可关闭流式":"JSON";
+                Notice("已连接  ·  "+result+"  ·  "+transport+"  ·  "+Value(m,"elapsedMs")+" ms");
                 break;
             case "problem":
                 if(!Flag(m,"busy"))Fail(message);
@@ -204,7 +280,7 @@ sealed class Pilot {
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.1.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.2.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -223,12 +299,32 @@ sealed class Pilot {
         TBox("Goal").PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;Start();}};
         Combo("Mode").SelectionChanged+=delegate{Label("ModeHint").Text=descriptions[Combo("Mode").SelectedIndex];};
         Label("ModeHint").Text=descriptions[0];
-        Combo("Protocol").SelectionChanged+=delegate{
+        Combo("Provider").Items.Add("自定义接口");
+        foreach(var preset in presets) Combo("Provider").Items.Add(Value(preset,"name"));
+        Combo("Provider").SelectionChanged+=delegate { ChooseProvider(); };
+        Combo("Protocol").SelectionChanged+=delegate {
             if(loading)return;
-            TBox("Endpoint").Text=presets[Combo("Protocol").SelectedIndex];
-            TBox("Model").Clear();ClearKey();
+            loading=true;
+            var preset=Array.Find(presets,p=>Value(p,"protocol")==Selected(Combo("Protocol")));
+            TBox("Endpoint").Text=Value(preset,"endpoint");
+            MatchProvider();
+            loading=false;
+            RouteChanged();
         };
-        TBox("Endpoint").TextChanged+=delegate{ClearKey();};
+        TBox("Endpoint").TextChanged+=delegate {
+            if(loading)return;
+            loading=true;MatchProvider();loading=false;
+            RouteChanged();
+        };
+        Secret.PasswordChanged+=delegate {if(!loading){ResetCatalog();Notice(TestHint);}};
+        B("Fetch").Click+=delegate {Fetch();};
+        TBox("Model").TextChanged+=delegate {SyncModel();};
+        Find<CheckBox>("Stream").Click+=delegate {Notice(TestHint);};
+        Combo("Catalog").SelectionChanged+=delegate {
+            if(loading || Combo("Catalog").SelectedIndex<=0)return;
+            string id=Selected(Combo("Catalog"));
+            if(TBox("Model").Text.Trim()!=id)TBox("Model").Text=id;
+        };
         bar.SourceInitialized+=delegate{
             barHandle=new WindowInteropHelper(bar).Handle;
             HwndSource.FromHwnd(barHandle).AddHook(MonitorHook);
@@ -263,6 +359,19 @@ sealed class Pilot {
         var p=new Profile{Endpoint="http://127.0.0.1:1234/v1",Model="offline"};
         p.Remember("local-self-test");
         if(p.Unlock()!="local-self-test")return 11;
+        Navigate(true);
+        Secret.Password="temporary";
+        Combo("Provider").SelectedIndex=4;
+        if(Secret.Password.Length!=0 || Selected(Combo("Protocol"))!="gemini" || !TBox("Endpoint").Text.Contains("googleapis.com"))return 16;
+        var demo=new Msg{{"models",new object[]{new Msg{{"id","vision"},{"image",true}},new Msg{{"id","text"},{"image",false}}}}};
+        ShowModels(demo);
+        Combo("Catalog").SelectedIndex=1;
+        if(Draft()==null || Draft().Model!="vision")return 17;
+        TBox("Model").Text="text";
+        if(Draft()!=null)return 18;
+        TBox("Endpoint").Text=p.Endpoint;
+        if(catalog.Count!=0 || TBox("Model").Text.Length!=0)return 19;
+        Navigate(false);
         int code=12;
         var frame=new DispatcherFrame();
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(40)};

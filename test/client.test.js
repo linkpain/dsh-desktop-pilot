@@ -295,6 +295,89 @@ test('custom settings only probe the saved route when explicitly requested', asy
   assert.match(textOf(await draw()), /色块识别和 JSON 输出通过/)
 })
 
+test('explicit default DSH probe uses only the displayed host selection without a key or desktop request', async () => {
+  const calls = []
+  const draw = settingsRenderer(async (url, options) => {
+    if (options.body) calls.push([url, JSON.parse(options.body)])
+    return { ok: true, json: async () => url.endsWith('/probe')
+      ? { dsh: true, matched: true, elapsedMs: 12 }
+      : { settings: { plannerFollowDefault: true }, defaultPlanner: { provider: 'host-v', model: 'm1' } } }
+  })
+  await draw()
+  const tree = await draw()
+  assert.equal(calls.length, 0)
+  const button = findButtons(tree).find(b => textOf(b) === '测试 DSH 模型看图能力')
+  assert.equal(button.props.disabled, false)
+  await button.props.onClick()
+  assert.deepEqual(calls, [['/api/dsh-desktop-pilot/probe', { provider: 'host-v', model: 'm1', dsh: true, followDefault: true }]])
+  assert.match(textOf(await draw()), /JSON 输出通过 · DSH · 12 ms/)
+})
+
+test('changing a provider discards temporary keys, models and test results before saving', async () => {
+  const calls = []
+  const draw = settingsRenderer(async (url, options) => {
+    if (options.body) calls.push(JSON.parse(options.body))
+    const payload = url.endsWith('/models') ? { models: [{ id: 'vision1', name: 'Visual', image: true }] }
+      : url.endsWith('/probe') ? { matched: true, sse: true, elapsedMs: 25 }
+        : { settings: { plannerFollowDefault: false, plannerCompatible: true, plannerStream: true },
+          providerPresets: [{ id: 'a', name: 'Provider A', protocol: 'chat', endpoint: 'https://a.example/v1' },
+            { id: 'b', name: 'Provider B', protocol: 'messages', endpoint: 'https://b.example/v1' }] }
+    return { ok: true, json: async () => payload }
+  })
+  function find(node, check) {
+    if (!node || typeof node !== 'object') return
+    if (node.props && check(node)) return node.props
+    for (const child of Array.isArray(node) ? node : node.children || []) {
+      const found = find(child, check)
+      if (found) return found
+    }
+  }
+  const choose = async id => find(await draw(), n => n.type === 'select' && textOf(n).includes('Provider A'))
+    .onChange({ target: { value: id } })
+  const click = async label => findButtons(await draw()).find(b => textOf(b) === label).props.onClick()
+  await draw()
+  await choose('a')
+  find(await draw(), n => n.props.type === 'password').onChange({ target: { value: 'fixture' } })
+  assert.equal(calls.length, 0)
+  await click('获取模型')
+  assert.equal(calls[0].apiKey, 'fixture')
+  find(await draw(), n => n.props['aria-label'] === '已获取模型').onChange({ target: { value: 'vision1' } })
+  await click('测试连接与看图能力')
+  assert.equal(calls[1].model, 'vision1')
+  assert.match(textOf(await draw()), /SSE · 25 ms/)
+  await choose('b')
+  assert.doesNotMatch(JSON.stringify(await draw()), /fixture|vision1|25 ms/)
+  await click('获取模型')
+  assert.deepEqual(calls[2], { endpoint: 'https://b.example/v1', protocol: 'messages', draft: true, useSaved: false })
+})
+
+test('save with an unsaved key sends settings and the endpoint-bound key separately', async () => {
+  const calls = []
+  const conf = { plannerFollowDefault: false, plannerCompatible: true, plannerProtocol: 'messages',
+    plannerEndpoint: 'https://new.example/v1', plannerModel: 'vision' }
+  const draw = settingsRenderer(async (url, options) => {
+    if (options.body) calls.push([url.split('/').at(-1), JSON.parse(options.body)])
+    return { ok: true, json: async () => ({ settings: options.body
+      ? { ...conf, plannerEndpoint: conf.plannerEndpoint + '/messages' } : conf, credentials: {} }) }
+  })
+  await draw()
+  const tree = await draw()
+  function field(node) {
+    if (!node || typeof node !== 'object') return
+    if (node.props?.type === 'password') return node
+    for (const item of Array.isArray(node) ? node : node.children || []) {
+      const result = field(item)
+      if (result) return result
+    }
+  }
+  field(tree).props.onChange({ target: { value: 'temporary-key' } })
+  await findButtons(await draw()).filter(b => textOf(b) === '保存设置和 Key').at(-1).props.onClick()
+  assert.deepEqual(calls, [['settings', { settings: conf }], ['api-key', {
+    provider: 'compatible', endpoint: 'https://new.example/v1/messages', protocol: 'messages', apiKey: 'temporary-key',
+  }]])
+  assert.doesNotMatch(JSON.stringify(await draw()), /temporary-key/)
+})
+
 test('HUD pause and resume send only current task or Realtime control IDs', async () => {
   for (const [phase, rt, action] of [['thinking', false, 'pause'], ['paused', false, 'resume'], ['idle', true, 'resume']]) {
     const requests = []
@@ -326,4 +409,21 @@ test('client wires Native Live brain mode and plays Realtime audio in the browse
   assert.match(source, /dsh-dp-launcher/)
   assert.match(source, /dsh-dp-livebar/)
   assert.match(source, /startLive/)
+})
+
+test('primary controls keep readable white labels even with a near-white DSH accent', () => {
+  const selector = ':is(.dsh-dp-settings-btn.is-primary,.dsh-dp-mainbtn.is-primary,.dsh-dp-confirm-actions button.is-allow)'
+  const rules = source.split(/\r?\n/).filter(line => line.startsWith(selector))
+  for (const state of ['', ':hover:not(:disabled)', ':active:not(:disabled)', ':disabled']) {
+    const rule = rules.find(line => line.startsWith(selector + state + '{'))
+    assert.ok(rule, state)
+    if (!state) assert.match(rule, /color:#fff;/)
+    if (state === ':disabled') assert.match(rule, /opacity:1;/)
+    const rgb = rule.match(/background:#([a-f0-9]{6})[;}]/)[1].match(/../g)
+    const [r, g, b] = rgb.map(pair => {
+      const c = parseInt(pair, 16) / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+    assert.ok(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5, state)
+  }
 })

@@ -7,8 +7,9 @@ import { dirname, join } from 'node:path'
 import { HelperClient } from './lib/helper-client.js'
 import { acceptWebSocketUpgrade } from './lib/v2/ws-server.js'
 import { createV2Engine } from './lib/v2/engine.js'
-import { currentModel, listProviders, listModels, plannerModel } from './lib/v2/dsh-models.js'
+import { currentModel, listProviders, listModels, plannerModel, probeDsh } from './lib/v2/dsh-models.js'
 import { credentialName, endpointOf, probeCompatible } from './lib/v2/compatible.js'
+import { listCompatibleModels, providerPresets } from './lib/v2/model-catalog.js'
 import { PROTOCOLS, validGeminiModel } from './lib/v2/model-protocols.js'
 import { resolveSttProvider } from './lib/v2/stt.js'
 import { createVoiceBus } from './lib/v2/voice.js'
@@ -547,6 +548,29 @@ export function apply(ctx, options = {}) {
     }
   }
 
+  // A draft can be tested before a model or key is saved. Stored credentials
+  // are accessible only on explicit request for the exact active route.
+  function draftRoute(body, needsModel) {
+    const protocol = body.protocol ?? 'chat'
+    let endpoint
+    try { endpoint = endpointOf(body.endpoint, protocol) }
+    catch (error) { throw httpError(400, error.message) }
+    const model = typeof body.model === 'string' ? body.model.trim() : ''
+    if (needsModel && (!model || model.length > 256 || /[\x00-\x1f]/.test(model) ||
+        (protocol === 'gemini' && !validGeminiModel(model)))) throw httpError(400, '请填写有效的视觉模型 ID')
+    const selection = { protocol, endpoint, model, stream: body.stream === true }
+    if (body.useSaved === true) {
+      const current = plannerModel(ctx, settingsStore.get())
+      if (body.apiKey || current?.endpoint !== endpoint || current.protocol !== protocol) {
+        throw httpError(409, '当前接口已更改，请刷新后重试')
+      }
+      return { context: ctx, selection }
+    }
+    const key = body.apiKey ?? ''
+    if (typeof key !== 'string' || !/^[\x21-\x7e]{0,4096}$/.test(key)) throw httpError(400, '请检查密钥格式')
+    return { context: { credentials: { resolve: () => key } }, selection }
+  }
+
   async function settingsPayload() {
     const current = settingsStore.get()
     return {
@@ -554,6 +578,7 @@ export function apply(ctx, options = {}) {
       settings: current,
       defaultPlanner: currentModel(ctx),
       plannerProviders: await listProviders(ctx.llm),
+      providerPresets,
       defaults: settingsStore.defaults,
       schema: { modes: MODES, brainModes: BRAIN_MODES, realtimeBackends: REALTIME_BACKENDS, emergencyKeys: EMERGENCY_KEYS },
       credentials: await credentialsPayload(),
@@ -742,6 +767,14 @@ export function apply(ctx, options = {}) {
       method: 'POST',
       async handle(req, res) {
         const body = await readJsonBody(req)
+        if (body?.draft === true) {
+          const { context, selection } = draftRoute(body, false)
+          try {
+            const catalog = await listCompatibleModels(context, selection, options.engine?.fetchImpl)
+            sendJson(res, 200, { ok: true, ...catalog })
+          } catch (error) { throw httpError(502, errorText(error)) }
+          return
+        }
         const provider = body?.provider
         const providers = await listProviders(ctx.llm)
         if (!providers.some(item => item.id === provider)) throw httpError(400, '请先选择已注册的 DSH 服务商')
@@ -756,13 +789,36 @@ export function apply(ctx, options = {}) {
       method: 'POST',
       async handle(req, res) {
         const body = await readJsonBody(req)
-        const selection = plannerModel(ctx, settingsStore.get())
-        if (!selection?.endpoint || selection.endpoint !== body?.endpoint || selection.model !== body?.model ||
-            (body?.protocol ?? 'chat') !== selection.protocol) {
+        if (body?.dsh === true) {
+          const { provider, model } = body
+          if (![provider, model].every(s => typeof s === 'string' && s.trim() && s.length <= 256)) {
+            throw httpError(400, '请先选择 DSH 服务商和模型')
+          }
+          if (body.followDefault === true) {
+            const active = currentModel(ctx)
+            if (active?.provider !== provider || active?.model !== model) throw httpError(409, 'DSH 默认模型已切换，请刷新')
+          } else {
+            if (!(await listProviders(ctx.llm)).some(p => p.id === provider)) throw httpError(400, '请选择 DSH 服务商')
+            let models
+            try { models = await listModels(ctx.llm, provider) }
+            catch { throw httpError(502, '无法读取 DSH 模型列表') }
+            const found = models.find(m => m.id === model)
+            if (!found || found.image === false) throw httpError(400, '请选择目录中支持图片输入的模型')
+          }
+          try {
+            const result = await probeDsh(ctx, { provider, model })
+            sendJson(res, 200, { ok: true, ...result })
+          } catch (error) { throw httpError(502, errorText(error)) }
+          return
+        }
+        const { context, selection } = body?.draft === true ? draftRoute(body, true)
+          : { context: ctx, selection: plannerModel(ctx, settingsStore.get()) }
+        if (body?.draft !== true && (!selection?.endpoint || selection.endpoint !== body?.endpoint || selection.model !== body?.model ||
+            (body?.protocol ?? 'chat') !== selection.protocol)) {
           throw httpError(409, '请先保存并核对兼容接口地址和模型')
         }
         try {
-          const result = await probeCompatible(ctx, selection, options.engine?.fetchImpl)
+          const result = await probeCompatible(context, selection, options.engine?.fetchImpl)
           sendJson(res, 200, { ok: true, ...result })
         } catch (error) { throw httpError(502, errorText(error)) }
       },

@@ -1,0 +1,12 @@
+[
+  { "id": "openai", "name": "OpenAI", "protocol": "chat", "endpoint": "https://api.openai.com/v1" },
+  { "id": "responses", "name": "OpenAI Responses", "protocol": "responses", "endpoint": "https://api.openai.com/v1" },
+  { "id": "claude", "name": "Anthropic Claude", "protocol": "messages", "endpoint": "https://api.anthropic.com/v1" },
+  { "id": "gemini", "name": "Google Gemini", "protocol": "gemini", "endpoint": "https://generativelanguage.googleapis.com/v1beta" },
+  { "id": "deepseek", "name": "DeepSeek", "protocol": "chat", "endpoint": "https://api.deepseek.com/v1" },
+  { "id": "dashscope", "name": "阿里云百炼 · 北京", "protocol": "chat", "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1" },
+  { "id": "siliconflow", "name": "硅基流动 · SiliconFlow", "protocol": "chat", "endpoint": "https://api.siliconflow.cn/v1" },
+  { "id": "openrouter", "name": "OpenRouter", "protocol": "chat", "endpoint": "https://openrouter.ai/api/v1" },
+  { "id": "ollama", "name": "Ollama", "protocol": "chat", "endpoint": "http://127.0.0.1:11434/v1" },
+  { "id": "lmstudio", "name": "LM Studio", "protocol": "chat", "endpoint": "http://127.0.0.1:1234/v1" }
+]

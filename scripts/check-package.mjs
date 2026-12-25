@@ -25,11 +25,17 @@ ok('standalone branch cannot be published as a plugin', () => {
   assert.match(version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
   assert.equal(pkg.private, true, 'only main can publish the plugin')
   assert.equal(pkg.license, 'MIT')
+  assert.ok(json('lib/v2/provider-presets.json').length > 0)
   assert.match(pkg.description, /Windows desktop control/)
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes('dsh-plugin'))
   assert.equal(pkg.repository?.url, 'git+https://github.com/linkpain/dsh-desktop-pilot.git')
   assert.equal(pkg.homepage, 'https://github.com/linkpain/dsh-desktop-pilot#readme')
   assert.equal(pkg.publishConfig, undefined)
+  assert.ok(read('standalone/Main.xaml').includes('独立版   /   ' + version))
+  assert.ok(read('standalone/Runtime.cs').includes('AssemblyFileVersion("' + version + '.0")'))
+  for (const file of ['model-catalog', 'vision-probe', 'provider-presets.json']) {
+    assert.ok(read('standalone/build.ps1').includes(file))
+  }
   assert.ok(pkg.files.includes('VALIDATION.md'))
 })
 
@@ -93,6 +99,7 @@ ok('JavaScript and PowerShell sources parse', () => {
     'lib/v2/realtime/config.js', 'lib/v2/realtime/tools.js', 'lib/v2/realtime/prompt.js',
     'lib/v2/realtime/provider-base.js', 'lib/v2/realtime/gemini-live.js',
     'lib/v2/realtime/openai-realtime.js', 'lib/v2/realtime/service.js',
+    'lib/v2/model-catalog.js', 'lib/v2/vision-probe.js',
     'scripts/helper-smoke.mjs', 'scripts/m6-live-smoke.mjs',
   ]) {
     const result = spawnSync(process.execPath, ['--check', join(root, file)], { encoding: 'utf8' })
