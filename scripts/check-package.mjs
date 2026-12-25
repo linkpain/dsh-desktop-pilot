@@ -25,6 +25,7 @@ ok('package identity and public release metadata', () => {
   assert.match(version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
   assert.equal(pkg.private, undefined, 'private:true would block npm publish')
   assert.equal(pkg.license, 'MIT')
+  assert.ok(json('lib/v2/provider-presets.json').length > 0)
   assert.match(pkg.description, /Windows desktop control/)
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes('dsh-plugin'))
   assert.equal(pkg.repository?.url, 'git+https://github.com/linkpain/dsh-desktop-pilot.git')
@@ -93,6 +94,7 @@ ok('JavaScript and PowerShell sources parse', () => {
     'lib/v2/realtime/config.js', 'lib/v2/realtime/tools.js', 'lib/v2/realtime/prompt.js',
     'lib/v2/realtime/provider-base.js', 'lib/v2/realtime/gemini-live.js',
     'lib/v2/realtime/openai-realtime.js', 'lib/v2/realtime/service.js',
+    'lib/v2/model-catalog.js', 'lib/v2/vision-probe.js',
     'scripts/helper-smoke.mjs', 'scripts/m6-live-smoke.mjs',
   ]) {
     const result = spawnSync(process.execPath, ['--check', join(root, file)], { encoding: 'utf8' })
