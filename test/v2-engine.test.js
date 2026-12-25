@@ -755,7 +755,10 @@ test('transient retry is bounded, cancellable and never repeats a native write',
       await run.promise
       assert.equal(env.model.requests.length, scenario === 'exhaust' ? 3 : 1)
       assert.equal(env.engine.snapshot().phase, scenario === 'cancel' ? 'done' : 'error')
-      if (scenario === 'written') assert.match(env.engine.snapshot().message, /未自动重试/)
+      if (scenario === 'written' || scenario === 'helper') {
+        assert.match(env.engine.snapshot().message, /未自动重试/)
+        assert.equal(env.helper.calls.filter(c => c.cmd === 'click').length, 1)
+      }
     } finally { await env.engine.dispose() }
   }
 })
@@ -995,5 +998,407 @@ test('slow window update waits locally before verification, with no duplicate cl
     assert.equal(env.model.requests.length, 2)
     assert.equal(env.helper.calls.filter(c => c.cmd === 'click').length, 1)
     assert.equal(env.perception.calls.filter(c => c.cmd === 'latest').length, 4)
+  } finally { await env.engine.dispose() }
+})
+
+const indexedSettings = { settings: { controlHints: true, streamingConsent: true } }
+const indexedControls = (...controls) => ({ ok: true, origin: { x: -800, y: -400 }, controls })
+const withControl = (element = {}, window = {}) => ({
+  ok: true, element: { ...demoControl.element, ...element }, window: { ...demoControl.window, ...window },
+})
+const clicked = env => env.helper.calls.filter(c => c.cmd === 'click')
+const turnPrompt = (env, i) => env.model.requests[i].messages[0].content[0].text
+
+test('coordinate clicks recheck a unique UIA hit without snapping or exposing private identifiers', async () => {
+  let hit = 0
+  const env = makeEnv({
+    options: indexedSettings,
+    frames: [1, 2, 3].map(i => ({ ...makeFrame(i, [i]), foregroundHwnd: 81 })),
+    scripts: ['{"action":"click","x":14.7,"y":5}', '{"action":"click","x":19,"y":8}'],
+    helperHandler(cmd) {
+      if (cmd === 'uia.controls') return indexedControls(
+        withControl({ enabled: false }), withControl({ offscreen: true }),
+        withControl({}, { hwnd: 44 }), demoControl, demoControl,
+      )
+      if (cmd === 'window.current') return { ok: true, hwnd: 81 }
+      if (cmd === 'uia.info') return ++hit === 1 ? withControl({ runtimeId: 'changed' }) : demoControl
+    },
+  })
+  try {
+    env.engine.startCommand('select')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().summary, 'done')
+    assert.equal(env.engine.snapshot().retries, 1)
+    assert.match(turnPrompt(env, 0), /"id":"t1-1"/)
+    assert.doesNotMatch(turnPrompt(env, 0), /t1-2|PRIVATE-/)
+    assert.doesNotMatch(JSON.stringify(env.events), /PRIVATE-/)
+    assert.deepEqual(clicked(env).map(c => [c.args.x, c.args.y]), [[19, 8]])
+  } finally { await env.engine.dispose() }
+})
+
+test('ambiguous coordinate needs a fresh explicit control ID, never an arbitrary first hit', async () => {
+  const other = withControl({ runtimeId: 'second' })
+  const env = makeEnv({
+    options: indexedSettings, frames: [1, 2, 3].map(i => makeFrame(i, [i])),
+    scripts: ['{"action":"click","x":16,"y":7}', '{"action":"click","controlId":"t2-2"}'],
+    helperHandler(cmd) {
+      if (cmd === 'uia.controls') return indexedControls(demoControl, other)
+      if (cmd === 'uia.info') return other
+    },
+  })
+  try {
+    env.engine.startCommand('select')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().retries, 1)
+    assert.deepEqual(clicked(env).map(c => [c.args.x, c.args.y]), [[30, 15]])
+    assert.equal(env.engine.snapshot().summary, 'done')
+  } finally { await env.engine.dispose() }
+})
+
+test('out-of-box coordinate keeps its exact point when UIA has no matching candidate', async () => {
+  const env = makeEnv({
+    options: indexedSettings, frames: [makeFrame(1), makeFrame(2, [2])],
+    scripts: ['{"action":"click","x":45,"y":15}'],
+    helperHandler(cmd) { if (cmd === 'uia.controls') return indexedControls(demoControl) },
+  })
+  try {
+    env.engine.startCommand('select')
+    await env.engine.activeRun.promise
+    assert.deepEqual(clicked(env).map(c => [c.args.x, c.args.y]), [[45, 15]])
+  } finally { await env.engine.dispose() }
+})
+
+test('same screen blocks nearby clicks and double clicks even if the model nudges the coordinates', async () => {
+  const env = makeEnv({ scripts: ['{"action":"click","x":23,"y":42}', '{"action":"double_click","x":26,"y":46}'] })
+  try {
+    env.engine.startCommand('select')
+    await env.engine.activeRun.promise
+    assert.match(env.engine.snapshot().error, /阻止重复/)
+    assert.equal(clicked(env).length, 1)
+  } finally { await env.engine.dispose() }
+})
+
+test('unrelated screen changes do not authorize repeating a click or input on one control', async () => {
+  for (const kind of ['click', 'type']) {
+    const action = n => JSON.stringify(kind === 'type' ? { action: kind, text: 'hello' } : { action: kind, x: 16 + n, y: 10 })
+    const env = makeEnv({
+      frames: [1, 2, 3].map(i => makeFrame(i, [i])),
+      scripts: [action(0), action(10), '{"action":"finish","summary":"checked"}'],
+      helperHandler(cmd) {
+        if (cmd === 'uia.info') return kind === 'type' ? withControl({ role: 'ControlType.Edit' }) : demoControl
+      },
+    })
+    try {
+      env.engine.startCommand('select')
+      await env.engine.activeRun.promise
+      assert.equal(env.helper.calls.filter(c => c.cmd === kind).length, 1)
+      assert.equal(env.engine.snapshot().dropped, 1)
+      assert.equal(env.engine.snapshot().summary, 'checked')
+      assert.equal(env.engine.snapshot().reviews, 1)
+      assert.match(turnPrompt(env, 2), /已拦截同一控件/)
+      assert.match(turnPrompt(env, 2), /只读复核/)
+      assert.doesNotMatch(JSON.stringify(env.engine.snapshot()), /PRIVATE-|identity|fingerprint/)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('two distinct UIA buttons at the same position may each be used on their own frame', async () => {
+  let hit = 0
+  const env = makeEnv({
+    frames: [1, 2, 3].map(i => makeFrame(i, [i])),
+    scripts: Array(2).fill('{"action":"click","x":22,"y":12}'),
+    helperHandler(cmd) { if (cmd === 'uia.info') return withControl({ runtimeId: 'id-' + ++hit }) },
+  })
+  try {
+    env.engine.startCommand('next')
+    await env.engine.activeRun.promise
+    assert.equal(clicked(env).length, 2)
+    assert.equal(env.engine.snapshot().summary, 'done')
+  } finally { await env.engine.dispose() }
+})
+
+test('after a successful click a dropped stream can only verify the result on a new screen', async () => {
+  for (const outcome of ['finish', 'click']) {
+    const env = makeEnv({
+      frames: [makeFrame(1), makeFrame(2, [2])],
+      scripts: [async function* () {
+        yield { type: 'text-delta', text: '{"action":"click","x":8,"y":7}\n' }
+        throw Object.assign(new Error('disconnected'), { code: 'ECONNRESET' })
+      }, outcome === 'finish' ? '{"action":"finish","summary":"verified"}' : '{"action":"click","x":14,"y":13}'],
+    })
+    try {
+      env.engine.startCommand('open')
+      await env.engine.activeRun.promise
+      assert.equal(clicked(env).length, 1)
+      assert.equal(env.model.requests.length, 2)
+      assert.match(turnPrompt(env, 1), /连接中断/)
+      assert.match(turnPrompt(env, 1), /只读复核/)
+      if (outcome === 'finish') assert.equal(env.engine.snapshot().summary, 'verified')
+      else assert.match(env.engine.snapshot().error, /只读复核/)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('an old completion is discarded when focus changes during inference, verification stays read-only', async () => {
+  const env = makeEnv({
+    frames: [1, 2].map(i => ({ ...makeFrame(i, [i]), foregroundHwnd: i })),
+    scripts: ['{"action":"finish","summary":"obsolete"}', '{"action":"ask_user","question":"please check"}'],
+    helperHandler(cmd) { if (cmd === 'window.current') return { ok: true, hwnd: 2 } },
+  })
+  try {
+    env.engine.startCommand('verify')
+    await env.engine.activeRun.promise
+    assert.equal(env.events.some(e => e.type === 'answer'), false)
+    assert.match(turnPrompt(env, 1), /丢弃旧结论/)
+    assert.match(turnPrompt(env, 1), /只读复核/)
+    assert.equal(env.engine.snapshot().dropped, 1)
+    assert.match(env.engine.snapshot().summary, /please check/)
+  } finally { await env.engine.dispose() }
+})
+
+test('rapid focus changes stop the review after two new observations', async () => {
+  const env = makeEnv({
+    frames: [{ ...makeFrame(1), foregroundHwnd: 2 }],
+    helperHandler(cmd) { if (cmd === 'window.current') return { ok: true, hwnd: 3 } },
+  })
+  try {
+    env.engine.startCommand('verify')
+    await env.engine.activeRun.promise
+    assert.equal(env.model.requests.length, 3)
+    assert.equal(env.events.some(e => e.type === 'answer'), false)
+    assert.match(env.engine.snapshot().error, /窗口持续变化/)
+  } finally { await env.engine.dispose() }
+})
+
+test('approval expires when the same UIA target becomes disabled or hidden or changes window title', async () => {
+  for (const replaced of [withControl({ enabled: false }), withControl({ offscreen: true }), withControl({}, { title: 'different' })]) {
+    let reads = 0
+    const env = makeEnv({
+      options: { settings: { streamingConsent: true, confirmSideEffects: true } },
+      scripts: ['{"action":"click","x":23,"y":12}'],
+      helperHandler(cmd) { if (cmd === 'uia.info') return ++reads === 1 ? demoControl : replaced },
+    })
+    try {
+      env.engine.startCommand('select')
+      const run = env.engine.activeRun
+      await waitFor(() => env.engine.snapshot().confirm)
+      assert.equal(env.engine.confirmAnswer(env.engine.snapshot().confirm.id, true), true)
+      await run.promise
+      assert.equal(clicked(env).length, 0)
+      assert.match(env.engine.snapshot().error, /目标控件已变化/)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('pausing a post-write recovery cannot turn read-only verification back into a write', async () => {
+  const env = makeEnv({
+    frames: [makeFrame(1), makeFrame(2, [5])],
+    scripts: [{ text: '{"action":"click","x":10,"y":12}', finish: { kind: 'error', failure: { code: '503' } } },
+      { hang: true }, '{"action":"type","text":"should not be entered"}'],
+  })
+  try {
+    const { runId } = env.engine.startCommand('recover')
+    await waitFor(() => env.model.requests.length === 2)
+    const run = env.engine.activeRun
+    env.engine.pause(runId)
+    await run.promise
+    assert.equal(env.engine.snapshot().canResume, true)
+    env.engine.resume(runId)
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().reviews, 2)
+    assert.match(turnPrompt(env, 2), /只读复核/)
+    assert.equal(clicked(env).length, 1)
+    assert.equal(env.helper.calls.some(c => c.cmd === 'type'), false)
+    assert.match(env.engine.snapshot().error, /只读复核/)
+  } finally { await env.engine.dispose() }
+})
+
+test('background actions use the latest approved reference and publish only local check labels', async () => {
+  let observed = 0
+  const env = makeEnv({
+    options: { settings: { streamingConsent: true, confirmSideEffects: true } },
+    frames: [makeFrame(1), makeFrame(2, [5])],
+    scripts: ['{"action":"click","x":16,"y":12,"targetRef":"forged"}', '{"action":"finish","summary":"ok"}'],
+    helperHandler(cmd) {
+      if (cmd === 'uia.info') return { ...withControl({ role: 'ControlType.CheckBox' }), targetRef: 'ref-' + ++observed }
+      if (cmd === 'click') return { ok: true, background: true, method: 'toggle', verified: 'checked', element: demoControl.element }
+    },
+  })
+  try {
+    env.engine.startCommand('check')
+    const run = env.engine.activeRun
+    await waitFor(() => env.engine.snapshot().confirm)
+    env.engine.confirmAnswer(env.engine.snapshot().confirm.id, true)
+    await run.promise
+    assert.deepEqual(clicked(env).map(c => c.args.targetRef), ['ref-2'])
+    assert.match(env.engine.snapshot().actions[0].label, /已勾选/)
+    assert.match(turnPrompt(env, 1), /已勾选/)
+    const approval = env.events.find(e => e.type === 'confirm.request')
+    assert.match(approval.data.question, /PRIVATE-APP/)
+    assert.doesNotMatch(JSON.stringify(env.events), /ref-[12]|PRIVATE-(?:LABEL|ID|AUTOMATION|TITLE)/)
+    assert.doesNotMatch(JSON.stringify(env.engine.snapshot()), /PRIVATE-/)
+    assert.doesNotMatch(turnPrompt(env, 1), /ref-2|PRIVATE-/)
+  } finally { await env.engine.dispose() }
+})
+
+test('a virtual background edit target may accept typing without a visible focus change', async () => {
+  const env = makeEnv({
+    frames: [makeFrame(1), makeFrame(2), makeFrame(3), makeFrame(4), makeFrame(5, [5])],
+    scripts: ['{"action":"click","x":23,"y":10}', '{"action":"type","text":"example"}', '{"action":"finish","summary":"verified"}'],
+    helperHandler(cmd, args) {
+      if (cmd === 'uia.info') return { ...withControl({ role: 'ControlType.Edit' }), targetRef: args.backgroundText ? 'edit' : 'point' }
+      if (cmd === 'click') return { ok: true, background: true, method: 'text-target' }
+      if (cmd === 'type') return { ok: true, background: true, method: 'value', verified: 'text-matched' }
+    },
+  })
+  try {
+    env.engine.startCommand('fill form')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().summary, 'verified')
+    assert.deepEqual(env.helper.calls.filter(c => c.cmd === 'type').map(c => c.args.targetRef), ['edit'])
+    assert.match(turnPrompt(env, 1), /已选定输入框/)
+    assert.match(turnPrompt(env, 2), /已核对输入内容/)
+    assert.doesNotMatch(turnPrompt(env, 2), /example/)
+    assert.doesNotMatch(JSON.stringify(env.engine.snapshot().actions), /example/)
+  } finally { await env.engine.dispose() }
+})
+
+test('a native pre-dispatch target mismatch replans without recording a phantom click', async () => {
+  const env = makeEnv({
+    frames: [makeFrame(1), makeFrame(2, [3])],
+    scripts: ['{"action":"click","x":9,"y":10}', '{"action":"ask_user","question":"check target"}'],
+    helperHandler(cmd) {
+      if (cmd === 'click') return { ok: false, error: 'UIA_TARGET_CHANGED' }
+    },
+  })
+  try {
+    env.engine.startCommand('open')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().step, 0)
+    assert.equal(env.engine.snapshot().retries, 1)
+    assert.match(turnPrompt(env, 1), /重新定位/)
+    assert.equal(clicked(env).length, 1)
+  } finally { await env.engine.dispose() }
+})
+
+test('native state mismatch or uncertain write stops before finish and never replays', async () => {
+  for (const error of ['UIA_RESULT_UNVERIFIED', 'UIA_DISPATCH_UNCERTAIN']) {
+    const env = makeEnv({
+      scripts: ['{"action":"type","text":"demo"}\n{"action":"finish","summary":"early"}'],
+      helperHandler(cmd) { if (cmd === 'type') return { ok: false, uncertain: true, error } },
+    })
+    try {
+      env.engine.startCommand('fill form')
+      await env.engine.activeRun.promise
+      assert.match(env.engine.snapshot().error, /无法核实控件结果/)
+      assert.equal(env.model.requests.length, 1)
+      assert.equal(env.engine.snapshot().step, 0)
+      assert.equal(env.engine.snapshot().canResume, false)
+      assert.equal(env.events.some(e => e.type === 'answer'), false)
+      assert.equal(env.helper.calls.filter(c => c.cmd === 'type').length, 1)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('an identified password field never receives automated text, even with an approval UI', async () => {
+  for (const mode of ['background', 'drive']) {
+    const env = makeEnv({
+      options: { mode, confirmTimeoutMs: 1000 },
+      scripts: ['{"action":"type","text":"demo"}'],
+      helperHandler(cmd) { if (cmd === 'uia.info') return withControl({ password: true }) },
+    })
+    try {
+      env.engine.startCommand('fill form')
+      await env.engine.activeRun.promise
+      assert.match(env.engine.snapshot().error, /受保护/)
+      assert.equal(env.events.some(e => e.type === 'confirm.request'), false)
+      assert.equal(env.helper.calls.some(c => c.cmd === 'type'), false)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+const modalBox = { id: 'LOCAL-DIALOG-ID', x: 10, y: 10, width: 200, height: 140 }
+const modalFrame = (i, dialog) => ({ ...makeFrame(i, [i]), foregroundHwnd: 81, dialog })
+
+test('dialog appearing under the same HWND invalidates clicks and stale conclusions', async () => {
+  for (const finish of [false, true]) {
+    const env = makeEnv({
+      frames: [modalFrame(1), modalFrame(2, modalBox)],
+      scripts: [finish ? '{"action":"finish","summary":"obsolete"}' : '{"action":"click","x":16,"y":12}',
+        '{"action":"ask_user","question":"review please"}'],
+      helperHandler(cmd) {
+        if (cmd === 'window.current') return { ok: true, hwnd: 81, dialog: modalBox }
+        if (cmd === 'uia.info') return demoControl
+      },
+    })
+    try {
+      env.engine.startCommand('verify')
+      await env.engine.activeRun.promise
+      assert.equal(clicked(env).length, 0)
+      assert.match(turnPrompt(env, 1), finish ? /只读复核/ : /重新定位/)
+      assert.match(turnPrompt(env, 1), /当前有弹窗.*\[10,10,200,140\]/)
+      assert.doesNotMatch(turnPrompt(env, 1) + JSON.stringify(env.events), /LOCAL-DIALOG-ID|PRIVATE-LABEL/)
+      assert.match(env.engine.snapshot().summary, /review please/)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('dialog blocks background focus, off-dialog clicks, drag endpoints and unanchored scroll', async () => {
+  const env = makeEnv({
+    helperHandler(cmd) {
+      if (cmd === 'window.current') return { ok: true, hwnd: 81, dialog: modalBox }
+      if (cmd === 'uia.info') return { ...demoControl, inDialog: false }
+    },
+  })
+  try {
+    for (const action of [{ action: 'click', x: 210, y: 30 }, { action: 'drag', x1: 13, y1: 25, x2: 80, y2: 150 },
+      { action: 'scroll', deltaY: -3 }, { action: 'type', text: 'demo' }, { action: 'key', keys: 'enter' },
+      { action: 'click', x: 16, y: 12 }]) {
+      const gate = await env.engine.confirmAction(action, { foregroundHwnd: 81, dialog: modalBox })
+      assert.equal(gate.stale, true)
+    }
+    assert.equal(env.events.some(e => e.type === 'confirm.request'), false)
+  } finally { await env.engine.dispose() }
+})
+
+test('a dialog action needs approval even at low risk and approval is bound to that modal', async () => {
+  for (const changed of [null, { id: 'REPLACED' }, { x: 11 }]) {
+    let approved = false
+    const env = makeEnv({
+      options: { settings: { streamingConsent: true, confirmSideEffects: false } },
+      frames: [modalFrame(1, modalBox), modalFrame(2)],
+      scripts: ['{"action":"click","x":16,"y":12}', '{"action":"finish","summary":"done"}'],
+      helperHandler(cmd, args) {
+        if (cmd === 'window.current') return { ok: true, hwnd: 81,
+          dialog: approved ? (changed ? { ...modalBox, ...changed } : null) : modalBox }
+        if (cmd === 'uia.info') return { ...demoControl, inDialog: args.dialogId === modalBox.id }
+        if (cmd === 'click') approved = true
+      },
+    })
+    try {
+      env.engine.startCommand('check dialog')
+      const run = env.engine.activeRun
+      await waitFor(() => env.engine.snapshot().confirm)
+      assert.match(env.engine.snapshot().confirm.question, /弹窗/)
+      if (changed) approved = true
+      env.engine.confirmAnswer(env.engine.snapshot().confirm.id, true)
+      await run.promise
+      assert.equal(clicked(env).length, changed ? 0 : 1)
+      if (changed) assert.match(env.engine.snapshot().error, /目标控件已变化/)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('focus-based actions never target another display', async () => {
+  const env = makeEnv({
+    helperHandler(cmd) {
+      if (cmd === 'uia.info') return { ...demoControl, onMonitor: false }
+    },
+  })
+  try {
+    for (const action of [{ action: 'scroll', deltaY: -3 }, { action: 'type', text: 'demo' }, { action: 'key', keys: 'enter' }]) {
+      await assert.rejects(env.engine.confirmAction(action), /所选屏幕之外/)
+    }
+    assert.equal(env.events.some(e => e.type === 'confirm.request'), false)
   } finally { await env.engine.dispose() }
 })

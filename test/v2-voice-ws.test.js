@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { apply } from '../index.js'
+import { isolatedHostOptions } from './host-options.js'
 import { encodeMediaFrame } from '../lib/v2/audio.js'
 
 function waitFor(predicate, { timeout = 3000, message = 'condition not met' } = {}) {
@@ -16,7 +17,7 @@ function waitFor(predicate, { timeout = 3000, message = 'condition not met' } = 
   })
 }
 
-test('voice events and binary audio flow through the real apply() WebSocket bridge', async () => {
+test('voice events and binary audio flow through the real apply() WebSocket bridge', async t => {
   const model = {
     requests: [],
     stream(options) {
@@ -103,7 +104,7 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
   const quiet = { warn() {} }
   apply(ctx, {
     realtimeConfig: { backend: 'off', available: false },
-    env: {},
+    ...isolatedHostOptions(t),
     usageTracker: { snapshot: () => ({}) },
     engine: { helper, perception, waitForChangeMs: 10, logger: quiet, settings: { streamingConsent: true } },
     stt,

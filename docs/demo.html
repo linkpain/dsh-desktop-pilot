@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Desktop Pilot · 本地练习</title>
+<style>
+* { box-sizing: border-box }
+body { margin:0; min-height:100vh; display:grid; place-items:center; padding:32px 18px;
+  background:radial-gradient(ellipse at 15% 0,#dfe9ff,transparent 60%),#eff4fb;
+  color:#112a4d; font:16px/1.6 system-ui,"Microsoft YaHei UI",sans-serif }
+main { width:min(100%,610px) }
+header,footer,.row,button,label { display:flex; align-items:center; gap:12px }
+header,footer,.row { justify-content:space-between }
+header { font-weight:650; letter-spacing:.015em; margin:0 0 18px }
+header span { display:flex; align-items:center; gap:9px }
+svg { background:#215bdb; border-radius:10px; padding:7px }
+article,dialog { background:white; border:1px solid #dbe4f0; border-radius:20px; padding:26px 30px; box-shadow:0 18px 46px #1e467014 }
+small, .meta { color:#536988; font-size:14px; font-weight:450 }
+h1 { font-size:26px; margin:0 0 2px; line-height:1.5 }
+p { margin:0 }
+.tag { color:#12644e; background:#ddf6ec; padding:4px 12px; border-radius:32px; font-size:13px }
+.options { display:grid; gap:10px; margin:22px 0 16px; grid-template-columns:1fr 1fr }
+.options label { border:1px solid #d6e0ed; padding:14px; border-radius:12px; font-weight:600 }
+.options label:has(:checked) { border-color:#4175f3; background:#eff5ff; color:#1e51c4 }
+input { accent-color:#215bdb; width:19px; height:19px; margin:0; flex-shrink:0 }
+label,button { cursor:pointer }
+footer { margin-top:22px; padding-top:18px; border-top:1px solid #e3eaf2 }
+button { font:inherit; color:#fff; background:#1e56d2; padding:10px 20px; border:0; border-radius:10px; font-weight:600 }
+button:hover { background:#1949af }
+.secondary { background:transparent; color:#526885; padding:10px 0 }
+.secondary:hover { background:transparent; color:#1949af }
+aside { color:#415875; margin:20px 6px 0; font-size:15px }
+aside strong { color:#184eae; margin-right:8px }
+dialog { width:min(440px,90%); color:#112a4d }
+dialog::backdrop { background:#15294978 }
+h2 { margin:0 0 10px }
+dialog button { margin:20px 0 0 auto }
+@media(max-width:470px){ article { padding:20px } .options { grid-template-columns:1fr } small { font-size:12px } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span><svg width="34" height="34" viewBox="0 0 20 20" aria-hidden="true"><path fill="white" d="M1 1l18 7-8 3-3 8z"/></svg>Desktop Pilot</span>
+    <small>本地练习 · 示例数据</small>
+  </header>
+  <article>
+    <div class="row"><h1>青川书店</h1><span class="tag">草稿</span></div>
+    <p class="meta">DP-1042　/　《城市手记》 × 2</p>
+    <div class="options" role="radiogroup" aria-label="取书方式">
+      <label><input type="radio" name="pickup" id="delivery" checked>快递配送</label>
+      <label><input type="radio" name="pickup" id="store">到店自提</label>
+    </div>
+    <label><input type="checkbox" id="reminder">开启取书提醒</label>
+    <footer>
+      <button class="secondary" id="reset">重置练习</button>
+      <button id="preview">预览订单 <span aria-hidden="true">→</span></button>
+    </footer>
+  </article>
+  <aside><strong>试试这条指令</strong>选择到店自提，开启取书提醒，打开订单预览后停下。</aside>
+</main>
+<dialog id="review" aria-labelledby="heading">
+  <h2 id="heading">订单预览</h2>
+  <p>青川书店 · DP-1042</p>
+  <p id="result"></p>
+  <p class="meta">练习到此结束。页面不会下单或发送提醒。</p>
+  <button id="close">返回编辑</button>
+</dialog>
+<script>
+const byId = id => document.getElementById(id)
+byId('reset').onclick = () => {
+  byId('delivery').checked = true
+  byId('reminder').checked = false
+}
+byId('preview').onclick = () => {
+  const method = byId('store').checked ? '到店自提' : '快递配送'
+  const reminder = byId('reminder').checked ? '已开启' : '已关闭'
+  byId('result').textContent = method + ' · 取书提醒' + reminder
+  byId('review').showModal()
+}
+byId('close').onclick = () => byId('review').close()
+</script>
+</body>
+</html>

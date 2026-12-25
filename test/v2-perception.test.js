@@ -158,3 +158,44 @@ test('PerceptionHub keeps capture alive while another consumer still holds it', 
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a paused task cannot reopen a replaced monitor or silently fall back to primary', async () => {
+  for (const reply of [{ monitor: 2, displayKey: 'different' }, { monitor: 0, displayKey: 'expected' }]) {
+    const calls = []
+    const hub = new PerceptionHub({ monitor: 2, helper: { async request(cmd, args) {
+      calls.push(cmd)
+      if (cmd === 'watch.start') {
+        assert.equal(args.displayKey, 'expected')
+        return { ok: true, ...reply }
+      }
+    } } })
+    await assert.rejects(hub.start({ displayKey: 'expected' }), /屏幕|显示器/)
+    assert.deepEqual(calls, ['watch.start', 'watch.stop'])
+    assert.equal(hub.holds, 0)
+    assert.equal(hub.running, false)
+  }
+})
+
+test('DPI and monitor changes discard old frames and remove rejected JPEGs', async () => {
+  for (const mismatch of [{ displayKey: 'screen-144dpi' }, { monitor: 0 }]) {
+    const directory = mkdtempSync(join(tmpdir(), 'desktop-pilot-monitor-'))
+    const helper = createFrameHelper(directory)
+    const request = helper.request.bind(helper)
+    helper.request = async (cmd, args) => ({
+      ...await request(cmd, args), monitor: 1, displayKey: 'screen-96dpi', ...(args?.force ? mismatch : {}),
+    })
+    const hub = new PerceptionHub({ helper, monitor: 1, pollIntervalMs: 10000 })
+    try {
+      await hub.start()
+      assert.ok(hub.latestFrame)
+      assert.throws(() => hub.setMonitor(0), /先停止/)
+      assert.equal(hub.monitor, 1)
+      await assert.rejects(hub.latest({ force: true }), /显示器布局/)
+      assert.equal(hub.latestFrame, null)
+      assert.deepEqual(readdirSync(directory), [])
+    } finally {
+      await hub.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  }
+})

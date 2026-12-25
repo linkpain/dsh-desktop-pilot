@@ -22,7 +22,7 @@ $zip = Join-Path $cache 'payload.zip'
 $stream = [IO.File]::Create($zip)
 $pack = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
 try {
-    $list = @('package.json','standalone/worker.mjs','native/DesktopPilotHelper.ps1','lib/helper-client.js','lib/protocol.js')
+    $list = @('package.json','standalone/worker.mjs','native/DesktopPilotHelper.ps1','native/DesktopPilotDisplay.cs','lib/helper-client.js','lib/protocol.js')
     $list += 'lib/v2/provider-presets.json'
     $list += @('actions','compatible','dsh-models','engine','model-catalog','model-protocols','perception','planning','prompt','safety','settings','streaming','vision-probe') | ForEach-Object { "lib/v2/$_.js" }
     foreach ($name in $list) {
@@ -53,12 +53,12 @@ try {
     $writer.Write([int]$png.Length);$writer.Write([int]22);$writer.Write($png.ToArray())
 } finally { $writer.Dispose();$png.Dispose();$blue.Dispose();$g.Dispose();$img.Dispose() }
 $opts = @('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',"/out:$out",
-  '/r:System.Web.Extensions.dll','/r:System.Xaml.dll','/r:System.Security.dll','/r:System.IO.Compression.dll',
+  '/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Xaml.dll','/r:System.Security.dll','/r:System.IO.Compression.dll',
   "/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\PresentationCore.dll",
   "/resource:$zip,payload","/resource:$notice,NODE_LICENSE",'/resource:LICENSE,MIT',
   '/resource:lib\v2\provider-presets.json,presets',
   '/resource:standalone\Main.xaml,Main.xaml','/resource:standalone\Monitor.xaml,Monitor.xaml')
-& $compiler @opts "/win32icon:$icon" standalone\Runtime.cs standalone\Pilot.cs
+& $compiler @opts "/win32icon:$icon" standalone\Runtime.cs standalone\Pilot.cs native\DesktopPilotDisplay.cs
 if ($LASTEXITCODE -ne 0) {throw 'Compilation failed'}
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $out).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$out.sha256" -Value "$hash  $([IO.Path]::GetFileName($out))" -Encoding ascii

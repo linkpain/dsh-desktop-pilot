@@ -247,3 +247,30 @@ test('custom endpoint validation, key isolation and stale requests at authentica
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('display discovery returns only screen options and switching resets consent', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dp-monitor-'))
+  const host = createHost()
+  const calls = []
+  const helper = { async request(cmd) {
+    calls.push(cmd)
+    return { ok: true, screens: [{ width: 2560, height: 1440, dpi: 144, x: -100, device: 'private' }] }
+  } }
+  apply(host.ctx, { engine: { helper }, settingsPath: join(dir, 'settings.json'), usagePath: join(dir, 'usage.json'),
+    env: {}, logger: { warn() {} }, realtimeConfig: { backend: 'off', available: false } })
+  try {
+    const res = createResponse()
+    await host.routes.get('/api/dsh-desktop-pilot/displays').handler(request('GET'), res)
+    assert.deepEqual(calls, ['ping'])
+    assert.deepEqual(JSON.parse(res.body).displays, [{ index: 0, width: 2560, height: 1440, scale: 150 }])
+    const route = host.routes.get('/api/dsh-desktop-pilot/settings')
+    for (const monitor of [0, 1]) {
+      const saved = createResponse()
+      await route.handler(request('POST', { settings: { streamingConsent: true, monitor } }), saved)
+      assert.equal(JSON.parse(saved.body).settings.streamingConsent, monitor === 0)
+    }
+  } finally {
+    for (const dispose of host.disposers.reverse()) await dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

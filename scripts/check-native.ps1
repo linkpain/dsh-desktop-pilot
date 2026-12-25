@@ -15,11 +15,20 @@ $functions = $ast.FindAll({
 if ($functions.Count -ne $names.Count) { throw 'Missing production helper function' }
 foreach ($fn in $functions) { . ([scriptblock]::Create($fn.Extent.Text)) }
 
-foreach ($screen in @(
-    [System.Drawing.Rectangle]::new(-1920,-200,1920,1080),
-    [System.Drawing.Rectangle]::new(0,0,1920,1080),
-    [System.Drawing.Rectangle]::new(1920,120,1280,720)
-)) {
+$layouts = foreach ($scale in @(1, 1.25, 1.5, 1.75, 2)) {
+    $w = [int](1280 * $scale)
+    $h = [int](720 * $scale)
+    [System.Drawing.Rectangle]::new(-$w, -200, $w, $h)
+    [System.Drawing.Rectangle]::new(0, 0, $w, $h)
+    [System.Drawing.Rectangle]::new(1920, 120, $w, $h)
+    [System.Drawing.Rectangle]::new(-360, -$h, $w, $h)
+}
+foreach ($screen in $layouts) {
+    # The JPEG and UIA already contain physical pixels. A second scale
+    # conversion would move the bottom-right pixel onto another monitor.
+    $edge = [pscustomobject]@{ x = $screen.Width - 1; y = $screen.Height - 1 }
+    Convert-FrameCoordinates $edge $screen
+    if (($edge.x -ne $screen.Right - 1) -or ($edge.y -ne $screen.Bottom - 1)) { throw 'Edge pixel moved' }
     $req = '{"x":20,"y":39,"x1":0,"y1":0,"x2":100,"y2":200}' | ConvertFrom-Json
     Convert-FrameCoordinates $req $screen
     if (($req.x -ne ($screen.X + 20)) -or ($req.y -ne ($screen.Y + 39)) -or
@@ -47,4 +56,4 @@ foreach ($screen in @(
         if (Test-Path -LiteralPath $tempFile) { Remove-Item -LiteralPath $tempFile }
     }
 }
-Write-Output 'Native point, drag and mask checks passed for three simulated monitor layouts.'
+Write-Output 'Native point, drag and mask checks passed for 20 simulated monitor layouts (100-200%).'

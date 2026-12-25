@@ -9,7 +9,8 @@ import { listCompatibleModels } from '../lib/v2/model-catalog.js'
 import { plannerModel } from '../lib/v2/dsh-models.js'
 
 export function configuration(input) {
-  const { protocol, endpoint, model, mode, stream } = input
+  const { protocol, endpoint, model, mode, stream, monitor = 0 } = input
+  if (!Number.isInteger(monitor) || monitor < 0 || monitor > 7) throw Error('请选择可用显示器')
   if (!['dry-run', 'guide', 'background', 'drive'].includes(mode)) throw Error('请选择操作模式')
   if (!protocol || typeof model !== 'string' || !model.trim() || model.length > 256 ||
       /[\x00-\x1f]/.test(model) || (protocol === 'gemini' && !validGeminiModel(model))) {
@@ -18,15 +19,16 @@ export function configuration(input) {
   return {
     brainMode: 'planner', realtimeBackend: 'off', plannerCompatible: true, plannerFollowDefault: false,
     plannerProtocol: protocol, plannerModel: model.trim(), plannerEndpoint: endpointOf(endpoint, protocol),
-    plannerStream: stream === true, mode, monitor: 0, controlHints: true,
+    plannerStream: stream === true, mode, monitor, controlHints: true,
     confirmSideEffects: true, streamingConsent: false, physicalInputInterrupt: true, emergencyKey: 'F9',
   }
 }
 
 export function makeSession(send, options = {}) {
+  let displayKey
   let secret = '', ref = '', probing = false, ended = false
   const ctx = { credentials: { resolve: name => name === ref ? secret : '' } }
-  const engine = createV2Engine(ctx, { logger: { warn() {} }, ...options, hasUi: true, previewOnly: true })
+  const engine = createV2Engine(ctx, { logger: { warn() {} }, ...options, displayKey: () => displayKey, hasUi: true, previewOnly: true })
   const emit = obj => { if (!ended) send(obj) }
   engine.subscribe(({ type, data }) => {
     if (type === 'confirm.request' && data.id) {
@@ -38,7 +40,7 @@ export function makeSession(send, options = {}) {
       const plan = s.plan
       emit({ type: 'status', phase: s.phase, message: s.error || s.message,
         progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
-        step: s.step, turn: s.turn, ended: !!s.finishedAt, paused: s.canResume,
+        step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         actions: s.actions.map(a => a.label).join('  →  ') })
       if (s.finishedAt && !s.canResume) secret = ''
     }
@@ -70,6 +72,7 @@ export function makeSession(send, options = {}) {
           } finally { probing = false; secret = '' }
           return
         }
+        displayKey = input.displayKey
         engine.applySettings(settings)
         engine.startCommand(input.command)
         return

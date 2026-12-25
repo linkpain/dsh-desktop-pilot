@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { apply, createPilot } from '../index.js'
+import { isolatedHostOptions } from './host-options.js'
 import { MAX_STEPS } from '../lib/protocol.js'
 
 const FRAME = { width: 800, height: 600, cursor: { x: 12, y: 34 } }
@@ -363,7 +364,7 @@ test('dispose aborts an active run and disposes the helper', async () => {
   } finally { rmSync(env.directory, { recursive: true, force: true }) }
 })
 
-test('apply registers authenticated exact routes, the event stream and method checks', async () => {
+test('apply registers authenticated exact routes, the event stream and method checks', async t => {
   const routes = new Map()
   const upgrades = new Map()
   const disposers = []
@@ -373,11 +374,11 @@ test('apply registers authenticated exact routes, the event stream and method ch
     registerUpgrade(route) { upgrades.set(route.path, route); return () => { upgrades.delete(route.path) } },
   }
   ctx.effect = function effect(setup) { const disposer = setup(); if (typeof disposer === 'function') disposers.push(disposer) }
-  apply(ctx, { realtimeConfig: { backend: 'off', available: false } })
+  apply(ctx, { ...isolatedHostOptions(t), realtimeConfig: { backend: 'off', available: false } })
   try {
     assert.deepEqual([...routes.keys()].sort(), [
       '/api/dsh-desktop-pilot/api-key', '/api/dsh-desktop-pilot/command',
-      '/api/dsh-desktop-pilot/models', '/api/dsh-desktop-pilot/pause',
+      '/api/dsh-desktop-pilot/displays', '/api/dsh-desktop-pilot/models', '/api/dsh-desktop-pilot/pause',
       '/api/dsh-desktop-pilot/probe', '/api/dsh-desktop-pilot/resume',
       '/api/dsh-desktop-pilot/settings', '/api/dsh-desktop-pilot/status',
       '/api/dsh-desktop-pilot/stop', '/api/dsh-desktop-pilot/transcribe',
@@ -400,7 +401,7 @@ test('apply registers authenticated exact routes, the event stream and method ch
     assert.equal(res.headers['cache-control'], 'no-store')
     const payload = JSON.parse(res.body)
     assert.equal(payload.ok, true)
-    assert.equal(payload.version, '2.2.0')
+    assert.equal(payload.version, '2.3.1')
     assert.equal(payload.state.phase, 'idle')
     assert.equal(payload.emergencyKey, 'F9')
     assert.equal(payload.selection.model, 'fake-vision')

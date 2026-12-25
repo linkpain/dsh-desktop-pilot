@@ -32,7 +32,12 @@ ok('standalone branch cannot be published as a plugin', () => {
   assert.equal(pkg.homepage, 'https://github.com/linkpain/dsh-desktop-pilot#readme')
   assert.equal(pkg.publishConfig, undefined)
   assert.ok(read('standalone/Main.xaml').includes('独立版   /   ' + version))
-  assert.ok(read('standalone/Runtime.cs').includes('AssemblyFileVersion("' + version + '.0")'))
+  const runtime = read('standalone/Runtime.cs')
+  const numeric = version.split('-')[0] + '.0'
+  assert.ok(runtime.includes('AssemblyFileVersion("' + numeric + '")'))
+  assert.ok(runtime.includes('AssemblyVersion("' + numeric + '")'))
+  assert.ok(runtime.includes('AssemblyInformationalVersion("' + version + '")'))
+  assert.ok(read('standalone/Pilot.cs').includes('Desktop Pilot ' + version + '  ·  MIT'))
   for (const file of ['model-catalog', 'vision-probe', 'provider-presets.json']) {
     assert.ok(read('standalone/build.ps1').includes(file))
   }
@@ -49,7 +54,7 @@ ok('all exported files exist', () => {
 })
 
 ok('all shipped files exist', () => {
-  for (const file of ['README.md', 'LICENSE', 'VALIDATION.md', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'icon.svg', 'cordis.patch.yml', 'native/DesktopPilotHelper.ps1', 'locale/zh.json', 'locale/en.json']) {
+  for (const file of ['README.md', 'LICENSE', 'VALIDATION.md', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'icon.svg', 'cordis.patch.yml', 'native/DesktopPilotHelper.ps1', 'native/DesktopPilotDisplay.cs', 'locale/zh.json', 'locale/en.json']) {
     assert.equal(statSync(join(root, file), { throwIfNoEntry: false })?.isFile(), true, file)
   }
 })
@@ -106,6 +111,9 @@ ok('JavaScript and PowerShell sources parse', () => {
     assert.equal(result.status, 0, `${file}: ${result.stderr}`)
   }
   const ps = read('native/DesktopPilotHelper.ps1')
+  for (const fn of ['Save-UiTarget', 'Test-UiTarget', 'Confirm-UiChange']) {
+    assert.ok(ps.includes('function ' + fn + ' {'), 'missing native check ' + fn)
+  }
   assert.ok(ps.includes('DesktopPilotNative'), 'native helper C# class is present')
   assert.ok(ps.includes('DesktopPilotWatcher'), 'native helper has the continuous capture watcher')
   assert.ok(ps.includes('DesktopPilotOverlay'), 'native helper has the click-through annotation overlay')

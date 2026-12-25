@@ -38,7 +38,8 @@ test('standalone validates protocol, destination, mode, and locks safety setting
     assert.equal(config.realtimeBackend, 'off')
     assert.ok(!JSON.stringify(config).includes(task.key))
   }
-  for (const bad of [{ model: ' ' },{ mode: 'unknown' },{ endpoint: 'http://example.org' },
+  assert.equal(configuration({ ...task, monitor: 3 }).monitor, 3)
+  for (const bad of [{ monitor: -1 }, { monitor: 1.5 }, { monitor: 8 }, { monitor: '1' }, { model: ' ' },{ mode: 'unknown' },{ endpoint: 'http://example.org' },
     { endpoint: 'https://example.org/?token=abc' },{ protocol: 'unknown' }]) {
     assert.throws(() => configuration({ ...task, ...bad }))
   }
@@ -138,4 +139,27 @@ test('standalone approved action executes exactly once then checks the result', 
   assert.equal((await f.done()).message,'完成')
   assert.equal(f.calls.filter(c=>c==='click').length,1)
   assert.equal(f.calls.filter(c=>c==='fetch').length,2)
+})
+
+test('standalone blocks repeat input before prompting again and reports a read-only review', async t => {
+  const input = { action: 'type', text: 'example' }
+  const f = fixture(t, [input, input, { action: 'finish', summary: 'checked' }])
+  await f.send({ ...task, mode: 'background' })
+  await f.answer('consent')
+  await f.answer('confirm')
+  const result = await f.done()
+  assert.equal(result.message, 'checked')
+  assert.equal(result.reviews, 1)
+  assert.equal(f.events.filter(e => e.type === 'ask' && e.kind === 'confirm').length, 1)
+  assert.equal(f.calls.filter(c => c === 'type').length, 1)
+})
+
+test('selected monitor is named before capture and its private key stays local', async t => {
+  const f = fixture(t)
+  await f.send({ ...task, monitor: 2, displayKey: 'LOCAL-ONLY' })
+  const consent = await f.answer('consent', false)
+  assert.match(consent.question, /显示器 2/)
+  await f.done()
+  assert.ok(!JSON.stringify(f.events).includes('LOCAL-ONLY'))
+  assert.ok(!f.calls.includes('capture'))
 })

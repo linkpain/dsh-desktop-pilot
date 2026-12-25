@@ -25,4 +25,4 @@ Planner 暂停后停止本轮采集，继续时重新规划。实时会话暂停
 - 插件没有第三方运行时依赖、没有遥测，不额外访问未配置的网络服务。
 - 它不是安全沙箱：L3 及可选的 L2 动作会要求确认，但并非每次普通点击都弹窗；后台模式也不是安全边界：普通点击不会自动切换 `drive`，后台文本输入需要控件支持 ValuePattern，失败后停止，键盘/组合键仍走真实输入。用量金额是本地估算，未按真实账单校准（留待 M6）。请只在愿意让模型提供商看到当前屏幕时使用，并全程监督。
 
-完整动作列表、架构、限制与测试命令见仓库 README。
+安装和使用步骤见[项目主页](https://github.com/linkpain/dsh-desktop-pilot#readme)，测试方法与已知限制见[验收记录](https://github.com/linkpain/dsh-desktop-pilot/blob/main/VALIDATION.md)。

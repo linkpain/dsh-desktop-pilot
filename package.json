@@ -1,8 +1,8 @@
 {
   "name": "dsh-desktop-pilot",
-  "version": "2.2.0",
+  "version": "2.3.1",
   "private": true,
-  "description": "Voice-guided Windows desktop control for DeepSeek Harness, with live screen checks, an on-page HUD and an emergency stop.",
+  "description": "Windows desktop control for DeepSeek Harness with vision models, on-screen guidance, UI Automation and supervised actions.",
   "license": "MIT",
   "author": "linkpain",
   "homepage": "https://github.com/linkpain/dsh-desktop-pilot#readme",
@@ -14,7 +14,7 @@
     "url": "git+https://github.com/linkpain/dsh-desktop-pilot.git"
   },
   "type": "module",
-  "keywords": ["dsh", "dsh-plugin", "desktop-control", "voice", "windows", "accessibility"],
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "desktop-control", "computer-use", "ui-automation", "vision", "voice", "windows", "accessibility"],
   "engines": {
     "node": ">=20"
   },

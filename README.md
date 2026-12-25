@@ -1,47 +1,80 @@
-# Desktop Pilot 2.2.0 · Windows 独立版
+<h1 align="center">Desktop Pilot for Windows</h1>
 
-[GitHub 发布记录](https://github.com/linkpain/dsh-desktop-pilot/releases) · [双端开发计划](docs/ROADMAP.zh.md) · [DSH 插件](https://github.com/linkpain/dsh-desktop-pilot/tree/main)
+<p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
+<p align="center">
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.3.1/DesktopPilot-2.3.1-win-x64.exe"><strong>下载 2.3.1 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.3.1">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
+</p>
 
-这是 `standalone` 分支的 Windows x64 便携预览版，与插件 2.2.0 共用模型目录和图片测试。无需安装 DSH、Node.js 或 npm。使用 Windows 10/11 x64、.NET Framework 4.8 和 Windows PowerShell 5.1。当前 EXE 没有代码签名。下载后用 `Get-FileHash .\DesktopPilot-2.2.0-win-x64.exe -Algorithm SHA256` 核对同名校验文件。
+![Windows 版任务窗口，可输入指令、选择模式及共享屏幕](standalone/images/home.png)
 
-![独立版任务窗口](standalone/images/home.png)
+这是 `standalone` 分支。Windows 独立版接收文字指令，可以引导你操作，也可以在你监督下点击、滚动、输入并核对结果。无需安装 DSH、Node.js 或 npm。想复用 DSH 模型目录、账号凭据或语音服务，请使用 [DSH 插件](https://github.com/linkpain/dsh-desktop-pilot#readme)。
 
-## 第一次使用
+## 下载与校验
 
-1. 打开「模型设置」，选服务商预设或自定义接口。支持 Chat Completions、OpenAI Responses、Claude Messages 和 Gemini GenerateContent。核对协议和地址后填写该服务的 API Key，免鉴权服务可留空。切换地址或协议会清空待填密钥与目录。
-2. 点击「获取模型」，从右侧列表选择支持图片的模型，或直接输入 ID。点击「测试看图能力」发送一张随机四色图，检查图像输入、JSON、实际响应格式和延迟，可能产生费用。能力未知时可实测。仅支持普通 JSON 的服务请关闭流式响应。测试通过不能保证桌面操作准确。
-3. 保存并返回。打开目标应用，关闭不希望被模型看到的窗口，在任务页输入文字，例如「教我在这个表格里筛选数据」。首次建议使用默认的「引导」模式。
-4. 点击「开始任务」或按 Ctrl + Enter。主窗口隐藏后，检查右上角浮窗中的共享目标与模型。仅在确认可以发送当前主屏幕画面后允许。拖动标题可以移动浮窗。
-5. 通过浮窗暂停、继续或停止。F9 为急停键。停止不会撤销之前的操作。退出应用会结束本次运行组件。
-
-![模型设置](standalone/images/models.png)
-
-| 模式 | 操作方式 |
-| --- | --- |
-| 引导 | 标出目标，由你操作。点「我已操作，复查」再看新画面。 |
-| 预览 | 只给下一步建议，不操作键鼠。 |
-| 后台操作 | 优先使用 Windows UI Automation 和窗口消息。控件可能不支持，快捷键仍可能进入前台窗口。 |
-| 直接控制 | 使用真实鼠标和键盘。请在测试窗口中尝试，并全程监督。 |
-
-## 隐私与边界
-
-- 每次任务与恢复均需确认共享。指令和主屏截图通过配置的接口直接发给模型服务。即使是引导和预览也需要看屏。使用本机模型时，HTTP 仅允许 localhost 和回环地址。
-- 自动操作中的点击、拖动、按键和文本输入需要逐步确认，移动鼠标和滚动等操作可直接进行。对无法复核的操作会停止。隐私遮罩不能保证覆盖所有敏感信息。请勿用于密码、支付、生产系统或不可逆操作。
-- 配置保存在 `%LOCALAPPDATA%\DesktopPilot\profile.json`。默认仅在本次打开期间使用密钥。勾选记住后采用当前 Windows 用户的 DPAPI 加密保存。取消勾选并保存即可移除已保存的密钥。任务记录保留在当前窗口中。
-- 应用按需将内置运行组件释放到 `%LOCALAPPDATA%\DesktopPilot\runtime` 下独立的会话目录。截图经临时文件交给规划引擎，读入后删除。正常退出时清理会话目录。异常结束可能残留临时文件。
-- 当前支持文字指令和主屏。尚未接入独立语音服务、多屏选择或 DSH 模型目录。DSH 注册的模型要通过独立可访问的兼容 API 才能接入。当前为未签名的便携预览程序，未提供安装向导或后台常驻服务。
-
-## 开发与验证
-
-`standalone/Main.xaml` 和 `Monitor.xaml` 定义桌面窗口，`Pilot.cs` 处理交互，`Runtime.cs` 负责配置加密和进程生命周期。界面通过子进程的标准输入输出与 `worker.mjs` 通信，无本地监听端口。规划、图像接口、风险确认和原生助手沿用 `lib/v2` 与 `native` 的实现。本分支标记为 private，避免误发至插件的 npm 包。
-
-在 Windows x64 上使用 [Node.js 24.19.0 官方 win-x64 版本](https://nodejs.org/dist/v24.19.0/win-x64/node.exe) 构建，脚本会核验运行程序和许可证文件的 SHA-256。首次构建需联网获取许可证。若默认 Node 版本不同，可指定 `-NodePath`。在应用「关于与许可」查看 MIT 和 Node.js 第三方许可。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。2.3.1 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.3.1) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
+$file = 'DesktopPilot-2.3.1-win-x64.exe'
+$expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
+(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
+```
+
+## 第一次运行
+
+1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
+2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
+3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v2.3.1/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+
+> 选择到店自提，开启取书提醒，打开订单预览后停下。
+
+看到「到店自提 · 取书提醒已开启」就是练习的终点。示例页面只修改本地界面，不会下单或发消息。
+
+<details>
+<summary>查看模型配置界面与兼容协议</summary>
+
+![模型配置窗口](standalone/images/models.png)
+
+支持 Chat Completions、Responses、Claude Messages、Gemini GenerateContent。10 项接口预设包含 Ollama 和 LM Studio。本机模型同样需要支持图片输入。HTTP 仅允许回环地址。切换服务商前请检查地址，确认将截图发送到哪里。
+
+</details>
+
+## 四种操作方式
+
+| 模式 | 你会看到什么 |
+| --- | --- |
+| 引导 | 标出目标。你操作后点「我已操作，复查」，模型重新看屏。 |
+| 预览 | 只给下一步建议，不向桌面发送操作。 |
+| 后台操作 | 使用 Windows UI Automation 或窗口消息。部分控件无法操作，快捷键仍可能进入前台窗口。 |
+| 直接控制 | 使用真实鼠标和键盘，请全程监督。 |
+
+2.3.1 会检查弹窗身份和目标控件，避免点击背后的页面。后台输入会替换目标框里的完整内容。遇到结果不明的写入，程序会停下请你检查。已确认执行后发生临时断线时，程序优先复核新画面，避免重复提交。
+
+## 共享范围与停止
+
+- **按 F9 或点击「停止」** 可以结束任务。已执行的动作不会自动撤销。点击、输入、拖动和按键需逐步确认，滚动和移动可能直接执行。
+- 每次任务和恢复均需确认看屏。引导与预览也会把指令和所选屏幕截图发送给配置的接口。请先关闭敏感窗口。密码遮罩可能遗漏自绘控件。
+- 密钥默认仅供本次运行使用。勾选记住后，使用当前 Windows 用户的 DPAPI 加密保存。取消勾选并保存可移除密钥。配置位于 `%LOCALAPPDATA%\DesktopPilot\profile.json`。
+- 运行组件按需解压到 `%LOCALAPPDATA%\DesktopPilot\runtime` 下的会话目录。读取临时截图后会删除文件。异常退出时可能有残留。
+
+## 构建与验证
+
+使用 [Node.js 24.19.0 官方 Windows x64 版本](https://nodejs.org/dist/v24.19.0/win-x64/node.exe) 构建。脚本核对 Node 和许可证文件的 SHA-256，首次构建需要联网获取许可证。其他版本的 Node 可通过 `-NodePath` 指定所需的 24.19.0 可执行文件。
+
+```powershell
+git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
+cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-2.2.0-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-2.3.1-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 
-自检返回 0 代表解包、WPF 权限提示、DPAPI、进程通信、原生助手 ping 和拒绝看屏路径通过。自检不采集桌面。使用 `--render-test` 可在空目录离线渲染三个界面示例。模拟测试记录见 [VALIDATION.md](VALIDATION.md)。
+自检退出码 0 表示资源解包、凭据保护、原生助手启动与拒绝看屏流程通过。自检不会采集桌面。真实视觉模型和混合 DPI 多屏的验收范围见[验证记录](VALIDATION.md)。
+
+[双端路线图](docs/ROADMAP.zh.md) · [提交问题](https://github.com/linkpain/dsh-desktop-pilot/issues/new) · [MIT License](LICENSE)
+
+如果这个工具帮到了你，欢迎在仓库右上角点一颗 **Star**。反馈时请带上应用名、模型、显示缩放和可复现的操作步骤，记得移除私人信息。

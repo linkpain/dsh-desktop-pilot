@@ -25,4 +25,4 @@ Pausing Planner releases capture. Resume starts with a fresh observation. Pausin
 - The plugin has no third-party runtime dependency or telemetry.
 - This is not a sandbox: L3 and optionally L2 actions require confirmation, but not every ordinary click prompts; background mode is also not a security boundary (ordinary clicks do not automatically switch to `drive`, background text entry stops if ValuePattern is unavailable, and keyboard/chord actions still use real input). Usage amounts are local estimates and are not calibrated against real provider bills (left for M6). Use it only with instructions and screens you are willing to share with your model provider, and watch what it does.
 
-See the repository README for the full action list, architecture, limitations and test commands.
+See the [project guide](https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md) and [validation log](https://github.com/linkpain/dsh-desktop-pilot/blob/main/VALIDATION.md) for setup and test coverage.

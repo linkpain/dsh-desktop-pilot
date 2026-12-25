@@ -494,3 +494,29 @@ test('Realtime guide waits for user acknowledgment before refreshing and returni
     assert.equal(engine.helperCalls.some(c => c.cmd === 'click'), false)
   } finally { await service.stop() }
 })
+
+test('uncertain native result stops Realtime and discards the queued write', async () => {
+  for (const failure of ['unverified', 'timeout']) {
+    const { engine, provider, service } = makeService()
+    const original = engine.helper.request
+    const writes = []
+    engine.confirmAction = async () => ({ approved: true, uiInfo: { targetRef: 'local-ref' } })
+    engine.helper.request = async (cmd, args) => {
+      if (cmd !== 'click') return original(cmd, args)
+      writes.push(args.targetRef)
+      if (failure === 'timeout') throw new Error('timeout')
+      return { ok: false, uncertain: true, error: 'UIA_RESULT_UNVERIFIED' }
+    }
+    try {
+      await service.start()
+      for (const id of ['a', 'b']) {
+        provider.emit({ type: 'tool-call', id, name: 'act', args: { action: 'click', x: 10, y: 10 } })
+      }
+      await waitFor(() => provider.closed)
+      assert.deepEqual(writes, ['local-ref'])
+      assert.equal(engine.actions.length, 0)
+      assert.deepEqual(provider.toolResults, [])
+      assert.equal(engine.events('voice.error').at(-1).data.code, 'ACTION_UNVERIFIED')
+    } finally { await service.stop() }
+  }
+})

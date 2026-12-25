@@ -160,7 +160,8 @@ sealed class Pilot {
     object Request(string action,Profile p,string token) {
         var protocol=(ComboBoxItem)Combo("Protocol").Items[p.Protocol];
         return new {type=action, protocol=(string)protocol.Tag,endpoint=p.Endpoint,model=p.Model,stream=p.Stream,
-            key=token,mode=Selected(Combo("Mode")),command=action=="start"?TBox("Goal").Text.Trim():""};
+            key=token,mode=Selected(Combo("Mode")),monitor=Combo("Display").SelectedIndex,
+            displayKey=action=="start"?Selected(Combo("Display")):null,command=action=="start"?TBox("Goal").Text.Trim():""};
     }
     void Probing(bool active) {
         Combo("Catalog").IsEnabled=!active && catalog.Count>0;
@@ -180,10 +181,32 @@ sealed class Pilot {
         Probing(true);
         Send(Request("probe",p,Secret.Password.Trim()));
     }
+    void ReloadDisplays(DesktopPilot.Display[] displays) {
+        ComboBox box=Combo("Display");
+        box.Items.Clear();
+        for (int i=0;i<Math.Min(8,displays.Length);i++) {
+            var d=displays[i];
+            string label=String.Format("{0} · {1}×{2} · {3}%", d.Primary?"主屏":"屏幕 "+i,
+                d.Bounds.Width,d.Bounds.Height,Math.Round(d.Dpi*100.0/96));
+            box.Items.Add(new ComboBoxItem { Tag=d.Key, Content=label, ToolTip=label });
+        }
+        box.SelectedIndex=0;
+    }
     void Start() {
         if (running) return;
         if (profile==null) { Navigate(true);return; }
         if (String.IsNullOrWhiteSpace(TBox("Goal").Text)) { Label("Result").Text="请先输入任务。"; TBox("Goal").Focus();return; }
+        try {
+            var screens=DesktopPilot.Display.All();
+            var box=Combo("Display");
+            int index=box.SelectedIndex;
+            if(index<0 || index>=screens.Length || screens[index].Key!=Selected(box) ||
+               Math.Min(8,screens.Length)!=box.Items.Count) {
+                ReloadDisplays(screens);
+                Label("Result").Text="屏幕布局或缩放已变化，请重新选择显示器。";
+                return;
+            }
+        } catch { Label("Result").Text="无法确认当前显示器，请检查屏幕设置。";return; }
         running=true;
         paused=false;
         Label("Count").Text=Label("History").Text=Label("Turns").Text=Label("Plan").Text="";
@@ -256,7 +279,7 @@ sealed class Pilot {
                 if(!running || String.IsNullOrEmpty(Value(m,"id")))break;
                 string kind=Value(m,"kind");
                 questionId=Value(m,"id");
-                Label("PromptTitle").Text=kind=="consent"?"确认共享主屏幕":kind=="guide"?"请按提示操作":"请确认这一步";
+                Label("PromptTitle").Text=kind=="consent"?"确认共享屏幕":kind=="guide"?"请按提示操作":"请确认这一步";
                 Label("Question").Text=Value(m,"question");
                 B("Yes").Content=kind=="guide"?"我已操作，复查":kind=="consent"?"允许本次共享":"允许本步";
                 B("No").Content=kind=="guide"?"结束引导":"拒绝";
@@ -268,7 +291,9 @@ sealed class Pilot {
                 break;
             case "status":
                 if(!running)break;
-                Label("Turns").Text=Label("Count").Text=Value(m,"turn")+" 轮   ·   "+Value(m,"step")+" 步";
+                var reviews=Value(m,"reviews");
+                Label("Turns").Text=Label("Count").Text=Value(m,"turn")+" 轮 · "+Value(m,"step")+" 步"+
+                    (String.IsNullOrEmpty(reviews)||reviews=="0"?"":" · 复核 "+reviews+" 轮");
                 Label("History").Text=Value(m,"actions");
                 Label("Plan").Text=Value(m,"progress");
                 Label("State").Text=message;
@@ -280,12 +305,14 @@ sealed class Pilot {
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.2.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.3.1  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
     }
     public Pilot() {
+        try { ReloadDisplays(DesktopPilot.Display.All()); }
+        catch { Label("Result").Text="暂时无法读取显示器，请检查显示设置。"; }
         runtime.Received=Receive;
         B("Tasks").Click+=delegate{Navigate(false);};
         B("Models").Click+=delegate{Navigate(true);};

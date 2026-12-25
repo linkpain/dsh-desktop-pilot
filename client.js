@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.2.0'
+    const VERSION = '2.3.1'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -169,7 +169,7 @@ window.__ModuleLoader__.load({
       targetFps: '目标帧率（0 为自适应）',
       sessionLimit: '单次会话上限（分钟）',
       idleDisconnect: '空闲断开（秒）',
-      monitor: '显示器编号（从 0 开始）',
+      monitor: '显示器编号（0 为主屏）',
       emergencyKey: '急停快捷键',
       physicalInterrupt: '物理键鼠输入时让出控制',
       physicalInterruptHint: '检测到键鼠操作后暂停，点击「继续」才会恢复。实时会话仍会共享屏幕。',
@@ -260,7 +260,7 @@ window.__ModuleLoader__.load({
       targetFps: 'Target FPS (0 = adaptive)',
       sessionLimit: 'Session limit (minutes)',
       idleDisconnect: 'Idle disconnect (seconds)',
-      monitor: 'Monitor index (starting at 0)',
+      monitor: 'Monitor index (0 is primary)',
       emergencyKey: 'Emergency stop key',
       physicalInterrupt: 'Yield on physical input',
       physicalInterruptHint: 'Mouse or keyboard input pauses actions until you click Resume. Realtime screen sharing stays on.',
@@ -377,10 +377,12 @@ window.__ModuleLoader__.load({
 .dsh-dp-alert{border-radius:10px;padding:8px 10px;font-size:12px;overflow-wrap:anywhere;background:rgba(224,85,85,.12);border:1px solid rgba(224,85,85,.32);color:var(--dsw-alias-state-error-primary,#e05555)}
 .dsh-dp-confirm{border-radius:10px;padding:9px 10px;font-size:12px;overflow-wrap:anywhere;background:rgba(224,85,85,.08);border:1px solid rgba(224,85,85,.42);display:flex;flex-direction:column;gap:7px}
 .dsh-dp-confirm b{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--dsw-alias-state-error-primary,#e05555)}
+.dsh-dp-confirm.is-guide{background:rgba(62,136,239,.09);border-color:rgba(62,136,239,.48)}
+.dsh-dp-confirm.is-guide b,.dsh-dp-confirm.is-guide .dsh-dp-confirm-actions button.is-deny{color:var(--dsw-alias-label-primary,#eef1f5);border-color:var(--dsw-alias-border-l2,rgba(127,140,160,.4))}
 .dsh-dp-confirm-question{font-size:12.5px;font-weight:550;overflow-wrap:anywhere}
 .dsh-dp-confirm-risk{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa5b5)}
 .dsh-dp-confirm-actions{display:flex;gap:7px}
-.dsh-dp-confirm-actions button{flex:1 1 0;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:8px;padding:7px 9px;font:inherit;font-size:12px;font-weight:650;cursor:pointer;color:var(--dsw-alias-label-primary,#eef1f5);background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.14))}
+.dsh-dp-confirm-actions button{flex:1 1 auto;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:8px;padding:7px 9px;font:inherit;font-size:12px;font-weight:650;cursor:pointer;color:var(--dsw-alias-label-primary,#eef1f5);background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.14))}
 .dsh-dp-confirm-actions button.is-deny{color:var(--dsw-alias-state-error-primary,#e05555);border-color:rgba(224,85,85,.42)}
 .dsh-dp-mainbtn{appearance:none;width:100%;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:10px;padding:8px 10px;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--dsw-alias-label-primary,#eef1f5);background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.14));display:inline-flex;align-items:center;justify-content:center;gap:7px}
 .dsh-dp-mainbtn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1,rgba(127,140,160,.22))}
@@ -1318,7 +1320,7 @@ window.__ModuleLoader__.load({
 
               offlineError ? h('div', { className: 'dsh-dp-alert', role: 'alert' }, offlineError) : null,
               clientError ? h('div', { className: 'dsh-dp-alert', role: 'alert' }, clientError) : null,
-              confirm ? h('div', { className: 'dsh-dp-confirm', role: 'alertdialog', 'aria-label': guiding ? (zh ? '操作引导' : 'Guidance') : TEXT.confirmTitle },
+              confirm ? h('div', { className: guiding ? 'dsh-dp-confirm is-guide' : 'dsh-dp-confirm', role: 'alertdialog', 'aria-label': guiding ? (zh ? '操作引导' : 'Guidance') : TEXT.confirmTitle },
                 h('b', null, guiding ? (zh ? '请你操作 · 不会代你点击或输入' : 'Your turn · Manual input only') : TEXT.confirmTitle),
                 h('div', { className: 'dsh-dp-confirm-question' }, confirm.question || ''),
                 confirm.risk ? h('div', { className: 'dsh-dp-confirm-risk' },
@@ -1382,6 +1384,8 @@ window.__ModuleLoader__.load({
                   onClick: () => { void submitText(typed) }, title: zh ? '执行（Enter）' : 'Run (Enter)',
                 }, TEXT.send)),
 
+              state?.reviews > 0 ? h('div', { className: 'dsh-dp-hint' },
+                zh ? '只读复核 ' + state.reviews + ' 轮' : 'Read-only reviews · ' + state.reviews) : null,
               actions.length > 0 ? h('div', { className: 'dsh-dp-actions' },
                 h('div', { className: 'dsh-dp-hint', style: { fontWeight: 600 } }, TEXT.actions),
                 actions.slice(-4).map((item, index) => h('div', { className: 'dsh-dp-action', key: `${item.step}-${index}` },
@@ -1411,6 +1415,7 @@ window.__ModuleLoader__.load({
     function DesktopPilotSettings(props) {
       const S = SETTINGS_TEXT
       const [data, setData] = useState(null)
+      const [displays, setDisplays] = useState([])
       const [draft, setDraft] = useState(null)
       const [error, setError] = useState('')
       const [notice, setNotice] = useState('')
@@ -1470,7 +1475,23 @@ window.__ModuleLoader__.load({
 
       const models = custom ? remote?.models || [] : catalog?.provider === provider ? catalog?.models || [] : []
       const selectedModel = models.find(item => item.id === draft?.plannerModel?.trim())
+      // Discover screens separately so a cold native helper cannot block
+      // model selection. Older hosts retain the numeric monitor input.
+      useEffect(() => {
+        if (!data?.schema?.displays) return
+        let cancelled = false
+        fetch(API + '/displays', { credentials: 'same-origin', cache: 'no-store' })
+          .then(readJsonResponse)
+          .then(result => { if (!cancelled) setDisplays(Array.isArray(result.displays) ? result.displays : []) })
+          .catch(() => { if (!cancelled) setDisplays([]) })
+        return () => { cancelled = true }
+      }, [data])
+
       const field = (key, value) => {
+        if (key === 'monitor') {
+          setDraft(prev => ({ ...prev, monitor: Number(value), streamingConsent: false }))
+          return
+        }
         if (['plannerFollowDefault', 'plannerCompatible'].includes(key)) resetRemote()
         if (key === 'plannerCompatible') {
           setDraft(prev => ({ ...prev, plannerCompatible: value, plannerModel: '' }))
@@ -1573,6 +1594,13 @@ window.__ModuleLoader__.load({
           onChange: event => field(key, event.target.value),
         }, options.map(option => h('option', { key: option, value: option }, labels[option] || option))))
 
+      const displayLabels = Object.fromEntries(displays.map(d => [d.index, [
+        d.index === 0 ? (zh ? '0 主屏' : '0 Primary') : (zh ? '显示器 ' : 'Display ') + d.index,
+        d.width + '×' + d.height, d.scale + '%',
+      ].join(' · ')]))
+      if (displays.length && !Object.hasOwn(displayLabels, draft.monitor)) {
+        displayLabels[draft.monitor] = draft.monitor + (zh ? '（已断开，请重选）' : ' (disconnected)')
+      }
       const numberField = (key, label, min, max, hint) => h('label', { className: 'dsh-dp-settings-field' },
         h('span', { className: 'dsh-dp-settings-label' }, label),
         h('input', {
@@ -1798,7 +1826,8 @@ window.__ModuleLoader__.load({
             numberField('targetFps', S.targetFps, 0, 5),
             numberField('sessionLimitMinutes', S.sessionLimit, 5, 30),
             numberField('idleDisconnectSeconds', S.idleDisconnect, 30, 300),
-            numberField('monitor', S.monitor, 0, 7),
+            displays.length ? selectField('monitor', S.monitor, Object.keys(displayLabels), displayLabels)
+              : numberField('monitor', S.monitor, 0, 7),
             selectField('emergencyKey', S.emergencyKey, data.schema?.emergencyKeys || ['F9', 'Esc x2'],
               { F9: 'F9', 'Esc x2': 'Esc ×2' })),
           h('div', { className: 'dsh-dp-settings-hint' },

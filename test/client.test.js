@@ -427,3 +427,15 @@ test('primary controls keep readable white labels even with a near-white DSH acc
     assert.ok(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5, state)
   }
 })
+
+test('monitor picker shows DPI and keeps a disconnected selection visible', async () => {
+  const draw = settingsRenderer(async url => ({ ok: true, json: async () => (
+    url.endsWith('/displays') ? { displays: [{ index: 0, width: 2560, height: 1440, scale: 150 }] }
+      : { schema: { displays: true }, settings: { monitor: 2, plannerFollowDefault: true } }
+  ) }))
+  await draw()
+  await draw()
+  const tree = await draw()
+  assert.match(textOf(tree), /2560×1440 · 150%/)
+  assert.match(textOf(tree), /2（已断开，请重选）/)
+})
