@@ -2,6 +2,17 @@
 
 本文件只记录实际执行过的检查，以及仍未被覆盖的部分。「源码已实现」「单元测试通过」「在真实 DSH 中观察到」分开写，不互相替代。
 
+## DSH 插件 v2.1.0
+
+- `npm run check` 通过 9 项包检查与 154 项测试，无跳过。覆盖悬浮入口拖动、边界限制、取消与位置恢复，以及文字模式下的指令提交。另有测试覆盖控件过期、窗口切换、引导取消、计划恢复、延迟刷新、四种自定义接口、跨块 SSE、非流式 JSON、临时错误重试、旧动作丢弃、暂停恢复、麦克风静音、实时接管及其界面控件。
+- 在本机 DSH 桌面版实测，拖动右下角「开始」并松手后按钮移动，面板保持收起。无语音服务时单击直接进入文字模式，没有语音报错或未配置提示。未再次点击即能输入测试字符，随后清空并收起，未提交真实指令。
+- Windows PowerShell 运行 `scripts/check-native.ps1`，使用合成图像检查左上方负坐标、主屏和右侧副屏三种布局中的点击、拖动坐标及遮罩。未对真实显示器发送鼠标操作。
+- Windows PowerShell 下运行原生助手的 `ping`。模拟 UIA 控件验证了目标身份匹配，以及不可写时拒绝后台输入。没有对真实窗口执行输入。
+- 使用本机 DeepSeek Harness CLI 0.4.0-alpha.1、临时 `DSH_HOME` 和独立 Web 配置，在回环地址加载本地打包的插件。未登录时状态接口返回 401。用该临时会话登录后，插件状态、设置、模型目录、写入和清除测试密钥均返回 200。模型目录首次查询为空，未验证真实外部模型列表。
+- 分别模拟 Chat Completions、Responses、Claude Messages 和 Gemini GenerateContent 接口，接收插件发出的测试色块，解码 PNG 并返回识别结果。DSH 专用测试密钥与流式响应链路通过，未使用真实服务商 Key。通过 WebSocket 下发测试指令并拒绝看屏授权后，任务结束，原生助手未启动，模型请求为零。
+- 解包检查 `npm pack --ignore-scripts` 生成的 40 个文件。包内 LICENSE 与仓库原版 MIT 一致，package.json 声明 MIT，包含 `lib/v2/dsh-models.js` 和 `lib/v2/compatible.js`。
+- 待实测：在真实 DSH 中切换两种视觉模型完成任务，在确认期间切换窗口，以及在多显示器环境中核对操作坐标。
+
 ## v2.0.0 M1（2026-12-19）
 
 ### 自动化检查
@@ -212,7 +223,7 @@
 
 ## 2. 真实 DSH 中的安装与加载
 
-- 将 `D:\corsurCode\workDay\me\dsh-desktop-pilot` 作为本地 bundle 安装到 DSH `desktop` profile。插件管理器报告包 `dsh-desktop-pilot@0.1.0` 已启用（`application:"applied"`），profile 中该包是本地 link。
+- 将 `dsh-desktop-pilot` 作为本地 bundle 安装到 DSH `desktop` profile。插件管理器报告包 `dsh-desktop-pilot@0.1.0` 已启用（`application:"applied"`），profile 中该包是本地 link。
 - **HUD 确实在运行中的 DSH 客户端注册并渲染**：通过 Windows UI Automation 只读观察到 `shell.overlay` 里的 `dsh-dp-pill` 按钮「Desktop Pilot」（收起态）。为读取面板内容临时让默认展开后，观察到展开的 `dsh-dp-panel`，以及由同源 `GET /api/dsh-desktop-pilot/status` 成功返回后渲染的「待命」状态文本。
 - 这些观测使用的是运行中的 `DeepSeek Harness.exe` 窗口（只读 UIA/截图，不向它注入输入）。计算环境禁止向 DSH 自己的窗口模拟鼠标键盘，所以 **没有把外部指针点击 HUD 按钮作为验证手段**；界面点击的渲染与事件处理由代码/单元测试覆盖，后端功能区经过下面的真实路由验证。
 - 路由为 `exact` + `auth: 'required'`。验证期间曾临时放宽为匿名并默认展开以便自动化观测；**最终代码已恢复** `required` / 默认收起，并重载后确认不带桌面壳凭据的 `GET /api/dsh-desktop-pilot/status` 返回 HTTP 401，HUD 胶囊仍正常渲染。

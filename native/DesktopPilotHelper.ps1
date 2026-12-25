@@ -55,6 +55,14 @@ public static class DesktopPilotNative
     [DllImport("user32.dll")]
     public static extern IntPtr WindowFromPoint(POINT pt);
 
+    [DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    public static long RootWindow(long hwnd)
+    {
+        return GetAncestor(new IntPtr(hwnd), 2).ToInt64(); // GA_ROOT
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(IntPtr hWnd, StringBuilder text, int maxCount);
 
@@ -461,6 +469,7 @@ public static class DesktopPilotWatcher
     static volatile bool running;
     static readonly object gate = new object();
     static Bitmap latest;
+    static long latestStart;
     static int generation;
     static int width;
     static int height;
@@ -487,12 +496,14 @@ public static class DesktopPilotWatcher
             if (current == index) return screen.Bounds;
             current++;
         }
-        return primary.Bounds;
+        throw new ArgumentOutOfRangeException("index", "Selected monitor is unavailable");
     }
 
     public static void Start(int fps, int monitor)
     {
-        if (running) return;
+        BoundsFor(monitor);
+        if (running && monitorIndex == monitor && targetFps == Math.Max(1, Math.Min(30, fps))) return;
+        if (running) Stop();
         targetFps = Math.Max(1, Math.Min(30, fps));
         monitorIndex = Math.Max(0, monitor);
         lastError = null;
@@ -520,6 +531,23 @@ public static class DesktopPilotWatcher
         }
     }
 
+    // A new capture can have the same content hash as the previous one.
+    public static bool WaitForNextCapture(int timeoutMs)
+    {
+        long requested = Stopwatch.GetTimestamp();
+        Stopwatch elapsed = Stopwatch.StartNew();
+        lock (gate)
+        {
+            while (running && latestStart <= requested)
+            {
+                int remaining = timeoutMs - (int)elapsed.ElapsedMilliseconds;
+                if (remaining <= 0) return false;
+                System.Threading.Monitor.Wait(gate, remaining);
+            }
+            return running;
+        }
+    }
+
     static void Loop()
     {
         while (running)
@@ -528,6 +556,7 @@ public static class DesktopPilotWatcher
             try
             {
                 Rectangle bounds = BoundsFor(monitorIndex);
+                long started = Stopwatch.GetTimestamp();
                 Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
                 using (Graphics graphics = Graphics.FromImage(bitmap))
                 {
@@ -540,6 +569,8 @@ public static class DesktopPilotWatcher
                     if (hash != lastHash) { generation++; lastHash = hash; }
                     if (latest != null) latest.Dispose();
                     latest = bitmap;
+                    latestStart = started;
+                    System.Threading.Monitor.PulseAll(gate);
                     width = bounds.Width;
                     height = bounds.Height;
                 }
@@ -722,7 +753,7 @@ public static class DesktopPilotOverlay
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            Bounds = Screen.PrimaryScreen.Bounds;
+            Bounds = SystemInformation.VirtualScreen;
             BackColor = Color.Lime;
             TransparencyKey = Color.Lime;
             DoubleBuffered = true;
@@ -805,7 +836,7 @@ public static class DesktopPilotOverlay
             active = true;
             timer.Stop();
             int ms = 4000;
-            if (kind == "guide") ms = 6000;
+            if (kind == "guide") ms = 120000;
             else if (kind == "answer") ms = 12000;
             else if (kind == "question") ms = 20000;
             timer.Interval = ms;
@@ -1120,8 +1151,14 @@ function Get-UiInfo {
         }
         catch { }
         if ($password) { $name = '[password field]' }
+        $runtimeId = ''
+        try { $runtimeId = $Element.GetRuntimeId() -join '.' } catch { }
         return @{
             name = $name
+            runtimeId = $runtimeId
+            processId = [int]$Element.Current.ProcessId
+            enabled = [bool]$Element.Current.IsEnabled
+            offscreen = [bool]$Element.Current.IsOffscreen
             role = [string]$Element.Current.ControlType.ProgrammaticName
             automationId = [string]$Element.Current.AutomationId
             bounds = (Get-UiBounds $Element)
@@ -1132,11 +1169,14 @@ function Get-UiInfo {
 }
 
 function Get-ForegroundInfo {
-    $hwnd = [DesktopPilotNative]::GetForegroundWindow()
-    if ($hwnd -eq [IntPtr]::Zero) {
+    return Get-WindowInfo ([long][DesktopPilotNative]::GetForegroundWindow())
+}
+
+function Get-WindowInfo {
+    param([long]$handle)
+    if ($handle -eq 0) {
         return @{ hwnd = 0; title = ''; process = ''; className = '' }
     }
-    $handle = [long]$hwnd
     return @{
         hwnd = $handle
         title = [string][DesktopPilotNative]::WindowTitle($handle)
@@ -1199,8 +1239,59 @@ function Get-PrivacyAssessment {
     return @{ blocked = $false; reason = ''; regions = $regions; window = $info }
 }
 
+function Get-ControlCandidates {
+    param($Screen)
+    $window = Get-ForegroundInfo
+    if (($window.hwnd -eq 0) -or (Test-SensitiveWindow $window.title $window.process)) { return }
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.hwnd)
+    if ($null -eq $root) { return }
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $queue = New-Object System.Collections.Queue
+    $queue.Enqueue($root)
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $visited = 0
+    $found = 0
+    while (($queue.Count -gt 0) -and ($visited -lt 120) -and ($clock.ElapsedMilliseconds -lt 250)) {
+        $item = $walker.GetFirstChild($queue.Dequeue())
+        while (($null -ne $item) -and ($visited -lt 120) -and ($clock.ElapsedMilliseconds -lt 250)) {
+            $visited++
+            $current = $item.Current
+            if ((-not $current.IsOffscreen) -and $current.IsEnabled -and (-not $current.IsPassword)) {
+                $queue.Enqueue($item)
+                $role = $current.ControlType.ProgrammaticName
+                if ($role -match '^ControlType\.(Button|Edit|CheckBox|RadioButton|ComboBox|TabItem|MenuItem|ListItem|Hyperlink|TreeItem)$') {
+                    $box = Get-UiBounds $item
+                    if (($null -ne $box) -and $Screen.Contains([int]$box.x, [int]$box.y) -and
+                        $Screen.Contains([int]($box.x + $box.width - 1), [int]($box.y + $box.height - 1))) {
+                        $info = Get-UiInfo $item
+                        if (($null -ne $info) -and (-not $info.password) -and $info.runtimeId) {
+                            # Names and identifiers stay at the Host for hit testing.
+                            @{ ok = $true; window = $window; element = $info }
+                            $found++
+                            if ($found -ge 32) { return }
+                        }
+                    }
+                }
+            }
+            $item = $walker.GetNextSibling($item)
+        }
+    }
+}
+
+function Convert-FrameCoordinates {
+    param($Request, $Screen)
+    foreach ($suffix in @('', '1', '2')) {
+        $x = 'x' + $suffix
+        $y = 'y' + $suffix
+        if ($Request.PSObject.Properties.Name -contains $x) {
+            $Request.$x = [int]$Request.$x + $Screen.X
+            $Request.$y = [int]$Request.$y + $Screen.Y
+        }
+    }
+}
+
 function Protect-BitmapFile {
-    param([string]$Path, $Regions)
+    param([string]$Path, $Regions, $Screen)
     if (($null -eq $Regions) -or ($Regions.Count -eq 0)) { return }
     $source = [System.Drawing.Bitmap]::FromFile($Path)
     $copy = New-Object System.Drawing.Bitmap($source)
@@ -1210,7 +1301,7 @@ function Protect-BitmapFile {
         $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::Black)
         try {
             foreach ($region in $Regions) {
-                $graphics.FillRectangle($brush, [int]$region.x, [int]$region.y, [int]$region.width, [int]$region.height)
+                $graphics.FillRectangle($brush, [int]($region.x - $Screen.X), [int]($region.y - $Screen.Y), [int]$region.width, [int]$region.height)
             }
         }
         finally {
@@ -1228,6 +1319,7 @@ function Invoke-BackgroundClick {
         return @{ ok = $false; error = 'background mode supports only single left clicks' }
     }
     $element = Get-UiElementAtPoint $X $Y
+    $script:lastBackgroundElement = $element
     $first = $element
     $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
     $attempts = 0
@@ -1317,12 +1409,18 @@ function Scroll-Background {
     return @{ ok = $false; error = 'no scrollable UIA element at this point' }
 }
 
-function Type-Background {
-    param([string]$Text)
+function Get-BackgroundTextTarget {
     $element = $script:lastBackgroundElement
     if ($null -eq $element) {
         try { $element = [System.Windows.Automation.AutomationElement]::FocusedElement } catch { $element = $null }
     }
+    return $element
+}
+
+function Type-Background {
+    param([string]$Text)
+    $element = Get-BackgroundTextTarget
+    $script:lastBackgroundElement = $null
     if ($null -ne $element) {
         try {
             $pattern = $null
@@ -1333,10 +1431,7 @@ function Type-Background {
         }
         catch { }
     }
-    Mark-AiInput
-    [DesktopPilotNative]::SendText($Text)
-    Mark-AiInput
-    return @{ ok = $true; background = $true; method = 'keyboard' }
+    return @{ ok = $false; error = 'Background text target does not support ValuePattern. No keyboard input was sent.' }
 }
 
 function Merge-Reply {
@@ -1354,12 +1449,16 @@ while ($true) {
         $req = $line | ConvertFrom-Json
         $id = $req.id
         $cmd = [string]$req.cmd
+        if ($cmd -in @('move','click','drag','scroll','uia.info','uia.controls','overlay.show','frame')) {
+            $screenBounds = [DesktopPilotWatcher]::BoundsFor([DesktopPilotWatcher]::Monitor)
+            Convert-FrameCoordinates $req $screenBounds
+        }
         switch ($cmd) {
             'ping' {
                 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
                 $cursor = [System.Windows.Forms.Cursor]::Position
                 $screens = @()
-                foreach ($screen in [System.Windows.Forms.Screen]::AllScreens) {
+                foreach ($screen in (@([System.Windows.Forms.Screen]::PrimaryScreen) + @([System.Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary }))) {
                     $screens += @{
                         x = $screen.Bounds.X; y = $screen.Bounds.Y;
                         width = $screen.Bounds.Width; height = $screen.Bounds.Height;
@@ -1389,6 +1488,7 @@ while ($true) {
                 Write-Reply @{ id = $id; ok = $true; pressed = [DesktopPilotNative]::StopPressed(); userInput = $userInput }
             }
             'watch.start' {
+                $script:lastBackgroundElement = $null
                 $fps = 8
                 if ($req.PSObject.Properties.Name -contains 'fps') { $fps = [int]$req.fps }
                 $monitor = 0
@@ -1402,10 +1502,16 @@ while ($true) {
                 }
             }
             'watch.stop' {
+                $script:lastBackgroundElement = $null
                 [DesktopPilotWatcher]::Stop()
                 Write-Reply @{ id = $id; ok = $true; running = $false }
             }
             'frame' {
+                if (($req.PSObject.Properties.Name -contains 'afterAction') -and $req.afterAction) {
+                    if (-not [DesktopPilotWatcher]::WaitForNextCapture(2000)) {
+                        throw 'No fresh capture after action'
+                    }
+                }
                 $since = -1
                 if ($req.PSObject.Properties.Name -contains 'since') { $since = [int]$req.since }
                 $force = $false
@@ -1443,14 +1549,14 @@ while ($true) {
                     $savedGeneration = [DesktopPilotWatcher]::SaveLatest($file)
                     $redacted = $false
                     if (($null -ne $privacy.regions) -and ($privacy.regions.Count -gt 0)) {
-                        Protect-BitmapFile $file $privacy.regions
+                        Protect-BitmapFile $file $privacy.regions $screenBounds
                         $redacted = $true
                     }
                     Write-Reply @{
                         id = $id; ok = $true; changed = $true; generation = $savedGeneration;
                         path = $file; mime = 'image/jpeg'; width = $w; height = $h;
-                        redacted = $redacted;
-                        cursor = @{ x = $cursor.X; y = $cursor.Y }
+                        redacted = $redacted; foregroundHwnd = $privacy.window.hwnd;
+                        cursor = @{ x = ($cursor.X - $screenBounds.X); y = ($cursor.Y - $screenBounds.Y) }
                     }
                 }
                 else {
@@ -1490,7 +1596,7 @@ while ($true) {
                     }
                     $redacted = $false
                     if (($null -ne $privacy.regions) -and ($privacy.regions.Count -gt 0)) {
-                        Protect-BitmapFile $file $privacy.regions
+                        Protect-BitmapFile $file $privacy.regions $bounds
                         $redacted = $true
                     }
                     Write-Reply @{
@@ -1591,6 +1697,7 @@ while ($true) {
                 }
             }
             'key' {
+                $script:lastBackgroundElement = $null
                 $mode = Get-RequestMode $req
                 if (($mode -eq 'guide') -or ($mode -eq 'dry-run')) {
                     Write-Reply @{ id = $id; ok = $true; skipped = $true; mode = $mode }
@@ -1619,17 +1726,41 @@ while ($true) {
             'privacy.status' {
                 Write-Reply @{ id = $id; ok = $true; apps = $script:sensitiveApps.Count; redactPasswords = [bool]$script:redactPasswords }
             }
+            'window.current' {
+                Write-Reply @{ id = $id; ok = $true; hwnd = [long][DesktopPilotNative]::GetForegroundWindow() }
+            }
+            'uia.controls' {
+                $candidates = @(Get-ControlCandidates $screenBounds)
+                Write-Reply @{ id = $id; ok = $true; controls = $candidates; origin = @{ x = $screenBounds.X; y = $screenBounds.Y } }
+            }
             'uia.info' {
                 $hasPoint = ($req.PSObject.Properties.Name -contains 'x') -and ($req.PSObject.Properties.Name -contains 'y')
                 $px = if ($hasPoint) { [int]$req.x } else { $null }
                 $py = if ($hasPoint) { [int]$req.y } else { $null }
                 if ($hasPoint) {
                     $element = Get-UiElementAtPoint $px $py
+                    $handle = [DesktopPilotNative]::RootWindow([DesktopPilotNative]::HwndAt($px, $py))
+                    $window = Get-WindowInfo $handle
+                }
+                elseif (($req.PSObject.Properties.Name -contains 'backgroundText') -and $req.backgroundText) {
+                    $element = Get-BackgroundTextTarget
+                    $window = Get-ForegroundInfo
+                    try {
+                        $target = $element
+                        while ($null -ne $target) {
+                            $handle = [long]$target.Current.NativeWindowHandle
+                            if ($handle -ne 0) {
+                                $window = Get-WindowInfo ([DesktopPilotNative]::RootWindow($handle))
+                                break
+                            }
+                            $target = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($target)
+                        }
+                    } catch { }
                 }
                 else {
                     try { $element = [System.Windows.Automation.AutomationElement]::FocusedElement } catch { $element = $null }
+                    $window = Get-ForegroundInfo
                 }
-                $window = Get-ForegroundInfo
                 Write-Reply @{
                     id = $id; ok = $true; point = if ($hasPoint) { @{ x = $px; y = $py } } else { $null };
                     element = (Get-UiInfo $element); bounds = (Get-UiBounds $element); window = $window
@@ -1660,6 +1791,15 @@ while ($true) {
                     if (($tw -le 0) -or ($th -le 0)) { $hasTarget = $false }
                 }
                 $step = if ($req.PSObject.Properties.Name -contains 'step') { [int]$req.step } else { 0 }
+                $virtual = [System.Windows.Forms.SystemInformation]::VirtualScreen
+                $toX += $screenBounds.X
+                $toY += $screenBounds.Y
+                $px -= $virtual.X
+                $py -= $virtual.Y
+                $toX -= $virtual.X
+                $toY -= $virtual.Y
+                $tx -= $virtual.X
+                $ty -= $virtual.Y
                 [DesktopPilotOverlay]::Show($kind, $label, $text, $mode, $action, $px, $py, $toX, $toY, $step, $tx, $ty, $tw, $th, [bool]$hasPoint, [bool]$hasTarget, [bool]$hasTo)
                 Write-Reply @{ id = $id; ok = $true; shown = [bool][DesktopPilotOverlay]::IsActive(); ready = [bool][DesktopPilotOverlay]::IsReady(); kind = $kind }
             }

@@ -58,6 +58,53 @@ function createHost() {
   return { ctx, routes, upgrades, disposers, credentials, secrets }
 }
 
+test('DSH catalog returns only model metadata, validates IDs and resets consent on a route change', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dp-catalog-'))
+  const host = createHost()
+  host.ctx.agentDefaultModel = { currentSelection: () => ({ provider: 'a', model: 'v', token: 'hidden' }) }
+  host.ctx.llm = {
+    listProviders: () => [{ id: 'a', name: 'Local', key: 'hidden' }],
+    async listModels() {
+      return [
+        { provider: 'a', id: 'v', inputModalities: ['text', 'image'], secret: 'hidden' },
+        { provider: 'a', id: 't', inputModalities: ['text'] },
+        { provider: 'a', id: 'u' },
+        { provider: 'b', id: 'wrong' },
+      ]
+    },
+  }
+  apply(host.ctx, { env: {}, settingsPath: join(dir, 'settings.json'), usagePath: join(dir, 'usage.json') })
+  async function call(path, body, status = 200) {
+    const route = host.routes.get('/api/dsh-desktop-pilot/' + path)
+    assert.equal(route.auth, 'required')
+    const response = createResponse()
+    await route.handler(request(body ? 'POST' : 'GET', body), response)
+    assert.equal(response.status, status)
+    assert.doesNotMatch(response.body, /hidden/)
+    return JSON.parse(response.body)
+  }
+  try {
+    const initial = await call('settings')
+    assert.deepEqual(initial.defaultPlanner, { provider: 'a', model: 'v' })
+    assert.deepEqual(initial.plannerProviders, [{ id: 'a', name: 'Local' }])
+    await call('models', { provider: 'missing' }, 400)
+    const result = await call('models', { provider: 'a' })
+    assert.deepEqual(result.models.map(m => [m.id, m.image]), [['v', true], ['t', false], ['u', null]])
+    host.ctx.llm.listModels = async () => { throw new Error('hidden') }
+    await call('models', { provider: 'a' }, 502)
+    await call('settings', { plannerFollowDefault: false }, 400)
+    await call('settings', { streamingConsent: true })
+    const custom = await call('settings', { plannerFollowDefault: false, plannerProvider: 'a', plannerModel: 'manual' })
+    assert.equal(custom.settings.streamingConsent, false)
+    assert.equal(custom.settings.plannerModel, 'manual')
+    delete host.ctx.llm.listProviders
+    assert.deepEqual((await call('settings')).plannerProviders, [])
+  } finally {
+    for (const dispose of host.disposers.reverse()) await dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('M5 host settings, credential and usage routes integrate without exposing secrets', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dp-host-'))
   const settingsPath = join(dir, 'settings.json')
@@ -125,6 +172,50 @@ test('M5 host settings, credential and usage routes integrate without exposing s
     await settingsRoute.handler(request('DELETE'), res)
     assert.equal(res.status, 405)
     assert.equal(res.headers.allow, 'GET, POST')
+  } finally {
+    for (const dispose of host.disposers.reverse()) await dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+
+test('custom endpoint validation, key isolation and stale requests at authenticated host boundary', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dp-compat-'))
+  const host = createHost()
+  const settingsPath = join(dir, 'settings.json')
+  const calls = []
+  apply(host.ctx, { env: {}, settingsPath, usagePath: join(dir, 'usage.json'), engine: {
+    async fetchImpl(url, init) {
+      calls.push({ url, authorization: init.headers.Authorization })
+      return Response.json({ choices: [{ message: { content: '{}' } }] })
+    },
+  } })
+  async function call(route, body, status = 200) {
+    const res = createResponse()
+    await host.routes.get('/api/dsh-desktop-pilot/' + route).handler(request('POST', body), res)
+    assert.equal(res.status, status)
+    assert.doesNotMatch(res.body, /local-test-secret/)
+    return JSON.parse(res.body)
+  }
+  const base = { plannerCompatible: true, plannerFollowDefault: false, plannerModel: 'foo' }
+  try {
+    await call('settings', { ...base, plannerEndpoint: 'http://example.com' }, 400)
+    await call('settings', { ...base, plannerEndpoint: 'https://example.com/?key=local-test-secret' }, 400)
+    const data = await call('settings', { ...base, plannerEndpoint: 'https://one.example' })
+    const endpoint = data.settings.plannerEndpoint
+    await call('api-key', { provider: 'compatible', endpoint, apiKey: 'local-test-secret' })
+    assert.doesNotMatch(readFileSync(settingsPath, 'utf8'), /local-test-secret/)
+    const probe = await call('probe', { endpoint, model: 'foo' })
+    assert.equal(probe.matched, false)
+    assert.equal(calls[0].authorization, 'Bearer local-test-secret')
+    const next = await call('settings', { plannerEndpoint: 'https://two.example' })
+    await call('probe', { endpoint, model: 'foo' }, 409)
+    await call('api-key', { provider: 'compatible', endpoint, clear: true }, 409)
+    await call('probe', { endpoint: next.settings.plannerEndpoint, model: 'foo' })
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1].authorization, undefined)
+    await call('pause', { runId: 'missing' }, 409)
+    await call('resume', { runId: 'missing' }, 409)
   } finally {
     for (const dispose of host.disposers.reverse()) await dispose()
     rmSync(dir, { recursive: true, force: true })

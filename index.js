@@ -7,6 +7,9 @@ import { dirname, join } from 'node:path'
 import { HelperClient } from './lib/helper-client.js'
 import { acceptWebSocketUpgrade } from './lib/v2/ws-server.js'
 import { createV2Engine } from './lib/v2/engine.js'
+import { currentModel, listProviders, listModels, plannerModel } from './lib/v2/dsh-models.js'
+import { credentialName, endpointOf, probeCompatible } from './lib/v2/compatible.js'
+import { PROTOCOLS, validGeminiModel } from './lib/v2/model-protocols.js'
 import { resolveSttProvider } from './lib/v2/stt.js'
 import { createVoiceBus } from './lib/v2/voice.js'
 import { resolveRealtimeConfig } from './lib/v2/realtime/config.js'
@@ -17,6 +20,7 @@ import {
   MODES,
   REALTIME_BACKENDS,
   EMERGENCY_KEYS,
+  normalizeSettings,
   createSettingsStore,
   resolveCredential,
   credentialInfo,
@@ -535,7 +539,9 @@ export function apply(ctx, options = {}) {
   }
 
   async function credentialsPayload() {
+    const selection = plannerModel(ctx, settingsStore.get())
     return {
+      ...(selection?.endpoint ? { compatible: await credentialInfo(ctx, credentialName(selection.endpoint, selection.protocol), {}) } : {}),
       gemini: await credentialInfo(ctx, 'GEMINI_API_KEY', env),
       openai: await credentialInfo(ctx, 'OPENAI_API_KEY', env),
     }
@@ -546,6 +552,8 @@ export function apply(ctx, options = {}) {
     return {
       ok: true,
       settings: current,
+      defaultPlanner: currentModel(ctx),
+      plannerProviders: await listProviders(ctx.llm),
       defaults: settingsStore.defaults,
       schema: { modes: MODES, brainModes: BRAIN_MODES, realtimeBackends: REALTIME_BACKENDS, emergencyKeys: EMERGENCY_KEYS },
       credentials: await credentialsPayload(),
@@ -562,7 +570,12 @@ export function apply(ctx, options = {}) {
       try { client.sendJson(event) } catch { /* the close handler removes dead clients */ }
     }
   }
-  const unsubscribe = engine.subscribe(broadcast)
+  const unsubscribe = engine.subscribe(event => {
+    broadcast(event)
+    if (event.type === 'task.updated' && event.data.state.phase === 'paused' && !event.data.state.finishedAt) {
+      void voice.stopAll('pause').catch(() => logger.warn?.('[dsh-desktop-pilot] pause: voice shutdown failed'))
+    }
+  })
   const makeEvent = (type, data = {}) => ({
     type,
     id: randomUUID(),
@@ -571,6 +584,11 @@ export function apply(ctx, options = {}) {
     epoch: engine.snapshot().epoch,
     data,
   })
+
+  function stopAll() {
+    engine.stop('user')
+    return voice.stopAll('user')
+  }
 
   function handleClientEvent(connection, raw) {
     let message
@@ -604,6 +622,8 @@ export function apply(ctx, options = {}) {
           if (native && rt.connected) {
             void realtime.sendText(text)
             connection.sendJson(makeEvent('command.accepted', { runId: null, engine: 'realtime' }))
+          } else if (rt.active) {
+            throw httpError(409, '实时会话正在连接，请等待或先停止会话')
           } else {
             const result = engine.startCommand(text)
             connection.sendJson(makeEvent('command.accepted', { runId: result.runId, engine: 'planner' }))
@@ -612,8 +632,8 @@ export function apply(ctx, options = {}) {
         }
         case 'input.cancel':
         case 'stop':
-          engine.stop('user')
-          connection.sendJson(makeEvent('ack', { type: message.type }))
+          void stopAll().then(() => connection.sendJson(makeEvent('ack', { type: message.type })))
+            .catch(error => logger.warn?.('[dsh-desktop-pilot] stop failed:', errorText(error)))
           break
         case 'ping':
           connection.sendJson(makeEvent('pong', {}))
@@ -622,10 +642,11 @@ export function apply(ctx, options = {}) {
           connection.sendJson(makeEvent('ack', {
             type: message.type,
             id: typeof data.id === 'string' ? data.id : '',
-            accepted: engine.confirmAnswer(data.id, Boolean(data.approved), data.note),
+            accepted: engine.confirmAnswer(data.id, data.approved, data.note),
           }))
           break
         case 'voice.start':
+        case 'voice.mute':
         case 'voice.stop':
         case 'voice.cancel':
           void voice.handleClientEvent(connection, message).catch(error => {
@@ -670,12 +691,43 @@ export function apply(ctx, options = {}) {
           const body = await readJsonBody(req)
           if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, '设置内容必须是 JSON 对象')
           const patch = body.settings && typeof body.settings === 'object' && !Array.isArray(body.settings) ? body.settings : body
-          for (const key of ['apiKey', 'geminiApiKey', 'openaiApiKey', 'GEMINI_API_KEY', 'OPENAI_API_KEY']) {
+          for (const key of ['apiKey', 'plannerApiKey', 'geminiApiKey', 'openaiApiKey', 'GEMINI_API_KEY', 'OPENAI_API_KEY']) {
             if (Object.prototype.hasOwnProperty.call(patch, key)) {
               throw httpError(400, 'API Key 请通过 /api/dsh-desktop-pilot/api-key 单独保存')
             }
           }
-          const next = settingsStore.update(patch)
+          const previous = settingsStore.get()
+          const proposed = normalizeSettings(patch, previous)
+          for (const key of ['plannerProvider', 'plannerModel']) {
+            if (key in patch && (typeof patch[key] !== 'string' || patch[key].trim().length > 256)) {
+              throw httpError(400, '服务商和模型 ID 必须为不超过 256 个字符的文本')
+            }
+          }
+          const custom = !proposed.plannerFollowDefault && proposed.plannerCompatible
+          if ('plannerProtocol' in patch && !PROTOCOLS.includes(patch.plannerProtocol)) throw httpError(400, '不支持的模型协议')
+          if (custom && proposed.plannerProtocol === 'gemini' && !validGeminiModel(proposed.plannerModel)) {
+            throw httpError(400, '请填写 Gemini 模型 ID，不要添加地址或参数')
+          }
+          if (proposed.plannerEndpoint || custom) {
+            try { proposed.plannerEndpoint = endpointOf(patch.plannerEndpoint ?? proposed.plannerEndpoint, proposed.plannerProtocol) }
+            catch (error) { throw httpError(400, error.message) }
+          }
+          if (!proposed.plannerFollowDefault && ((!custom && !proposed.plannerProvider) || !proposed.plannerModel)) {
+            throw httpError(400, '请填写服务商和模型 ID，或选择跟随 DSH 默认模型')
+          }
+          if ((engine.activeRun || realtime.status().active) && (proposed.mode !== previous.mode || proposed.monitor !== previous.monitor ||
+              proposed.controlHints !== previous.controlHints ||
+              proposed.streamingConsent !== previous.streamingConsent || proposed.physicalInputInterrupt !== previous.physicalInputInterrupt)) {
+            throw httpError(409, '请先停止当前任务，再更改执行、安全或显示器设置')
+          }
+          const modelChanged = proposed.plannerFollowDefault !== previous.plannerFollowDefault ||
+            proposed.plannerProtocol !== previous.plannerProtocol ||
+            proposed.plannerCompatible !== previous.plannerCompatible || proposed.plannerEndpoint !== previous.plannerEndpoint ||
+            (!proposed.plannerFollowDefault && (proposed.plannerProvider !== previous.plannerProvider ||
+              proposed.plannerModel !== previous.plannerModel))
+          if (modelChanged && (engine.confirming || engine.activeRun)) throw httpError(409, '请先处理当前任务，再切换模型')
+          if (modelChanged) proposed.streamingConsent = false
+          const next = settingsStore.update(proposed)
           engine.applySettings(next)
           await refreshRealtime()
           sendJson(res, 200, await settingsPayload())
@@ -686,20 +738,56 @@ export function apply(ctx, options = {}) {
       },
     },
     {
+      path: '/api/dsh-desktop-pilot/models',
+      method: 'POST',
+      async handle(req, res) {
+        const body = await readJsonBody(req)
+        const provider = body?.provider
+        const providers = await listProviders(ctx.llm)
+        if (!providers.some(item => item.id === provider)) throw httpError(400, '请先选择已注册的 DSH 服务商')
+        let models
+        try { models = await listModels(ctx.llm, provider) }
+        catch { throw httpError(502, '无法读取模型目录，可手动填写模型 ID') }
+        sendJson(res, 200, { ok: true, provider, models })
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/probe',
+      method: 'POST',
+      async handle(req, res) {
+        const body = await readJsonBody(req)
+        const selection = plannerModel(ctx, settingsStore.get())
+        if (!selection?.endpoint || selection.endpoint !== body?.endpoint || selection.model !== body?.model ||
+            (body?.protocol ?? 'chat') !== selection.protocol) {
+          throw httpError(409, '请先保存并核对兼容接口地址和模型')
+        }
+        try {
+          const result = await probeCompatible(ctx, selection, options.engine?.fetchImpl)
+          sendJson(res, 200, { ok: true, ...result })
+        } catch (error) { throw httpError(502, errorText(error)) }
+      },
+    },
+    {
       path: '/api/dsh-desktop-pilot/api-key',
       method: 'POST',
       async handle(req, res) {
         const body = await readJsonBody(req)
-        const provider = body?.provider === 'openai' ? 'openai' : body?.provider === 'gemini' ? 'gemini' : ''
-        if (!provider) throw httpError(400, 'provider 必须是 gemini 或 openai')
-        const name = provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY'
+        const provider = body?.provider
+        if (!['gemini', 'openai', 'compatible'].includes(provider)) throw httpError(400, '未知的密钥服务商')
+        const selection = plannerModel(ctx, settingsStore.get())
+        if (provider === 'compatible' && (!selection?.endpoint || body.endpoint !== selection.endpoint ||
+            (body.protocol ?? 'chat') !== selection.protocol || engine.activeRun)) {
+          throw httpError(409, '请结束任务并保存兼容接口设置后再配置密钥')
+        }
+        const name = provider === 'compatible' ? credentialName(selection.endpoint, selection.protocol)
+          : provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY'
         try {
           if (body.clear === true) await clearCredential(ctx, name)
           else await setCredential(ctx, name, body.apiKey)
         } catch (error) {
-          throw httpError(400, errorText(error))
+          throw httpError(400, '无法更新 API Key，请检查 DSH 凭据服务和密钥内容')
         }
-        await refreshRealtime()
+        if (provider !== 'compatible') await refreshRealtime()
         sendJson(res, 200, { ok: true, credentials: await credentialsPayload(), realtime: realtime.status() })
       },
     },
@@ -721,8 +809,34 @@ export function apply(ctx, options = {}) {
       method: 'POST',
       async handle(req, res) {
         const body = await readJsonBody(req)
+        if (realtime.status().active) throw httpError(409, '请先结束实时会话，再启动 Planner')
         const result = engine.startCommand(body.text)
         sendJson(res, 200, { ok: true, ...result })
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/pause',
+      method: 'POST',
+      async handle(req, res) {
+        const body = await readJsonBody(req)
+        if (body?.realtimeId) {
+          if (!realtime.pauseActions?.(body.realtimeId)) throw httpError(409, '实时会话已变化，请刷新状态')
+        } else engine.pause(body?.runId)
+        sendJson(res, 200, { ok: true })
+      },
+    },
+    {
+      path: '/api/dsh-desktop-pilot/resume',
+      method: 'POST',
+      async handle(req, res) {
+        const body = await readJsonBody(req)
+        if (body?.realtimeId) {
+          if (!await realtime.resumeActions?.(body.realtimeId)) throw httpError(409, '无法恢复实时操作，请检查会话和屏幕状态')
+          sendJson(res, 200, { ok: true })
+          return
+        }
+        if (realtime.status().active) throw httpError(409, '请先结束实时会话')
+        sendJson(res, 200, { ok: true, ...engine.resume(body?.runId) })
       },
     },
     {
@@ -730,7 +844,7 @@ export function apply(ctx, options = {}) {
       method: 'POST',
       async handle(req, res) {
         await readJsonBody(req).catch(() => ({}))
-        engine.stop('user')
+        await stopAll()
         sendJson(res, 200, { ok: true })
       },
     },
@@ -786,7 +900,6 @@ export function apply(ctx, options = {}) {
   ctx.effect(() => async () => {
     unsubscribe()
     await voice.dispose()
-    try { await realtime.stop?.('dispose') } catch { /* ignore */ }
     for (const client of clients) {
       try { client.close(1001, 'plugin disposed') } catch { /* ignore */ }
     }

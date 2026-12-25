@@ -255,6 +255,31 @@ test('push-to-talk finalizes on release; continuous stop without finalize discar
   }
 })
 
+test('stop drops continuous STT results even after speech-end detached the utterance', async () => {
+  const gate = deferred()
+  const engine = createFakeEngine()
+  let signal
+  const stt = createStreamingStt({ delay: gate.promise, onFinish(s) { signal = s } })
+  const voice = createVoiceBus({ engine, stt, vad: { startMs: 40, endMs: 40 } })
+  const connection = {}
+  try {
+    await voice.handleClientEvent(connection, { type: 'voice.start' })
+    for (const [seq, level] of [12000, 12000, 12000, 0, 0].entries()) {
+      voice.handleAudio(connection, frameFor(pcmChunk(20, level), seq))
+    }
+    assert.equal(stt.stats.finishes, 1)
+    await voice.handleClientEvent(connection, { type: 'voice.stop', data: { finalize: false } })
+    gate.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(engine.commands, [])
+    assert.equal(engine.events('transcript.final').length, 0)
+    assert.equal(signal.aborted, true)
+  } finally {
+    gate.resolve()
+    await voice.dispose()
+  }
+})
+
 test('voice.start reports that no speech service is available', async () => {
   const engine = createFakeEngine()
   const voice = createVoiceBus({ engine, stt: null })
@@ -268,4 +293,23 @@ test('voice.start reports that no speech service is available', async () => {
   } finally {
     await voice.dispose()
   }
+})
+
+
+test('muting cancels in-progress speech recognition and clears pending audio', async () => {
+  const stt = createStreamingStt()
+  const engine = createFakeEngine()
+  const voice = createVoiceBus({ engine, stt })
+  const connection = {}
+  try {
+    await voice.handleClientEvent(connection, { type: 'voice.start', data: { sessionSeq: 1 } })
+    for (let i = 0; i < 20; i++) voice.handleAudio(connection, frameFor(pcmChunk(), i))
+    assert.equal(stt.stats.sessions, 1)
+    await voice.handleClientEvent(connection, { type: 'voice.mute', data: { sessionSeq: 1, muted: true } })
+    for (let i = 20; i < 60; i++) voice.handleAudio(connection, frameFor(pcmChunk(), i))
+    assert.equal(stt.stats.cancels, 1)
+    assert.equal(stt.stats.sessions, 1)
+    assert.deepEqual(engine.commands, [])
+    assert.equal(voice.status().listening, false)
+  } finally { await voice.dispose() }
 })

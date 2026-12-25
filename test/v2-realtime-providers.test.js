@@ -41,6 +41,20 @@ function listen(provider) {
   return events
 }
 
+test('closing during socket handshake cancels readiness and prevents a late setup', async () => {
+  const socket = new FakeSocket()
+  let release
+  socket.connect = () => new Promise(resolve => { release = resolve })
+  const provider = new OpenAIRealtimeProvider({ apiKey: 'test', createSocket: () => socket })
+  const connecting = provider.connect()
+  await provider.close()
+  await assert.rejects(connecting, /已关闭/)
+  release()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(socket.sent, [])
+  assert.equal(provider.connected, false)
+})
+
 test('Gemini Live provider builds setup/audio/frame/tool messages and normalizes server events', async () => {
   const fake = new FakeSocket()
   let captured

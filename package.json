@@ -1,6 +1,6 @@
 {
   "name": "dsh-desktop-pilot",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Voice-guided Windows desktop control for DeepSeek Harness, with live screen checks, an on-page HUD and an emergency stop.",
   "license": "MIT",
   "author": "linkpain",

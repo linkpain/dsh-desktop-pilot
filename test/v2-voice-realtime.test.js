@@ -54,6 +54,26 @@ test('VoiceBus routes microphone audio to the Realtime backend instead of STT', 
   }
 })
 
+test('stopping or disconnecting during Realtime startup never revives listening', async () => {
+  for (const how of ['voice.stop', 'disconnect']) {
+    let finish
+    const realtime = createRealtime({ start() { return new Promise(resolve => { finish = resolve }) } })
+    const { voice } = makeBus(realtime)
+    const connection = {}
+    try {
+      const starting = voice.handleClientEvent(connection, { type: 'voice.start' })
+      if (how === 'disconnect') voice.disconnect(connection)
+      else await voice.handleClientEvent(connection, { type: how })
+      finish()
+      await starting
+      assert.equal(voice.status().listening, false)
+      assert.equal(realtime.stopped, 1)
+    } finally {
+      await voice.dispose()
+    }
+  }
+})
+
 test('VoiceBus reports a failed Realtime connection without starting a voice session', async () => {
   const realtime = createRealtime({ startError: new Error('no key') })
   const { voice, published } = makeBus(realtime)
@@ -136,4 +156,26 @@ test('Native mode reports STT fallback when Realtime is unavailable', async () =
   } finally {
     await voice.dispose()
   }
+})
+
+
+test('microphone mute is session-specific and stops audio forwarding without ending Realtime', async () => {
+  const realtime = createRealtime()
+  const { voice } = makeBus(realtime)
+  const conn = {}
+  try {
+    const mute = (muted, sessionSeq) => voice.handleClientEvent(conn, { type: 'voice.mute', data: { muted, sessionSeq } })
+    const frame = encodeMediaFrame({ kind: 2, sessionSeq: 4, frameSeq: 0, timestamp: 0, payload: Buffer.from([2, 1]) })
+    await voice.handleClientEvent(conn, { type: 'voice.start', data: { sessionSeq: 4 } })
+    await mute(true, 4)
+    await mute(false, 2)
+    voice.handleAudio(conn, frame)
+    assert.equal(realtime.audio.length, 0)
+    assert.equal(voice.status().muted, true)
+    assert.equal(realtime.stopped, 0)
+    await mute(false, 4)
+    voice.handleAudio(conn, frame)
+    assert.equal(realtime.audio.length, 1)
+    assert.equal(voice.status().listening, true)
+  } finally { await voice.dispose() }
 })

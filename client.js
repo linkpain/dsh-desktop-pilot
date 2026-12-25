@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.0.1'
+    const VERSION = '2.1.0'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
       done: '本轮结束',
       error: '出错了',
       stop: '停止',
-      stopTitle: '停止当前任务（也可以随时按 F9 急停）',
+      stopTitle: '停止当前任务和语音会话',
       stopShort: '停止',
       offline: '后台暂时不可用。请稍等一下，或重新启用插件后再试。',
       busyServer: '无法连接 Desktop Pilot 后台',
@@ -44,7 +44,9 @@ window.__ModuleLoader__.load({
       micUploading: '正在识别语音…',
       micHint: '持续聆听时直接说话即可下指令；再次说话会打断当前任务。',
       micBatchHint: '当前语音识别是整段识别：说完后才会转写并开始执行。',
-      micUnavailable: '当前没有可用的语音识别服务，请直接打字下指令。',
+      textMode: '文字模式',
+      typeCommand: '输入指令，例如：帮我打开设置',
+      dragHint: '按住拖动可调整位置',
       micNeedsConnection: '语音需要实时连接，正在重连，请稍后再试。',
       pttStart: '按住说话',
       pttRelease: '松开发送',
@@ -59,7 +61,7 @@ window.__ModuleLoader__.load({
       transcript: '你说',
       summary: '总结',
       actions: '已经做了',
-      footer: 'F9 急停 · 只操作主屏幕 · 截图作为 DSH 附件保存',
+      footer: '急停',
       model: '看屏模型',
       noSpeech: '没有识别到内容，请再说一次，或者直接打字。',
       micDenied: '没有麦克风权限。请在系统或应用设置里允许 DSH 使用麦克风，或者直接打字。',
@@ -69,7 +71,7 @@ window.__ModuleLoader__.load({
       micEmpty: '没有录到声音，请靠近麦克风再说一次，或者直接打字。',
       micFailed: '语音识别没有成功。可以重试，或者直接打字下指令。',
       commandTimeout: '提交指令超时了。请重新打开面板查看状态，确认没有在运行后再试。',
-      stopTimeout: '停止请求超时了。请再点一次「停止」，或按 F9 急停。',
+      stopTimeout: '控制请求超时，请检查任务状态，必要时使用已设置的急停键。',
       statusRunning: '运行中',
       step: '步',
       emptyLog: '还没有动作。给出指令后，这里会显示它做了什么。',
@@ -92,7 +94,7 @@ window.__ModuleLoader__.load({
       done: 'Run finished',
       error: 'Something went wrong',
       stop: 'Stop',
-      stopTitle: 'Stop the current run (or press F9 at any time)',
+      stopTitle: 'Stop the current task and voice session',
       stopShort: 'Stop',
       offline: 'The background helper is unavailable. Wait a moment, or re-enable the plugin and try again.',
       busyServer: 'Cannot reach the Desktop Pilot background',
@@ -103,7 +105,9 @@ window.__ModuleLoader__.load({
       micUploading: 'Transcribing…',
       micHint: 'Speak while listening continuously; speaking again interrupts the current run.',
       micBatchHint: 'Speech recognition is utterance-based here: it transcribes after you finish speaking.',
-      micUnavailable: 'No speech recognition service is available. Type your command instead.',
+      textMode: 'Text mode',
+      typeCommand: 'Type a command, e.g. Open Settings',
+      dragHint: 'Drag to reposition',
       micNeedsConnection: 'Voice needs the live connection; reconnecting, try again shortly.',
       pttStart: 'Hold to talk',
       pttRelease: 'Release to send',
@@ -118,7 +122,7 @@ window.__ModuleLoader__.load({
       transcript: 'You said',
       summary: 'Summary',
       actions: 'Actions taken',
-      footer: 'F9 stops instantly · primary screen only · screenshots are kept as DSH attachments',
+      footer: 'Emergency stop',
       model: 'Vision model',
       noSpeech: 'No speech was recognized. Try again, or type the command.',
       micDenied: 'Microphone permission was denied. Allow DSH to use the microphone in system/app settings, or type the command.',
@@ -128,7 +132,7 @@ window.__ModuleLoader__.load({
       micEmpty: 'No audio was captured. Move closer to the microphone, or type the command.',
       micFailed: 'Speech recognition did not complete. Try again, or type the command.',
       commandTimeout: 'Submitting the command timed out. Reopen the panel to check its state before trying again.',
-      stopTimeout: 'The stop request timed out. Press Stop again, or press F9 to stop immediately.',
+      stopTimeout: 'Control request timed out. Check task status and use the emergency key if needed.',
       statusRunning: 'Running',
       step: 'step',
       emptyLog: 'No actions yet. Once you give a command, its steps show up here.',
@@ -168,12 +172,19 @@ window.__ModuleLoader__.load({
       monitor: '显示器编号（从 0 开始）',
       emergencyKey: '急停快捷键',
       physicalInterrupt: '物理键鼠输入时让出控制',
-      physicalInterruptHint: '检测到你在操作鼠标或键盘后，AI 暂停动作并等待下一句指令。',
+      physicalInterruptHint: '检测到键鼠操作后暂停，点击「继续」才会恢复。实时会话仍会共享屏幕。',
       modelsTitle: '模型与密钥',
-      modelsHint: 'Realtime 和快速判断使用独立 API；Planner 可以跟随 DSH 的默认视觉模型。',
+      modelsHint: 'Planner 使用 DSH 中配置的视觉模型。每次任务开始时固定模型，切换后下次任务生效。实时语音单独配置。',
       plannerFollow: 'Planner 跟随 DSH 默认视觉模型',
-      plannerProvider: 'Planner Provider（留空跟随默认）',
-      plannerModel: 'Planner 模型（留空跟随默认）',
+      plannerProvider: 'DSH 服务商 ID',
+      plannerModel: '规划模型 ID',
+      plannerEmpty: '请选择 DSH 服务商并填写模型 ID。',
+      plannerManual: '可手动填写 DSH 中配置的模型 ID。',
+      plannerUnavailable: '无法读取模型列表，请手动填写 ID。',
+      plannerVision: '支持图片',
+      plannerUnknown: '图片能力未知',
+      plannerText: '不支持图片',
+      plannerReset: '更换规划模型后，下次任务会重新请求看屏授权。',
       decider: 'FastDecider',
       stt: '语音识别',
       tts: '启用实时语音回复（TTS）',
@@ -194,7 +205,7 @@ window.__ModuleLoader__.load({
       securityTitle: '隐私与安全',
       securityHint: '密码框会遮罩；高风险动作（L3）始终需要你确认。',
       streamingConsent: '已授权读取并发送屏幕画面',
-      streamingConsentHint: '首次运行任务前会请求授权；关闭后会重新询问。',
+      streamingConsentHint: '适用于 DSH 和实时会话。自定义接口在每次任务开始前单独询问。',
       redactPasswords: '遮罩密码框和敏感窗口',
       redactPasswordsHint: '这是硬性保护，不能关闭。',
       sensitiveApps: '额外敏感应用（每行一个关键字）',
@@ -252,12 +263,19 @@ window.__ModuleLoader__.load({
       monitor: 'Monitor index (starting at 0)',
       emergencyKey: 'Emergency stop key',
       physicalInterrupt: 'Yield on physical input',
-      physicalInterruptHint: 'When you move the mouse or type, the AI pauses and waits for your next instruction.',
+      physicalInterruptHint: 'Mouse or keyboard input pauses actions until you click Resume. Realtime screen sharing stays on.',
       modelsTitle: 'Models and keys',
-      modelsHint: 'Realtime and fast decisions use independent APIs; Planner can follow the DSH default vision model.',
+      modelsHint: 'Planner uses a DSH vision model. Each task keeps the model it started with. Realtime voice is configured separately.',
       plannerFollow: 'Planner follows the DSH default vision model',
-      plannerProvider: 'Planner provider (empty = default)',
-      plannerModel: 'Planner model (empty = default)',
+      plannerProvider: 'DSH provider ID',
+      plannerModel: 'Planner model ID',
+      plannerEmpty: 'Select a DSH provider and enter a model ID.',
+      plannerManual: 'You can enter a model ID configured in DSH.',
+      plannerUnavailable: 'Could not load models. Enter an ID manually.',
+      plannerVision: 'Image input supported',
+      plannerUnknown: 'Image support unknown',
+      plannerText: 'No image input',
+      plannerReset: 'Changing the planner model requires screen consent again on the next task.',
       decider: 'FastDecider',
       stt: 'Speech recognition',
       tts: 'Enable realtime spoken replies (TTS)',
@@ -278,7 +296,7 @@ window.__ModuleLoader__.load({
       securityTitle: 'Privacy and safety',
       securityHint: 'Password fields are masked; high-risk (L3) actions always need your confirmation.',
       streamingConsent: 'Screen capture/send authorized',
-      streamingConsentHint: 'The first run asks for permission; turn this off to be asked again.',
+      streamingConsentHint: 'Applies to DSH and Realtime. Custom endpoints ask for each task.',
       redactPasswords: 'Mask password fields and sensitive windows',
       redactPasswordsHint: 'A hard guarantee that cannot be turned off.',
       sensitiveApps: 'Extra sensitive apps (one keyword per line)',
@@ -334,7 +352,7 @@ window.__ModuleLoader__.load({
     const RUNNING_PHASES = new Set(['starting', 'thinking', 'acting', 'waiting'])
 
     const CSS = `
-.dsh-dp-root{position:fixed;left:121px;right:auto;bottom:16px;width:155px;z-index:2147483000;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;line-height:1.45;color:var(--dsw-alias-label-primary,#eef1f5);-webkit-font-smoothing:antialiased}
+.dsh-dp-root{position:fixed;right:16px;bottom:16px;width:max-content;z-index:2147483000;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;line-height:1.45;color:var(--dsw-alias-label-primary,#eef1f5);-webkit-font-smoothing:antialiased}
 .dsh-dp-root *{box-sizing:border-box}
 .dsh-dp-root>*{pointer-events:auto}
 .dsh-dp-panel{width:min(260px,calc(100vw - 24px));max-height:min(620px,calc(100vh - 32px));overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:16px;background:var(--dsw-alias-bg-overlay,#1c2028);background:color-mix(in srgb,var(--dsw-alias-bg-overlay,#1c2028) 96%,transparent);box-shadow:0 14px 40px rgba(0,0,0,.28);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
@@ -392,7 +410,10 @@ window.__ModuleLoader__.load({
 .dsh-dp-pill:hover{filter:brightness(1.08)}
 .dsh-dp-pill small{font-size:11px;font-weight:500;color:var(--dsw-alias-label-secondary,#9aa5b5);font-variant-numeric:tabular-nums}
 .dsh-dp-pill.is-stop{color:var(--dsw-alias-state-error-primary,#e05555);border-color:rgba(224,85,85,.45);padding:7px 12px}
-.dsh-dp-root.is-launcher{width:auto;align-items:flex-start}
+.dsh-dp-root.is-launcher{bottom:min(60px,10vh)}
+.dsh-dp-root.is-launcher .dsh-dp-launcher{touch-action:none;user-select:none;cursor:grab;-webkit-app-region:no-drag}
+.dsh-dp-root.is-launcher .dsh-dp-launcher:active{cursor:grabbing}
+.dsh-dp-text-icon{width:18px;height:18px;color:var(--dsw-alias-brand-primary,#5fb6ff)}
 .dsh-dp-launcher{appearance:none;height:46px;display:inline-flex;align-items:center;gap:8px;padding:0 14px 0 12px;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:999px;background:var(--dsw-alias-bg-overlay,#1c2028);background:color-mix(in srgb,var(--dsw-alias-bg-overlay,#1c2028) 94%,transparent);box-shadow:0 8px 24px rgba(0,0,0,.24);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--dsw-alias-label-primary,#eef1f5);font:inherit;font-size:12.5px;font-weight:650;cursor:pointer}
 .dsh-dp-launcher:hover{filter:brightness(1.08)}
 .dsh-dp-launcher-label{white-space:nowrap}
@@ -413,6 +434,7 @@ window.__ModuleLoader__.load({
 .dsh-dp-livebar{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2147483001;width:min(600px,calc(100vw - 32px));min-height:64px;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:22px;background:var(--dsw-alias-bg-overlay,#1c2028);background:color-mix(in srgb,var(--dsw-alias-bg-overlay,#1c2028) 94%,transparent);box-shadow:0 18px 44px rgba(0,0,0,.30);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);color:var(--dsw-alias-label-primary,#eef1f5);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;line-height:1.4;-webkit-font-smoothing:antialiased}
 .dsh-dp-livebar *{box-sizing:border-box}
 .dsh-dp-livebar-main{display:flex;align-items:center;gap:12px;flex:1 1 auto;min-width:0}
+@media(max-width:540px){.dsh-dp-livebar{flex-wrap:wrap;gap:6px;padding:10px;box-sizing:border-box}.dsh-dp-livebar-main{flex-basis:100%}}
 .dsh-dp-livebar-copy{display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-width:0}
 .dsh-dp-livebar-title{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#9aa5b5)}
 .dsh-dp-livebar-status{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -567,6 +589,79 @@ window.__ModuleLoader__.load({
       } finally { clearTimeout(timer) }
     }
 
+    const positionKey = 'dsh-desktop-pilot.launcher.v1'
+    const fraction = value => Math.min(1, Math.max(0, value))
+
+    function savedPosition() {
+      try {
+        const p = JSON.parse(window.localStorage.getItem(positionKey))
+        if (Number.isFinite(p?.x) && Number.isFinite(p?.y)) return { x: fraction(p.x), y: fraction(p.y) }
+      } catch { /* Storage is optional in embedded windows. */ }
+      return null
+    }
+
+    function useFloatingLauncher(launch) {
+      const [position, setPosition] = useState(savedPosition)
+      const drag = useRef(null)
+      const suppressClick = useRef(false)
+      // Percentage of the available travel, so the larger panel and the
+      // collapsed launcher both stay in view when the DSH window resizes.
+      const axis = n => 'calc(' + (100 * n) + '% + ' + (16 - 32 * n) + 'px)'
+      const style = position ? {
+        left: axis(position.x), top: axis(position.y), right: 'auto', bottom: 'auto',
+        transform: 'translate(' + (-position.x * 100) + '%, ' + (-position.y * 100) + '%)',
+      } : undefined
+      function move(event) {
+        const held = drag.current
+        if (!held || held.id !== event.pointerId) return
+        const dx = event.clientX - held.x
+        const dy = event.clientY - held.y
+        if (!held.next && Math.hypot(dx, dy) < 5) return
+        suppressClick.current = true
+        const rect = held.rect
+        held.next = {
+          x: fraction((rect.left + dx - 16) / Math.max(1, window.innerWidth - rect.width - 32)),
+          y: fraction((rect.top + dy - 16) / Math.max(1, window.innerHeight - rect.height - 32)),
+        }
+        setPosition(held.next)
+      }
+      function cancel(event) {
+        if (drag.current?.id !== event.pointerId) return
+        setPosition(drag.current.previous)
+        drag.current = null
+      }
+      return { style, handlers: {
+        onPointerDown(event) {
+          if (event.button !== 0 || event.isPrimary === false || drag.current) return
+          suppressClick.current = false
+          const button = event.currentTarget
+          button.setPointerCapture(event.pointerId)
+          drag.current = { id: event.pointerId, rect: button.getBoundingClientRect(),
+            x: event.clientX, y: event.clientY, previous: position }
+        },
+        onPointerMove: move,
+        onPointerCancel: cancel,
+        onLostPointerCapture: cancel,
+        onPointerUp(event) {
+          if (drag.current?.id !== event.pointerId) return
+          move(event)
+          const next = drag.current.next
+          drag.current = null
+          if (next) {
+            try { window.localStorage.setItem(positionKey, JSON.stringify(next)) } catch { /* session only */ }
+          }
+        },
+        onClick(event) {
+          if (suppressClick.current && event.detail !== 0) {
+            suppressClick.current = false
+            event.preventDefault()
+            return
+          }
+          launch()
+        },
+      } }
+    }
+
     function DesktopPilotHud() {
       const [status, setStatus] = useState(null)
       const [offlineError, setOfflineError] = useState('')
@@ -575,6 +670,7 @@ window.__ModuleLoader__.load({
       const [typed, setTyped] = useState('')
       const [clientError, setClientError] = useState('')
       const [voiceMode, setVoiceMode] = useState(null)
+      const [muted, setMuted] = useState(false)
       const [voicePending, setVoicePending] = useState(false)
       const [voiceText, setVoiceText] = useState('')
       const [realtimeOutput, setRealtimeOutput] = useState('')
@@ -589,6 +685,14 @@ window.__ModuleLoader__.load({
       const wsRef = useRef(null)
       const wsReadyRef = useRef(false)
       const audioRef = useRef(null)
+      const inputRef = useRef(null)
+      const focusText = useRef(false)
+      const openText = useCallback(() => {
+        focusText.current = true
+        setLiveOpen(false)
+        setClientError('')
+        setOpen(true)
+      }, [])
 
       function stopRealtimeAudio() {
         const player = audioRef.current
@@ -598,6 +702,19 @@ window.__ModuleLoader__.load({
         }
         player.sources.clear()
         player.nextTime = 0
+      }
+
+      function releaseVoice() {
+        voicePendingRef.current = false
+        pttHeldRef.current = false
+        const voice = voiceRef.current
+        voiceRef.current = null
+        if (voice) cleanupVoiceCapture(voice)
+        stopRealtimeAudio()
+        setLiveOpen(false)
+        setVoicePending(false)
+        setVoiceMode(null)
+        setVoiceText('')
       }
 
       function closeRealtimeAudio() {
@@ -660,12 +777,24 @@ window.__ModuleLoader__.load({
 
       const state = status?.state || null
       const phase = state?.phase || 'idle'
+      const guiding = confirm?.kind === 'guide'
+      const plan = state?.plan
       const running = RUNNING_PHASES.has(phase)
+      const paused = phase === 'paused'
+      const rtControl = !running && !paused && status?.realtime?.connected && status.realtime.controlId
+      const rtPaused = rtControl && status.realtime.actionsPaused
       runningRef.current = running
       const locked = running || voicePending
       const voiceInfo = status?.voice || null
       const voiceAvailable = Boolean(voiceInfo?.available)
       const voiceReady = voiceAvailable && wsConnected
+      const textOnly = !voiceReady && !voiceMode && !voicePending
+      useEffect(() => {
+        if (open && focusText.current && !locked && !confirm) {
+          inputRef.current?.focus({ preventScroll: true })
+          focusText.current = false
+        }
+      }, [open, locked, confirm, voicePending, voiceMode])
 
       const refresh = useCallback(async () => {
         try {
@@ -741,9 +870,16 @@ window.__ModuleLoader__.load({
             setVoiceText('')
           } else if (event.type === 'voice.error') {
             if (!aliveRef.current) return
-            setClientError(typeof event.data?.message === 'string' ? event.data.message : TEXT.micFailed)
             const code = event.data?.code
-            if (code === 'VOICE_UNAVAILABLE' || code === 'VOICE_FORMAT' || code === 'DISPOSED' || code === 'REALTIME_FAILED') {
+            if (code === 'VOICE_UNAVAILABLE') {
+              if (voiceRef.current || voicePendingRef.current) {
+                releaseVoice()
+                openText()
+              }
+              return
+            }
+            setClientError(typeof event.data?.message === 'string' ? event.data.message : TEXT.micFailed)
+            if (code === 'VOICE_FORMAT' || code === 'DISPOSED' || code === 'REALTIME_FAILED') {
               const voice = voiceRef.current
               voiceRef.current = null
               if (voice) cleanupVoiceCapture(voice)
@@ -767,22 +903,13 @@ window.__ModuleLoader__.load({
           } else if (event.type === 'realtime.audio') {
             if (!aliveRef.current || !voiceRef.current) return
             playRealtimeAudio(event.data)
-          } else if (event.type === 'realtime.stopped') {
+          } else if (event.type === 'realtime.stopped' || event.type === 'voice.stopped') {
             if (!aliveRef.current) return
-            stopRealtimeAudio()
-            setLiveOpen(false)
-            const voice = voiceRef.current
-            voiceRef.current = null
-            voicePendingRef.current = false
-            pttHeldRef.current = false
-            if (voice) cleanupVoiceCapture(voice)
-            setVoicePending(false)
-            setVoiceMode(null)
-            setVoiceText('')
+            releaseVoice()
           } else if (event.type === 'overlay') {
             if (!event.data || !aliveRef.current) return
             setOverlay(event.data)
-          } else if (event.type === 'confirm.request') {
+          } else if (event.type === 'confirm.request' && event.data?.id) {
             if (!event.data || !aliveRef.current) return
             setConfirm(event.data)
             setOpen(true)
@@ -901,10 +1028,10 @@ window.__ModuleLoader__.load({
       }, [confirm])
 
       const startVoice = useCallback(async (mode) => {
-        if (!voiceAvailable) { setClientError(TEXT.micUnavailable); return }
-        if (!wsReadyRef.current || !wsRef.current) { setClientError(TEXT.micNeedsConnection); return }
+        if (!voiceAvailable || !wsReadyRef.current || !wsRef.current) { openText(); return }
         if (voiceRef.current || voicePendingRef.current) return
-        voicePendingRef.current = true
+        const request = {}
+        voicePendingRef.current = request
         setVoicePending(true)
         setClientError('')
         let stream = null
@@ -920,13 +1047,18 @@ window.__ModuleLoader__.load({
             audio: { echoCancellation: true, noiseSuppression: true },
             video: false,
           })
-          if (!aliveRef.current) {
+          if (!aliveRef.current || voicePendingRef.current !== request) {
             stream.getTracks().forEach(track => track.stop())
             stream = null
             return
           }
           context = new AudioContext()
           if (context.state === 'suspended') await context.resume?.()
+          if (!aliveRef.current || voicePendingRef.current !== request) {
+            stream.getTracks().forEach(track => track.stop())
+            void context.close()
+            return
+          }
           source = context.createMediaStreamSource(stream)
           processor = context.createScriptProcessor(4096, 1, 1)
           sink = context.createGain()
@@ -952,7 +1084,7 @@ window.__ModuleLoader__.load({
             return
           }
           processor.onaudioprocess = (event) => {
-            if (voiceRef.current !== voice || voice.stopped) return
+            if (voiceRef.current !== voice || voice.stopped || voice.muted) return
             try {
               const pcm = voice.downsample(event.inputBuffer.getChannelData(0))
               if (!pcm || pcm.length === 0) return
@@ -962,6 +1094,7 @@ window.__ModuleLoader__.load({
             } catch { /* drop one audio chunk */ }
           }
           voiceRef.current = voice
+          setMuted(false)
           setVoiceMode(mode)
           setVoiceText('')
           setRealtimeOutput('')
@@ -988,13 +1121,17 @@ window.__ModuleLoader__.load({
           if (source) { try { source.disconnect() } catch { /* ignore */ } }
           if (processor) { try { processor.disconnect() } catch { /* ignore */ } }
           if (sink) { try { sink.disconnect() } catch { /* ignore */ } }
-          setVoiceMode(null)
-          setClientError(describeMicError(error))
+          if (voicePendingRef.current === request) {
+            setVoiceMode(null)
+            setClientError(describeMicError(error))
+          }
         } finally {
-          voicePendingRef.current = false
-          setVoicePending(false)
+          if (voicePendingRef.current === request) {
+            voicePendingRef.current = false
+            setVoicePending(false)
+          }
         }
-      }, [voiceAvailable])
+      }, [voiceAvailable, openText])
 
       const toggleContinuous = useCallback(() => {
         if (voiceMode === 'continuous') {
@@ -1036,21 +1173,40 @@ window.__ModuleLoader__.load({
       }, [refresh])
 
       const startLive = useCallback(() => {
+        if (voiceMode || voicePendingRef.current) return
+        if (!voiceReady) { openText(); return }
         setClientError('')
         setLiveOpen(true)
-        if (voiceMode || voicePendingRef.current) return
-        if (!voiceReady) {
-          setClientError(voiceAvailable ? TEXT.micNeedsConnection : TEXT.micUnavailable)
-          return
-        }
         void startVoice('continuous')
-      }, [voiceAvailable, voiceMode, startVoice, voiceReady])
+      }, [voiceMode, startVoice, voiceReady, openText])
+      const launcher = useFloatingLauncher(startLive)
 
       const closeLive = useCallback(() => {
-        setLiveOpen(false)
-        if (voiceRef.current || voiceMode) stopVoice(false)
-        if (runningRef.current) void stopRun()
-      }, [voiceMode, stopVoice, stopRun])
+        releaseVoice()
+        void stopRun()
+      }, [stopRun])
+
+      const toggleMute = () => {
+        const voice = voiceRef.current
+        if (voice?.mode !== 'continuous') return
+        voice.muted = !voice.muted
+        for (const track of voice.stream.getAudioTracks()) track.enabled = !voice.muted
+        voice.downsample = createPcm16Downsampler(voice.context.sampleRate, VOICE_SAMPLE_RATE)
+        setMuted(voice.muted)
+        setVoiceText('')
+        try {
+          wsRef.current.send(JSON.stringify({ type: 'voice.mute', data: { sessionSeq: voice.sessionSeq, muted: voice.muted } }))
+        } catch { releaseVoice() }
+      }
+
+      const togglePause = async () => {
+        setClientError('')
+        try {
+          await postJson(paused || rtPaused ? '/resume' : '/pause',
+            rtControl ? { realtimeId: rtControl } : { runId: state.runId }, 10_000, TEXT.stopTimeout)
+          await refresh()
+        } catch (err) { if (aliveRef.current) setClientError(err.message) }
+      }
 
       const onTypedKeyDown = (event) => {
         if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey) {
@@ -1064,19 +1220,28 @@ window.__ModuleLoader__.load({
       const dotClass = phase === 'error' ? 'is-error' : running ? 'is-running' : phase === 'done' ? 'is-done' : ''
       const actions = state?.actions || []
       const modelLabel = status?.selection ? `${status.selection.provider} / ${status.selection.model}` : ''
-      const realtimeLabel = status?.realtime
+      const destination = status?.realtime?.connected
+        ? (zh ? '屏幕共享中 · 实时模型' : 'Sharing screen · Realtime')
+        : status?.selection?.endpoint
+          ? (zh ? '截图直发自定义接口' : 'Images sent directly to your endpoint')
+          : (zh ? '截图作为 DSH 附件保存' : 'Screenshots saved as DSH attachments')
+      const realtimeLabel = !textOnly && status?.realtime
         ? `${TEXT.realtime}：${status.realtime.available
           ? `${status.realtime.backend} / ${status.realtime.model}${status.realtime.connected ? (zh ? '（已连接）' : ' (connected)') : ''}`
           : TEXT.realtimeNotConfigured}`
         : ''
       const modeLabel = state?.mode || status?.realtime?.mode || ''
-      const voiceHint = !voiceAvailable
-        ? TEXT.micUnavailable
-        : !wsConnected ? TEXT.micNeedsConnection : voiceInfo?.streaming ? TEXT.micHint : TEXT.micBatchHint
+      const voiceHint = voiceInfo?.streaming ? TEXT.micHint : TEXT.micBatchHint
+      const commandHint = textOnly ? TEXT.typeCommand : TEXT.placeholder
       const liveActive = running || voicePending || voiceMode !== null
-      const liveTitle = clientError || (voicePending ? TEXT.micStarting : voiceMode ? (voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening) : stateMessage)
+      const micState = muted ? (zh ? '麦克风静音' : 'Mic muted') : voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening
+      const liveTitle = clientError || (rtPaused ? (zh ? '操作已暂停 · 仍在共享屏幕' : 'Actions paused · Screen sharing on')
+        : voicePending ? TEXT.micStarting : running || paused ? stateMessage : voiceMode ? micState : stateMessage)
       const liveDetail = voiceText || realtimeOutput || state?.transcript || ''
-      const showLiveBar = liveOpen || liveActive
+      const showLiveBar = liveOpen || liveActive || paused || rtPaused
+      const pauseControl = (!confirm && ((running && state?.runId) || state?.canResume || rtControl)) ? h('button', {
+        type: 'button', className: 'dsh-dp-livebar-btn', onClick: togglePause,
+      }, paused || rtPaused ? (zh ? '继续' : 'Resume') : (zh ? '暂停' : 'Pause')) : null
       const waveBars = (active) => Array.from({ length: 9 }, (_, index) => h('i', {
         key: String(index),
         style: { animationDelay: (index * 0.09) + 's' },
@@ -1086,9 +1251,17 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-dp-livebar-main' },
           h('span', { className: 'dsh-dp-wave' + (liveActive ? ' is-active' : ''), 'aria-hidden': true }, waveBars(liveActive)),
           h('div', { className: 'dsh-dp-livebar-copy' },
-            h('div', { className: 'dsh-dp-livebar-title' }, TEXT.name),
+            h('div', { className: 'dsh-dp-livebar-title' }, TEXT.name,
+              running || paused ? ' · ' + modeLabel + ' · ' + (plan ? plan.current + '/' + plan.steps.length : state.step + '/' + state.maxSteps) : '',
+              voiceMode && running ? ' · ' + micState : ''),
             h('div', { className: 'dsh-dp-livebar-status' }, liveTitle),
-            liveDetail ? h('div', { className: 'dsh-dp-livebar-detail' }, liveDetail) : null)),
+            liveDetail || modelLabel ? h('div', { className: 'dsh-dp-livebar-detail' },
+              [(running || paused) ? modelLabel : status?.realtime?.connected ? status.realtime.model : '', plan?.steps[plan.current - 1] || liveDetail].filter(Boolean).join(' · ')) : null)),
+        voiceMode === 'continuous' && h('button', {
+          type: 'button', className: 'dsh-dp-livebar-btn', onClick: toggleMute, 'aria-pressed': muted,
+          title: zh ? '仅切换麦克风，不停止任务或屏幕共享' : 'Toggle microphone only. Tasks and screen sharing continue.',
+        }, muted ? (zh ? '取消静音' : 'Unmute') : (zh ? '静音' : 'Mute')),
+        pauseControl,
         h('button', {
           type: 'button', className: 'dsh-dp-livebar-btn', onClick: () => setOpen(prev => !prev),
           title: open ? TEXT.close : TEXT.open, 'aria-expanded': open,
@@ -1101,17 +1274,20 @@ window.__ModuleLoader__.load({
 
       if (!open) {
         return h(React.Fragment, null, style, liveBar,
-          showLiveBar ? null : h('div', { className: 'dsh-dp-root is-launcher' },
+          showLiveBar ? null : h('div', { className: 'dsh-dp-root is-launcher', style: launcher.style },
             h('button', {
-              type: 'button', className: 'dsh-dp-launcher', onClick: startLive,
-              title: TEXT.open, 'aria-label': `${TEXT.start} ${TEXT.name}`,
+              type: 'button', className: 'dsh-dp-launcher', ...launcher.handlers,
+              title: TEXT.open + ' · ' + TEXT.dragHint, 'aria-label': `${TEXT.start} ${TEXT.name}`,
             },
-            h('span', { className: 'dsh-dp-wave', 'aria-hidden': true }, waveBars(false)),
+            textOnly ? h('svg', { className: 'dsh-dp-text-icon', viewBox: '0 0 24 24', 'aria-hidden': true,
+              fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' },
+              h('path', { d: 'M5 3.5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9L4 21v-3.8a2 2 0 0 1-1-1.7v-10a2 2 0 0 1 2-2ZM7.5 8.5h9M7.5 12.5h6' }))
+              : h('span', { className: 'dsh-dp-wave', 'aria-hidden': true }, waveBars(false)),
             h('span', { className: 'dsh-dp-launcher-label' }, TEXT.start))))
       }
 
       return h(React.Fragment, null, style, liveBar,
-        h('div', { className: 'dsh-dp-root' },
+        h('div', { className: 'dsh-dp-root', style: launcher.style },
           h('section', { className: 'dsh-dp-panel', role: 'region', 'aria-label': TEXT.name },
             h('div', { className: 'dsh-dp-head' },
               h('span', { className: 'dsh-dp-dot ' + dotClass, 'aria-hidden': true }),
@@ -1138,29 +1314,36 @@ window.__ModuleLoader__.load({
 
               offlineError ? h('div', { className: 'dsh-dp-alert', role: 'alert' }, offlineError) : null,
               clientError ? h('div', { className: 'dsh-dp-alert', role: 'alert' }, clientError) : null,
-              confirm ? h('div', { className: 'dsh-dp-confirm', role: 'alertdialog', 'aria-label': TEXT.confirmTitle },
-                h('b', null, TEXT.confirmTitle),
+              confirm ? h('div', { className: 'dsh-dp-confirm', role: 'alertdialog', 'aria-label': guiding ? (zh ? '操作引导' : 'Guidance') : TEXT.confirmTitle },
+                h('b', null, guiding ? (zh ? '请你操作 · 不会代你点击或输入' : 'Your turn · Manual input only') : TEXT.confirmTitle),
                 h('div', { className: 'dsh-dp-confirm-question' }, confirm.question || ''),
                 confirm.risk ? h('div', { className: 'dsh-dp-confirm-risk' },
                   `${TEXT.confirmRisk}: ${confirm.risk.label || confirm.risk.level || ''}${confirm.risk.reason ? ' — ' + confirm.risk.reason : ''}`) : null,
                 h('div', { className: 'dsh-dp-confirm-actions' },
                   h('button', {
                     type: 'button', className: 'is-allow', onClick: () => answerConfirm(true),
-                  }, TEXT.confirmAllow),
+                  }, guiding ? (zh ? '我已操作，复查' : 'Done, check screen') : TEXT.confirmAllow),
                   h('button', {
                     type: 'button', className: 'is-deny', onClick: () => answerConfirm(false),
-                  }, TEXT.confirmDeny))) : null,
+                  }, guiding ? (zh ? '结束引导' : 'End guidance') : TEXT.confirmDeny))) : null,
+              plan ? h('div', { className: 'dsh-dp-actions' },
+                h('b', null, (zh ? '任务计划 ' : 'Task plan ') + plan.current + '/' + plan.steps.length),
+                plan.steps.map((label, index) => h('div', {
+                  key: index, className: 'dsh-dp-action', 'aria-current': index + 1 === plan.current ? 'step' : undefined,
+                  style: { opacity: index + 1 === plan.current ? 1 : .72 },
+                }, h('span', { className: 'dsh-dp-stepno' }, index + 1 === plan.current ? '→' : index + 1),
+                h('span', null, label)))) : null,
               overlay && (overlay.kind === 'answer' || overlay.kind === 'question') ? h('div', { className: 'dsh-dp-quote' },
                 h('b', null, overlay.kind === 'answer' ? (zh ? '答案：' : 'Answer: ') : (zh ? '需要确认：' : 'Confirm: ')),
                 overlay.text || '') : null,
               phase === 'error' && state?.message && !clientError && !offlineError
                 ? h('div', { className: 'dsh-dp-hint' }, zh ? '已经停止。可以换一条更明确的指令再试，或者直接接管鼠标。' : 'The run has stopped. Try a more specific command, or take over with the mouse.') : null,
 
-              running ? h('button', {
-                type: 'button', className: 'dsh-dp-mainbtn is-danger', onClick: () => { void stopRun() }, title: TEXT.stopTitle,
-              }, '■  ', TEXT.stop, zh ? ' / F9 急停' : ' / F9') : null,
+              running || paused ? h('button', {
+                type: 'button', className: 'dsh-dp-mainbtn is-danger', onClick: closeLive, title: TEXT.stopTitle,
+              }, '■  ', TEXT.stop, running ? ' / ' + (status?.emergencyKey || 'F9') : '') : null,
 
-              h('div', { className: 'dsh-dp-voice-row' },
+              !textOnly && h('div', { className: 'dsh-dp-voice-row' },
                 h('button', {
                   type: 'button',
                   className: 'dsh-dp-mainbtn ' + (voiceMode === 'continuous' ? 'is-recording' : 'is-primary'),
@@ -1180,14 +1363,15 @@ window.__ModuleLoader__.load({
                   'aria-pressed': voiceMode === 'push-to-talk',
                   title: TEXT.pttStart,
                 }, voiceMode === 'push-to-talk' ? '●  ' + TEXT.pttRelease : voicePending ? '…  ' + TEXT.micStarting : '✋  ' + TEXT.pttStart)),
-              h('div', { className: 'dsh-dp-hint' }, voiceHint),
+              h('div', { className: 'dsh-dp-hint' }, textOnly ? TEXT.textMode + ' · ' +
+                (zh ? 'Enter 执行，Shift + Enter 换行' : 'Enter to run, Shift + Enter for a new line') : voiceHint),
               voiceMode ? h('div', { className: 'dsh-dp-hint' }, voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening) : null,
 
               h('div', { className: 'dsh-dp-row' },
                 h('textarea', {
-                  className: 'dsh-dp-textarea', rows: 2, maxLength: 2000,
+                  ref: inputRef, className: 'dsh-dp-textarea', rows: textOnly ? 3 : 2, maxLength: 2000,
                   value: typed, onChange: (event) => setTyped(event.target.value), onKeyDown: onTypedKeyDown,
-                  placeholder: TEXT.placeholder, 'aria-label': TEXT.placeholder, disabled: locked,
+                  placeholder: commandHint, 'aria-label': commandHint, disabled: locked,
                 }),
                 h('button', {
                   type: 'button', className: 'dsh-dp-send', disabled: locked || !typed.trim(),
@@ -1198,12 +1382,12 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'dsh-dp-hint', style: { fontWeight: 600 } }, TEXT.actions),
                 actions.slice(-4).map((item, index) => h('div', { className: 'dsh-dp-action', key: `${item.step}-${index}` },
                   h('span', { className: 'dsh-dp-stepno' }, String(item.step)),
-                  h('span', null, '✓ ' + (item.label || item.action))))) : null,
+                  h('span', null, (item.guided ? '→ ' : '✓ ') + (item.label || item.action))))) : null,
               state?.summary && phase !== 'error' ? h('div', { className: 'dsh-dp-hint' },
                 h('b', { style: { fontWeight: 600 } }, TEXT.summary + '：'), state.summary) : null),
 
             h('div', { className: 'dsh-dp-foot' },
-              h('div', { className: 'dsh-dp-hint' }, TEXT.footer),
+              h('div', { className: 'dsh-dp-hint' }, TEXT.footer + ' ' + (status?.emergencyKey || 'F9') + ' · ' + destination),
               modelLabel ? h('div', { className: 'dsh-dp-hint' }, `${TEXT.model}：${modelLabel}`) : null,
               modeLabel ? h('div', { className: 'dsh-dp-hint' }, (zh ? '模式：' : 'Mode: ') + modeLabel) : null,
               realtimeLabel ? h('div', { className: 'dsh-dp-hint' }, realtimeLabel) : null))))
@@ -1228,8 +1412,12 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState('')
       const [loading, setLoading] = useState(true)
       const [saving, setSaving] = useState(false)
-      const [keyInputs, setKeyInputs] = useState({ gemini: '', openai: '' })
+      const [keyInputs, setKeyInputs] = useState({ gemini: '', openai: '', compatible: '' })
       const [busyKey, setBusyKey] = useState('')
+      const [catalog, setCatalog] = useState(null)
+      const custom = !draft?.plannerFollowDefault && draft?.plannerCompatible
+      const provider = draft?.plannerFollowDefault || custom ? '' : draft?.plannerProvider?.trim()
+      const registered = Boolean(provider && data?.plannerProviders?.some(item => item.id === provider))
       const aliveRef = useRef(true)
 
       const load = useCallback(async () => {
@@ -1254,10 +1442,36 @@ window.__ModuleLoader__.load({
         return () => { aliveRef.current = false }
       }, [load])
 
+      useEffect(() => {
+        setCatalog(null)
+        if (!registered) return
+        let stale = false
+        postJson('/models', { provider }, 12_000, S.plannerUnavailable).then(result => {
+          if (!stale) setCatalog(result)
+        }).catch(() => {
+          if (!stale) setCatalog({ provider, models: [], failed: true })
+        })
+        return () => { stale = true }
+      }, [provider, registered, data])
+
+      const models = catalog?.provider === provider ? catalog?.models || [] : []
+      const selectedModel = models.find(item => item.id === draft?.plannerModel?.trim())
       const field = (key, value) => setDraft(prev => (prev ? { ...prev, [key]: value } : prev))
 
       const save = async () => {
         if (!draft || saving) return
+        if (custom && (!draft.plannerEndpoint?.trim() || !draft.plannerModel?.trim())) {
+          setError(zh ? '请填写接口地址和模型 ID。' : 'Enter the endpoint and model ID.')
+          return
+        }
+        if (!draft.plannerFollowDefault && !custom && (!provider || !draft.plannerModel?.trim())) {
+          setError(S.plannerEmpty)
+          return
+        }
+        if (selectedModel?.image === false) {
+          setError(S.plannerText)
+          return
+        }
         setSaving(true)
         setError('')
         setNotice('')
@@ -1282,7 +1496,8 @@ window.__ModuleLoader__.load({
         setError('')
         setNotice('')
         try {
-          await postJson('/api-key', { provider, apiKey: value }, 15_000, S.keyFailed)
+          await postJson('/api-key', { provider, apiKey: value, ...(provider === 'compatible' ?
+            { endpoint: data.settings.plannerEndpoint, protocol: data.settings.plannerProtocol } : {}) }, 15_000, S.keyFailed)
           setKeyInputs(prev => ({ ...prev, [provider]: '' }))
           await load()
           if (aliveRef.current) setNotice(S.keySaved)
@@ -1298,7 +1513,8 @@ window.__ModuleLoader__.load({
         setError('')
         setNotice('')
         try {
-          await postJson('/api-key', { provider, clear: true }, 15_000, S.keyFailed)
+          await postJson('/api-key', { provider, clear: true, ...(provider === 'compatible' ?
+            { endpoint: data.settings.plannerEndpoint, protocol: data.settings.plannerProtocol } : {}) }, 15_000, S.keyFailed)
           await load()
           if (aliveRef.current) setNotice(S.keyCleared)
         } catch (err) {
@@ -1370,9 +1586,88 @@ window.__ModuleLoader__.load({
       const providers = usage.providers || {}
       const tasks = usage.tasks || {}
       const realtime = data.realtime || {}
+      const imageLabel = model => model?.image === true ? S.plannerVision : model?.image === false ? S.plannerText : S.plannerUnknown
+      const defaultLabel = data.defaultPlanner ? data.defaultPlanner.provider + ' / ' + data.defaultPlanner.model : '—'
+      const endpointSaved = custom && !data.settings.plannerFollowDefault && data.settings.plannerCompatible &&
+        ['plannerEndpoint', 'plannerProtocol', 'plannerModel', 'plannerStream'].every(key => data.settings[key] === draft[key])
+      const probe = async () => {
+        setBusyKey('compatible')
+        setNotice('')
+        setError('')
+        try {
+          const result = await postJson('/probe', { endpoint: draft.plannerEndpoint, protocol: draft.plannerProtocol, model: draft.plannerModel }, 25_000, S.loadFailed)
+          if (!aliveRef.current) return
+          setNotice(result.matched
+            ? (zh ? '接口已连接，色块识别和 JSON 输出通过。' : 'Connected. Color and JSON checks passed.')
+            : (zh ? '接口已连接，未通过色块或 JSON 检查。' : 'Connected, but color or JSON check failed.'))
+        } catch (err) { if (aliveRef.current) setError(err.message) }
+        finally { if (aliveRef.current) setBusyKey('') }
+      }
+      const plannerPicker = h(React.Fragment, null,
+        checkField('plannerFollowDefault', S.plannerFollow, defaultLabel),
+        !draft.plannerFollowDefault && checkField('plannerCompatible',
+          zh ? '自定义视觉模型接口' : 'Custom vision endpoint',
+          zh ? '支持 HTTPS 或本机 HTTP。每次任务单独确认，画面直发该接口。' : 'HTTPS or local HTTP. Each task asks before sharing images directly.'),
+        custom && h('label', { className: 'dsh-dp-settings-field' },
+          h('span', { className: 'dsh-dp-settings-label' }, zh ? '接口协议' : 'API protocol'),
+          h('select', { className: 'dsh-dp-settings-select', value: draft.plannerProtocol || 'chat',
+            onChange: event => {
+              const protocol = event.target.value
+              setDraft(prev => ({ ...prev, plannerProtocol: protocol, plannerEndpoint: '', plannerModel: '' }))
+              setKeyInputs(prev => ({ ...prev, compatible: '' }))
+              setNotice('')
+            },
+          }, Object.entries({ chat: 'Chat Completions', responses: 'OpenAI Responses', messages: 'Claude Messages', gemini: 'Gemini GenerateContent' })
+            .map(([value, label]) => h('option', { key: value, value }, label)))),
+        !draft.plannerFollowDefault && h('div', { className: 'dsh-dp-settings-grid' },
+          custom ? h('label', { className: 'dsh-dp-settings-field' },
+            h('span', { className: 'dsh-dp-settings-label' }, zh ? '接口地址（不含密钥）' : 'Base URL without key'),
+            h('input', {
+              className: 'dsh-dp-settings-input', type: 'url', autoComplete: 'off', maxLength: 512,
+              placeholder: draft.plannerProtocol === 'gemini' ? 'generativelanguage.googleapis.com/v1beta (HTTPS)'
+                : (zh ? '含协议的完整基础地址，如 …/v1' : 'Full base URL, e.g. …/v1'), value: draft.plannerEndpoint || '',
+              onChange: event => {
+                field('plannerEndpoint', event.target.value)
+                setKeyInputs(prev => ({ ...prev, compatible: '' }))
+                setNotice('')
+              },
+            })) : h('label', { className: 'dsh-dp-settings-field' },
+            h('span', { className: 'dsh-dp-settings-label' }, S.plannerProvider),
+            h('input', {
+              className: 'dsh-dp-settings-input', list: 'dsh-dp-providers', maxLength: 256,
+              value: draft.plannerProvider || '', autoComplete: 'off',
+              onChange: event => {
+                const id = event.target.value
+                setDraft(prev => ({ ...prev, plannerProvider: id, plannerModel: '' }))
+              },
+            }),
+            h('datalist', { id: 'dsh-dp-providers' }, (data.plannerProviders || []).map(item =>
+              h('option', { key: item.id, value: item.id, label: item.name })))),
+          h('label', { className: 'dsh-dp-settings-field' },
+            h('span', { className: 'dsh-dp-settings-label' }, S.plannerModel),
+            h('input', {
+              className: 'dsh-dp-settings-input', list: 'dsh-dp-models', maxLength: 256,
+              value: draft.plannerModel || '', autoComplete: 'off',
+              onChange: event => field('plannerModel', event.target.value),
+            }),
+            h('datalist', { id: 'dsh-dp-models' }, models.map(item =>
+              h('option', { key: item.id, value: item.id, label: item.name + ' · ' + imageLabel(item) }))),
+            h('span', { className: 'dsh-dp-settings-hint', role: 'status' },
+              custom ? (zh ? '填写服务端支持的视觉模型 ID' : 'Enter a vision model ID') :
+              registered && catalog?.provider !== provider ? S.loading : catalog?.failed ? S.plannerUnavailable
+                : draft.plannerModel ? imageLabel(selectedModel) : S.plannerManual))),
+        custom && checkField('plannerStream', zh ? '流式接收动作（SSE）' : 'Stream actions (SSE)',
+          zh ? '只返回完整 JSON 的服务请关闭此项。' : 'Turn off for JSON-only servers.'),
+        custom && (endpointSaved ? h(React.Fragment, null,
+          credentialRow('compatible', zh ? '此接口的专用密钥（可选）' : 'Dedicated API key (optional)'),
+          h('button', { type: 'button', className: 'dsh-dp-livebar-btn', disabled: saving || Boolean(busyKey), onClick: probe },
+            zh ? '测试连接与看图能力' : 'Test connection and image input'),
+          h('div', { className: 'dsh-dp-settings-hint' }, zh ? '测试只发送随机色块，不读取桌面。服务商可能计费。' : 'Sends only a test tile, never your desktop. Provider fees may apply.'))
+          : h('div', { className: 'dsh-dp-settings-hint' }, zh ? '先保存地址和模型，再配置密钥或测试。' : 'Save the endpoint and model before adding a key or testing.')),
+        h('div', { className: 'dsh-dp-settings-hint' }, S.plannerReset))
       const providerNames = zh
-        ? { dsh: 'DSH 套餐', gemini: 'Gemini Live', openai: 'OpenAI Realtime' }
-        : { dsh: 'DSH plan', gemini: 'Gemini Live', openai: 'OpenAI Realtime' }
+        ? { dsh: 'DSH 套餐', gemini: 'Gemini Live', openai: 'OpenAI Realtime', compatible: '自定义接口' }
+        : { dsh: 'DSH plan', gemini: 'Gemini Live', openai: 'OpenAI Realtime', compatible: 'Custom endpoint' }
 
       const toolbar = h('div', { className: 'dsh-dp-settings-actions' },
         h('button', {
@@ -1415,6 +1710,7 @@ window.__ModuleLoader__.load({
         h('section', { className: 'dsh-dp-settings-card' },
           h('h3', null, S.modelsTitle),
           h('div', { className: 'dsh-dp-settings-hint' }, S.modelsHint),
+          plannerPicker,
           h('div', { className: 'dsh-dp-settings-grid' },
             h('label', { className: 'dsh-dp-settings-field' },
               h('span', { className: 'dsh-dp-settings-label' }, S.geminiModel),
@@ -1429,18 +1725,6 @@ window.__ModuleLoader__.load({
                 onChange: event => field('openaiModel', event.target.value),
               })),
             h('label', { className: 'dsh-dp-settings-field' },
-              h('span', { className: 'dsh-dp-settings-label' }, S.plannerProvider),
-              h('input', {
-                className: 'dsh-dp-settings-input', value: draft.plannerProvider || '',
-                onChange: event => field('plannerProvider', event.target.value),
-              })),
-            h('label', { className: 'dsh-dp-settings-field' },
-              h('span', { className: 'dsh-dp-settings-label' }, S.plannerModel),
-              h('input', {
-                className: 'dsh-dp-settings-input', value: draft.plannerModel || '',
-                onChange: event => field('plannerModel', event.target.value),
-              })),
-            h('label', { className: 'dsh-dp-settings-field' },
               h('span', { className: 'dsh-dp-settings-label' }, S.decider),
               h('input', {
                 className: 'dsh-dp-settings-input', value: draft.deciderKind || '',
@@ -1452,7 +1736,6 @@ window.__ModuleLoader__.load({
                 className: 'dsh-dp-settings-input', value: draft.sttKind || '',
                 onChange: event => field('sttKind', event.target.value),
               }))),
-          checkField('plannerFollowDefault', S.plannerFollow),
           checkField('ttsEnabled', S.tts, S.ttsHint),
           h('div', { className: 'dsh-dp-settings-grid' },
             credentialRow('gemini', S.geminiKey),
@@ -1461,6 +1744,9 @@ window.__ModuleLoader__.load({
           h('h3', null, S.securityTitle),
           h('div', { className: 'dsh-dp-settings-hint' }, S.securityHint),
           checkField('streamingConsent', S.streamingConsent, S.streamingConsentHint),
+          checkField('controlHints', zh ? 'Planner 控件定位辅助' : 'Planner control hints',
+            zh ? '发送前台窗口控件的临时编号、类型和位置。控件名称和内容不会作为结构化数据发送，截图仍可能包含这些信息。'
+              : 'Shares temporary IDs, roles and positions. Names and values are excluded from hints but may remain visible in the screenshot.'),
           checkField('redactPasswords', S.redactPasswords, S.redactPasswordsHint, true),
           checkField('confirmHighRisk', S.confirmHighRisk, S.confirmHighRiskHint, true),
           checkField('confirmSideEffects', S.confirmSideEffects, S.confirmSideEffectsHint),
@@ -1484,13 +1770,13 @@ window.__ModuleLoader__.load({
           h('table', { className: 'dsh-dp-usage-table' },
             h('thead', null, h('tr', null,
               h('th', null, S.provider), h('th', null, S.requests), h('th', null, S.frames), h('th', null, S.estimatedCost))),
-            h('tbody', null, ['dsh', 'gemini', 'openai'].map(key => {
+            h('tbody', null, ['dsh', 'gemini', 'openai', 'compatible'].map(key => {
               const row = providers[key] || {}
               return h('tr', { key },
                 h('td', null, providerNames[key]),
                 h('td', null, String(row.requests || 0)),
                 h('td', null, String(row.frames || 0)),
-                h('td', null, formatUsd(row.costUsd)))
+                h('td', null, key === 'compatible' ? '—' : formatUsd(row.costUsd)))
             }))),
           h('div', { className: 'dsh-dp-settings-hint' }, S.taskBreakdown),
           h('table', { className: 'dsh-dp-usage-table' },

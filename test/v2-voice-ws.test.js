@@ -102,6 +102,9 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
   })
   const quiet = { warn() {} }
   apply(ctx, {
+    realtimeConfig: { backend: 'off', available: false },
+    env: {},
+    usageTracker: { snapshot: () => ({}) },
     engine: { helper, perception, waitForChangeMs: 10, logger: quiet, settings: { streamingConsent: true } },
     stt,
     voice: { logger: quiet },
@@ -138,6 +141,12 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
     await waitFor(() => events.some(event => event.type === 'task.updated' && event.data.state?.phase === 'done' && event.data.state?.transcript === '打开设置'), { message: 'voice command did not run' })
     assert.equal(model.requests.length, 1)
     assert.equal(helperCalls.some(call => call.cmd === 'ping'), true)
+
+    client.send(JSON.stringify({ type: 'voice.start', data: { mode: 'continuous' } }))
+    client.send(JSON.stringify({ type: 'stop' }))
+    await waitFor(() => events.some(event => event.type === 'ack' && event.data.type === 'stop'))
+    assert.equal(events.some(event => event.type === 'voice.stopped'), true)
+    assert.equal(events.filter(event => event.type === 'voice.state').at(-1).data.listening, false)
   } finally {
     try { client.close() } catch { /* ignore */ }
     await new Promise(resolve => server.close(resolve))

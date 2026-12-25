@@ -2,43 +2,93 @@
 
 让 DSH 听你说一句，看一眼屏幕，再用鼠标和键盘一步步完成任务。
 
-`dsh-desktop-pilot` 是一个面向 **Windows 桌面端 DeepSeek Harness（DSH）** 的独立社区插件。它在 DSH 窗口左下角提供一个开始按钮：点击后在窗口上方中央弹出语音波浪条，并可展开完整 HUD 面板。你说话或打字下指令，插件从连续抓屏缓冲中取最新画面交给 DSH 当前默认且支持图片的模型；模型按 JSON Lines 流式输出动作，**每写完一个完整的 JSON 对象就立即执行**，不等整段回复结束；本轮结束后用最新画面重新规划。
+`dsh-desktop-pilot` 是面向 Windows 桌面端 DeepSeek Harness（DSH）的社区插件。「开始」悬浮按钮默认在右下角，按住即可拖动。你可以打字或说出目标，让插件逐步观察和操作桌面。Planner 可以使用 DSH 视觉模型或自定义兼容接口。
 
 > **独立项目声明**：本项目与 OpenAI 无关，不是 Skydive 的移植、反向工程或官方产品。名字中的 Desktop Pilot 是本项目自己的命名。它也不承诺与实时音视频直驱的产品具有相同的延迟或体验。
 
-## 当前状态（v2.0.1 · M1–M5 与 Native Live 已落地；M6 真实 API 联调未完成）
+## Desktop Pilot 2.1.0
+
+- **模型选择**　跟随 DSH 默认模型、指定已注册的视觉模型，或连接兼容 Chat Completions、Responses、Claude Messages 和 Gemini GenerateContent 的接口。
+- **桌面交互**　右下角的「开始」按钮可拖动并记住位置。没有语音服务时，单击后直接输入文字指令。
+- **任务执行**　可查看步骤、暂停和继续任务，也可以在引导模式下自己操作。执行前会复查目标窗口和选中的控件，降低误操作风险。
+
 
 | 项目 | 状态 |
 |---|---|
 | 平台 | Windows 10/11；DSH Desktop `0.3.0-rc.4` |
 | 屏幕输入 | 原生 helper 连续抓屏（默认 8 fps，帧差 generation）→ Host 内存环形缓冲（最多 4 帧，最新帧优先）；每轮再强制取一张最新帧 |
-| 模型输出 | JSON Lines；每完成一个 JSON 动作立刻校验并执行；同一轮重复动作由 StreamGuard 丢弃；单条指令最多 50 个动作、30 轮 |
-| 传输 | 同源 WebSocket `/api/dsh-desktop-pilot/stream` 推送事件；旧的 4 条 HTTP 路由保留并同样由 v2 引擎处理 |
-| 语音输入 | **M2 / Native Live**：HUD 支持持续聆听 / 按住说话，16 kHz PCM 经 WebSocket 上传；Native Live 下音频直接进入 Realtime，不再先转写。没有 Realtime 时回退 Host VAD + STT（DSH `speechToText`，batch，final-only）；两者都没有时语音按钮禁用并提示打字 |
+| 模型输出 | JSON Lines。每轮至多执行一次改变界面的操作，下一步使用最新画面重新规划。单条指令最多 50 个动作、30 轮 |
+| 传输 | 同源 HTTP 控制与 WebSocket 事件流。兼容接口由 Host 发起请求 |
+| 语音输入 | **M2 / Native Live**：HUD 支持持续聆听 / 按住说话，16 kHz PCM 经 WebSocket 上传；Native Live 下音频直接进入 Realtime，不再先转写。没有 Realtime 时回退 Host VAD + STT（DSH `speechToText`，batch，final-only）；两者都不可用时自动进入文字模式 |
 | Realtime 语音 | **M3 / Native Live**：可配置 Gemini Live（默认）或 OpenAI Realtime；实时音频 + 屏幕帧（Gemini 1fps / OpenAI 0.5fps）、服务端 VAD、语音打断、F9、usage 和重连/会话恢复。Native Live 让 Realtime 直接承担 `act` / `say` 决策，不再把长任务转交 Planner；客户端播放 Realtime 输出音频（WebAudio），可在设置页关闭。模型/Key 来自设置页和 DSH `credentials`（环境变量可回退）；没有真实 API Key 时显示回退提示 |
-| Native Live 路径 | **Native Live**：新增 `brainMode`（默认 `native`）与 `ttsEnabled`（默认 `true`）；Native Live 下键入指令在 Realtime 已连接时也直接进入 Realtime，未连接时由 DSH 当前模型兜底。选择 `planner` 则不创建 Realtime 会话，继续走 STT/Planner。**真实 API 仍待 M6 验证** |
-| 桌面呈现 | **M4**：原生透明覆盖层绘制虚拟光标、目标高亮/椭圆/箭头、步骤徽标、答案/确认卡；覆盖层鼠标穿透、不抢焦点，并从自身屏幕捕获中排除。默认 **background** 模式走 UI Automation / 窗口消息，不移动真实鼠标；检测到物理键鼠输入会停止当前 Planner 任务（Realtime 暂停动作，保留语音会话） |
+| Native Live 路径 | **Native Live**：新增 `brainMode`（默认 `native`）与 `ttsEnabled`（默认 `true`）；Native Live 下键入指令在 Realtime 已连接时也直接进入 Realtime，未连接时由所选 Planner 视觉模型处理。选择 `planner` 则不创建 Realtime 会话，继续走 STT/Planner。**真实 API 仍待 M6 验证** |
+| 桌面呈现 | **M4**：原生透明覆盖层绘制虚拟光标、目标高亮/椭圆/箭头、步骤徽标、答案/确认卡；覆盖层鼠标穿透、不抢焦点，并从自身屏幕捕获中排除。默认 **background** 模式走 UI Automation / 窗口消息，不移动真实鼠标；启用键鼠接管后，物理输入会暂停任务。写入结果不明确时会停止并提示核实 |
 | 设置与凭据 | **M5 / Native Live**：DSH 设置侧栏新增本插件专属「Desktop Pilot」页面（`settings.section`）：语音决策路径、运行模式、Realtime 后端、模型、API Key、隐私、显示器、急停键、用量与估算花费。非密钥设置保存到 `~/.dsh/dsh-desktop-pilot/settings.json`；`GEMINI_API_KEY` / `OPENAI_API_KEY` 走 DSH `credentials` 服务（回退环境变量），不进设置文件，也不回显明文 |
 | 运行模式 | **M5**：默认 `background`，设置页可切换 `background` / `drive` / `guide` / `dry-run`；`DSH_DESKTOP_PILOT_MODE` 仍作为兼容回退。`guide` 只画不点，`dry-run` 只规划 |
-| 文字输入 | HUD 内文本框，可直接输入中文或英文指令；Native Live 已连接 Realtime 时直接进入 Realtime，否则使用 DSH 当前模型 |
+| 文字输入 | HUD 内文本框，可直接输入中文或英文指令；Native Live 已连接 Realtime 时直接进入 Realtime，否则使用所选 Planner 视觉模型 |
 | 操控 | 鼠标移动/点击/双击/右键/拖动/滚轮，键盘输入与组合键 |
 | 安全控制 | **M5**：显式开启语音；首次发送屏幕前必须授权；点击「停止」或按 **F9** / 连按 Esc×2 急停；L0–L3 风险分级，L3（付款、删除、外发、安装、提权、敏感窗口等）必须经过 HUD 确认，没有可确认界面时拒绝执行；密码框与敏感窗口在本机遮罩，UIA 密码字段的 Name 也脱敏。物理键鼠输入可抢占当前任务 |
 | 兼容性 | 模型必须支持图片输入。没有配置语音服务时，仍可打字使用 |
-| 实测状态 | 2026-12-23：`npm run check` 通过 **9 项包检查 + 98 项自动化测试**（M5 与 Native Live 增量）；原生 helper 已实测：后台按钮/文本框操作、透明覆盖层绘制/穿透/焦点、物理鼠标移动识别为 `userInput`、敏感窗口阻断截图、密码框遮罩、UIA 密码字段 Name 脱敏。**真实 STT / Gemini / OpenAI API、真实 HUD 设置页与费用账单校准留待 M6；M6 当前阻塞于用户暂不提供 Key（见下）**，详见 [VALIDATION.md](VALIDATION.md) |
+| 实测状态 | 2.1.0 通过 9 项包检查和 154 项自动化测试。在本机 DSH Web 临时配置中验证了插件加载、专用密钥管理、模拟兼容接口与拒绝看屏授权。尚未用真实外部模型验证完整桌面任务。详见 [验证记录](VALIDATION.md) |
 
-**如实说明限制**：M1 已经把它从「一步一截图、等完整动作再执行」的回合制升级成**流式 Planner 内核**；M2 补上连续麦克风、VAD、按住说话、STT 边界和语音打断；M3 已落地 Realtime 后端代码（Gemini Live / OpenAI Realtime），但**没有真实 API Key 做联调**，因此不能宣传为已经可用；M4 已落地默认后台模式与原生覆盖层，但 `background` 依赖 UIA/窗口消息，部分控件或应用可能不支持；普通点击不会自动切换 `drive`，文本输入在 ValuePattern 不可用时会退回 `SendText`，键盘/组合键仍走真实输入。M5 已落地设置页、L0–L3 确认流、密码/敏感窗口遮罩、显示器选择与用量估算，但真实账单校准、FastDecider 路由、STT/TTS 提供者切换、Key 测试连接和诊断导出仍待后续工作；设置里的这些字段目前只是持久化/展示，运行行为仍受 M2/M3 适配器限制。**Native Live** 已把 Realtime 路径改为默认语音大脑（`brainMode=native`，`ttsEnabled=true`），键入指令在 Realtime 已连接时直连模型，客户端支持播放 Realtime 音频；但**没有真实 Key 做过联调**，输出音频在浏览器中的实际播放、回声、Gemini/OpenAI 的 AUDIO 模式、无 Key 回退链路都未真实端到端验证。它不是 30 FPS 连续视频或 OpenAI 内部管道的等价复刻。Planner 每轮发送给模型的帧仍会通过 `ctx.attachments.saveImage` 存为 DSH 附件（当前 `ctx.llm.stream` 的图片块只接受持久附件引用）；连续抓屏缓冲和 Realtime 推给 provider 的帧不写 DSH 附件。
+**如实说明限制**：M1 已经把它从「一步一截图、等完整动作再执行」的回合制升级成**流式 Planner 内核**；M2 补上连续麦克风、VAD、按住说话、STT 边界和语音打断；M3 已落地 Realtime 后端代码（Gemini Live / OpenAI Realtime），但**没有真实 API Key 做联调**，因此不能宣传为已经可用；M4 已落地默认后台模式与原生覆盖层，但 `background` 依赖 UIA/窗口消息，部分控件或应用可能不支持；普通点击不会自动切换 `drive`，后台文本输入需要控件支持 ValuePattern，失败后停止，键盘/组合键仍走真实输入。M5 已落地设置页、L0–L3 确认流、密码/敏感窗口遮罩、显示器选择与用量估算，但真实账单校准、FastDecider 路由、STT/TTS 提供者切换、Key 测试连接和诊断导出仍待后续工作；设置里的这些字段目前只是持久化/展示，运行行为仍受 M2/M3 适配器限制。**Native Live** 已把 Realtime 路径改为默认语音大脑（`brainMode=native`，`ttsEnabled=true`），键入指令在 Realtime 已连接时直连模型，客户端支持播放 Realtime 音频；但**没有真实 Key 做过联调**，输出音频在浏览器中的实际播放、回声、Gemini/OpenAI 的 AUDIO 模式、无 Key 回退链路都未真实端到端验证。它不是 30 FPS 连续视频或 OpenAI 内部管道的等价复刻。选择 DSH 模型时，Planner 每轮发送给模型的帧仍会通过 `ctx.attachments.saveImage` 存为 DSH 附件（当前 `ctx.llm.stream` 的图片块只接受持久附件引用）；连续抓屏缓冲和 Realtime 推给 provider 的帧不写 DSH 附件。
+
+## 选择 Planner 视觉模型
+
+在 DSH「设置 → Desktop Pilot → 模型与密钥」中，可以跟随 DSH 默认模型，或关闭跟随，选择 DSH 已注册的服务商和模型。列表来自当前宿主，支持输入 ID 筛选。目录不可用时，可手动填写宿主中已配置的服务商 ID 和模型 ID。无需在这里重复输入 DSH 的密钥。
+
+- 每条 Planner 指令开始时固定模型，整条指令和结果复核都用同一组 ID。改动插件中的模型选择后，下次任务会重新请求看屏授权。
+- 模型能力标签来自服务商声明。明确不支持图片的模型不能用于看屏。能力未知时，请自行确认模型支持图像输入。连接中的 Native Live 使用独立实时后端。
+- 需要让每条指令都走所选视觉模型时，请把语音决策路径设为 Planner。
+
+### 自定义接口
+
+1. 在「模型与密钥」关闭跟随默认模型，开启「自定义视觉模型接口」。需要固定使用该路径时，把语音决策路径选为 Planner。
+2. 选协议，填写 HTTPS 基础地址。本机服务也可使用回环地址，如 `http://127.0.0.1:1234/v1`。不要在地址中放密钥。插件禁止重定向、用户名、查询参数和片段。
+3. 输入视觉模型 ID 并保存。模型需要支持图片输入，并能输出文本 JSON 动作。只支持非流式响应的服务请关闭流式选项。
+4. 需要鉴权时，在保存后出现的专用密钥栏中添加 Key。插件通过 DSH 凭据服务按协议和地址管理密钥。切换协议会清空待填地址和模型，原密钥保留在原地址下。本机免鉴权服务可以留空。
+5. 点「测试连接与看图能力」只会发送一张随机色块和识别请求，可能产生费用。通过表示本次颜色识别与 JSON 返回符合预期，不能保证桌面小字识别或操作准确。实际任务与暂停后恢复均会再次请求看屏授权。外部接口的费用以服务商为准。
+
+| 设置中的协议 | 基础地址示例 | 插件追加的路径 |
+|---|---|---|
+| Chat Completions | `http://127.0.0.1:1234/v1` | `/chat/completions` |
+| [OpenAI Responses](https://developers.openai.com/api/docs/guides/images-vision) | `https://api.openai.com/v1` | `/responses` |
+| [Claude Messages](https://platform.claude.com/docs/en/build-with-claude/vision) | `https://api.anthropic.com/v1` | `/messages` |
+| [Gemini GenerateContent](https://ai.google.dev/api/generate-content) | `https://generativelanguage.googleapis.com/v1beta` | 根据模型 ID 与流式设置生成 `/models/…:generateContent` 或 `/models/…:streamGenerateContent` |
+
+协议适配只用于 Planner。已用模拟服务测试请求、鉴权、普通 JSON 和流式返回。真实账号权限、模型可用性、延迟和费用仍需逐项验证。
+
+### 任务计划、控件定位和引导
+
+- **任务计划**。复杂目标可以由 Planner 在动作中附带 2 至 8 个步骤。悬浮栏显示当前步骤，展开面板可看完整计划。进度来自模型，插件不会把计划文字当作指令执行。暂停后继续会保留进度。模型未给出计划时显示动作计数。
+- **控件辅助**。在隐私设置打开「Planner 控件定位辅助」。插件在前台窗口中查找最多 32 个候选控件。只把临时编号、类型和矩形位置写入模型提示。名称、运行时 ID、窗口标题和进程信息用于本机复核。截图仍可能包含这些信息。未找到控件时可以根据图像定位。
+- **目标变化**。插件会在执行前检查前台窗口。模型采用控件编号时，插件还会核对命中位置、控件身份和状态。编号失效或目标变化时丢弃旧动作，最多重新定位两次。应用加载较慢时，插件会额外采样最多两次，等待期间不会重复点击或增加模型请求。窗口内部变化仍有漏检风险。
+- **引导模式**。选择 `guide`，例如输入「教我怎么找到设置，每步等我操作」。插件标出位置或提示应执行的操作，不注入键鼠。自己操作后点「我已操作，复查」，插件再根据新截图判断。可随时结束引导。等待确认默认限时 120 秒，实时语音会话仍受空闲和会话时限约束。
+
+### 暂停、接管和恢复
+
+| 控件 | 行为 |
+|---|---|
+| Planner 暂停 | 取消模型请求、停止本轮采集和语音，保留目标、动作进度和剩余轮数。继续时重新看屏，丢弃未执行的旧计划。模型、模式或显示器改变后需要重新下达指令 |
+| 实时操作暂停 | 屏幕共享和语音会话仍在运行。暂停期间拒绝代操作，点击继续且成功刷新画面后才恢复 |
+| 静音 | 停止新的麦克风输入。不会撤回已发送的音频，也不会停止屏幕共享或当前任务 |
+| 停止 | 结束任务和会话，清除可恢复的暂停记录。已执行的操作不会自动撤回 |
+
+开启键鼠接管后，物理输入也会触发暂停。若中断发生在原生助手尚未确认的写入期间，任务会停止并提示核实结果。新指令会替换已暂停的 Planner 任务，暂停记录仅保留在内存中。
+
+仅当本轮尚未执行动作时，Planner 才会对连接重置、限流或部分服务端错误最多重试两次。对于看起来像 JSON 但缺少完整动作的输出，可以请求一次格式修正。每次重新读取画面，沿用当前模型。桌面操作失败不会自动重放。若截图字节完全相同，插件会拦截与上次相同的写入。时钟、动画和悬浮栏都可能改变截图，请人工核对重要操作。
 
 ## 工作方式
 
-1. 点击窗口左下角的 **开始** 按钮；窗口上方中央会弹出语音波浪条，点击波浪条上的「面板」可以展开完整 HUD。
-2. 语音可用时会直接开始持续聆听并请求麦克风权限；也可以在 HUD 中打字输入指令，例如「帮我打开显示设置」，或按住「按住说话」按钮说话。
+1. 在窗口右下角找到 **开始**。按住拖动可以移动入口，松开后位置保存在本机。窗口缩放时，按钮会随窗口大小调整位置。
+2. 点击 **开始**。没有语音服务时直接聚焦文字输入框，输入指令后按 Enter 执行，Shift + Enter 换行。语音可用时会请求麦克风权限并持续聆听，点击上方波浪条的「面板」也可以打字或按住说话。
    可在 DSH「设置 → Desktop Pilot」中切换运行模式、Realtime 后端、模型与 Key、密码遮罩/敏感应用、显示器、急停键和用量面板。首次运行尚未授权时会先询问是否允许读取并发送屏幕；L3 高风险动作会在 HUD 中弹出确认，拒绝后不会执行。
 3. 插件在后台循环执行（v2 流式内核，默认 **background** 模式）：
    - 如果 Native Live 且 Realtime 已连接，语音分片和屏幕帧会进入 Gemini Live / OpenAI Realtime 会话；实时模型用 `act` / `say` 工具操作桌面，服务端 VAD 处理插话打断；Planner 兜底时可用 `task`；没有配置则走下面的 STT/Planner 路径；
    - 语音分片经 WebSocket 上传；Host 的 VAD 识别每段话，STT 把转写结果作为下一条指令；运行中再次说话会先停止当前任务，再执行新指令（语音打断）；
    - 原生 watcher 连续抓屏，Host 只在内存里保留最新几帧（最新的永远胜过旧的）；
-   - 取当前最新一帧，作为 DSH 附件交给当前默认视觉模型，要求它按 **JSON Lines** 输出下一步动作；
-   - 模型每写完一个完整的 JSON 对象，Host 就校验并立刻执行，**不等模型把整段话写完**；
+   - 取最新一帧交给所选视觉模型。DSH 路径保存附件，兼容接口直接发送图片。
+   - 流式响应按完整对象校验，非流式响应等整段返回。点击、输入、按键、拖动或滚动后，丢弃基于旧画面生成的后续操作。
    - 同一轮里重复的动作会被 StreamGuard 丢弃；单条指令最多 50 个动作、30 轮；
    - 本轮结束后等待界面变化（最多约 800 ms，超时则直接用最新帧），再进入下一轮。
 4. 模型认为完成时给出简短总结；遇到密码、支付、删除、发送消息、安装、提权等敏感动作时，应返回 `ask_user` 停下来交给你决定；即使模型没有停下，M5 的风险网关也会对 L3 动作要求确认。
@@ -68,23 +118,26 @@ HUD 和顶部语音波浪条会显示当前阶段、转写文本、最近执行�
 
 ## 安全与边界
 
-- **不会偷听**：麦克风只在点击左下角「开始」、点击「开始聆听」或按住「按住说话」期间采集，停止/松开后释放；空闲时不会录音。连续抓屏只在一次指令运行期间启动，运行结束即停止。
-- **后台模式优先不抢鼠标**：默认 `background` 不移动真实鼠标；覆盖层鼠标穿透、不抢焦点，并从自身截图/捕获中排除。但 `drive` 模式、键盘输入以及无法后台操作的控件会使用真实输入；检测到物理键鼠输入会停止 Planner 任务或暂停 Realtime 动作，已经执行的操作不会撤回。
-- **只在本次指令内行动**：每条指令最多 50 个动作、30 轮；模型给出无效输出、模型请求失败、桌面操作失败都会立即结束并在 HUD 显示原因。到达上限或模型长时间没有给出动作也会停止。
+- **采集与停止**：麦克风由用户主动开启。Planner 在任务执行期间抓屏。Realtime 在授权后的会话期间持续看屏，即使暂时没有说话，也可能发送变化的画面。红色「停止」会结束语音和当前任务，丢弃尚未处理完的转写。正常松开「按住说话」仍会提交本次转写。
+- **实时操作后的画面**：Realtime 执行桌面动作后先请求新画面，再返回工具结果。若无法取得或发送新画面，会停止实时会话，请手动核实最后一步的结果。
+- **后台模式优先不抢鼠标**：默认 `background` 不移动真实鼠标；覆盖层鼠标穿透、不抢焦点，并从自身截图/捕获中排除。`background` 的文本写入失败时停止，不向当前前台窗口模拟打字。组合键和 `drive` 仍会使用真实输入。
+- **确认与接管**：执行中检测到物理输入时让出控制。等待确认时任务保持暂停，移动鼠标不会关闭确认框。批准后重新核对窗口与控件，无法核实则拒绝执行。F9 和 Esc×2 在等待动作确认时仍可急停。
+- **Planner 结果复核**：若模型在同一轮点击、输入等操作后立即报告完成，插件会取一张操作后的新图。若图像完全相同，提示人工核实。图像有变化时，发起一次只读模型请求，只接受完成总结或询问用户，不再执行动作。这会增加一次模型调用，使用 DSH 路径时还会多保存一张附件，复核仍可能误判。
+- **任务边界**：Planner 每条指令最多 50 个动作、30 轮。重试、复核和暂停后继续都计入原有上限。到达上限后需要重新下达指令。
 - **紧急停止**：后台每 150 ms 检查 F9 / Esc×2 的物理按键状态；即使模型流式响应卡住，也会中止模型请求并忽略后续动作。输入长文本时也会检查急停键。每次运行开始时先清除此前的急停按键状态，再启用检查，避免上一轮残留状态让新指令刚启动就被取消；设置页的急停键选择目前影响显示标签，两种快捷方式都保留为安全兜底。
 - **显式指令与授权才启动**：第一次看屏除了需要用户提交文字/语音，还必须在 HUD 中确认 `streamingConsent`；在空闲时不会自动看屏，也不会在确认之前启动抓屏。
-- **截图与隐私**：每一轮发送给模型的最新帧会作为 **DSH 附件** 保存（`ctx.attachments.saveImage`），DSH 当前不会自动删除它们；它们可能在对话/附件目录中长期留存。截图会发送到当前 DSH 默认模型所连接的提供商；语音片段会发送给 DSH 当前配置的语音识别提供商。插件本身不额外上传到你未配置的服务器。密码框会在截图里被填充为黑色、UIA 密码字段 Name 显示为 `[password field]`；Bitwarden、1Password、KeePass、银行等敏感窗口会在发送前被阻断（无截图路径）。隐藏控件、非标准密码框、缩略图/远程画面等仍可能漏检，不要把遮罩当作唯一防线。
+- **截图与隐私**：选择 DSH 路径时，Planner 每一轮发送给模型的最新帧会作为 **DSH 附件** 保存（`ctx.attachments.saveImage`），DSH 当前不会自动删除它们；它们可能在对话/附件目录中长期留存。自定义接口由插件直接发送截图，保留规则取决于你配置的服务商；语音片段会发送给 DSH 当前配置的语音识别提供商。插件本身不额外上传到你未配置的服务器。密码框会在截图里被填充为黑色、UIA 密码字段 Name 显示为 `[password field]`；Bitwarden、1Password、KeePass、银行等敏感窗口会在发送前被阻断（无截图路径）。隐藏控件、非标准密码框、缩略图/远程画面等仍可能漏检，不要把遮罩当作唯一防线。
 - **不是安全沙箱**：插件通过本机辅助进程向 Windows 发送真实输入。L3 动作（付款、删除、外发消息、安装软件、修改系统设置、敏感窗口等）必须由 HUD 确认；可选的 `confirmSideEffects` 还会要求确认 L2 动作；没有可确认界面时 L3 直接拒绝。普通点击不会逐次弹窗，安全仍依赖你全程监督、及时停止。
 - **显示器**：设置页可选择要捕获/操作的显示器（默认主屏）；当前验证机只有一块屏，真实多屏和负坐标布局仍待实测。
 - **可能失败的应用**：提权窗口（UAC 安全桌面）、受 DRM 保护的画面、部分全屏独占/反作弊程序无法抓取或操作；管理员权限的窗口在你以普通权限运行 DSH 时会拒绝输入。
 - **需要解锁并保持交互的桌面**：锁屏、远程桌面断开时截图会失败。
-- **语音服务可选，需先在 DSH 配好**：本插件使用 DSH 已有的 `speechToText` 服务作为 M2 的 batch 兜底，不内置识别引擎。如果 DSH 没有可用的语音提供商，HUD 会把语音按钮禁用并提示直接打字（不会再让你录完才报 503）。需要语音时，在 DSH 插件管理中安装并启用官方可选 Bundle `@deepseek-ai/dsh-experimental-voice-input-bundle`（安装后可能需要重启 DSH），再按 DSH 引导配置 DeepSeek 语音识别（账号/API Key）或准备本地 SenseVoice 模型。DSH `speechToText` 接收整段 16 kHz 单声道 WAV，因此 batch 模式只有 final 转写、没有 partial；真正的 streaming partial 需要流式 STT provider（M6 验证）或 M3 Realtime。开发者环境当前没有启用该服务，真实语音链路尚未实测，详见 [VALIDATION.md](VALIDATION.md)。
+- **语音服务可选，需先在 DSH 配好**：本插件使用 DSH 已有的 `speechToText` 服务作为 M2 的 batch 兜底，不内置识别引擎。当 Realtime 和 DSH 语音识别都不可用时，面板会自动进入文字模式，隐藏语音控件，不申请麦克风权限。需要语音时，在 DSH 插件管理中安装并启用官方可选 Bundle `@deepseek-ai/dsh-experimental-voice-input-bundle`（安装后可能需要重启 DSH），再按 DSH 引导配置 DeepSeek 语音识别（账号/API Key）或准备本地 SenseVoice 模型。DSH `speechToText` 接收整段 16 kHz 单声道 WAV，因此 batch 模式只有 final 转写、没有 partial；真正的 streaming partial 需要流式 STT provider（M6 验证）或 M3 Realtime。开发者环境当前没有启用该服务，真实语音链路尚未实测，详见 [VALIDATION.md](VALIDATION.md)。
 
 ## 安装
 
 要求：DSH Desktop 桌面版（本版本针对 `0.3.0-rc.4` 开发与测试）、Windows、可用的图像输入模型。
 
-**npm**：已发布 [dsh-desktop-pilot@2.0.1](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.0.1)（latest）；`docs/V2-DESIGN.zh.md` 只保留在 GitHub，不在 npm 包内。
+**npm**：[dsh-desktop-pilot@2.1.0](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.1.0)。v2 和 v3 设计文档仅收录在 GitHub 仓库中。
 
 **本地 checkout（开发/内测）**：在 DSH 插件管理中把本项目目录 `dsh-desktop-pilot` 作为本地 bundle 安装并启用；或使用 DSH 提供的本地 bundle 安装入口。它是一个标准的 DSH bundle 包，包含 Host 入口、Client 入口、`cordis.patch.yml`、本地化与图标。更新本地代码后，用插件管理重新启用/重载该插件；HUD 客户端代码在页面刷新后加载。
 
@@ -94,9 +147,9 @@ HUD 和顶部语音波浪条会显示当前阶段、转写文本、最近执行�
 
 打开 DSH 侧边栏「设置 → Desktop Pilot」。页面分组包括：
 
-- **语音决策路径**：`Native Live`（默认）或 `Planner`；Native Live 下 Realtime 直接承担 `act` / `say` 决策，键入指令在已连接时也直接进入 Realtime；Planner 则走 DSH 当前视觉模型；
+- **语音决策路径**：`Native Live`（默认）或 `Planner`；Native Live 下 Realtime 直接承担 `act` / `say` 决策，键入指令在已连接时也直接进入 Realtime；Planner 使用所选视觉模型；
 - **运行模式**：执行模式、Realtime 后端、目标帧率、会话时长上限、空闲断连、显示器编号、急停键、物理输入抢占；
-- **模型与密钥**：Gemini / OpenAI Realtime 模型、Planner（可跟随 DSH 默认或指定 provider/model）、FastDecider、STT、Realtime 语音回放（`ttsEnabled`，默认开启）、两套 API Key；
+- **模型与密钥**：Gemini / OpenAI Realtime 模型、Planner（DSH 默认、指定 DSH 模型或兼容接口）、FastDecider、STT、Realtime 语音回放（`ttsEnabled`，默认开启）、分开管理的 API Key；
 - **隐私与安全**：首次推流授权、密码框遮罩（不可关）、敏感应用关键词、高风险确认（不可关）、普通 L2 动作也确认、物理输入抢占；
 - **用量与花费**：本会话时长/请求/帧数/估算费用、本月按 DSH/Gemini/OpenAI 分列、当前配置估算 $/小时、按任务复杂度拆分。数值是**本地估算**，不是账单。
 
@@ -116,16 +169,16 @@ HUD 和顶部语音波浪条会显示当前阶段、转写文本、最近执行�
 - `guide`：只标注、不执行任何输入；
 - `dry-run`：只规划、不标注、不执行。
 
-`guide`/`dry-run` 只应在受控桌面测试时使用。设置页的 FastDecider、STT 和 Key 测试连接仍属于配置/展示层，实际运行沿用 M2/M3 的 DSH STT、Realtime 和 Planner 适配器；`ttsEnabled` 已接入 Realtime 音频输出开关；详见「已知限制」。
+`guide`/`dry-run` 只应在受控桌面测试时使用。设置页的 FastDecider、STT 和 Realtime Key 测试连接仍属于配置/展示层，实际运行沿用 M2/M3 的 DSH STT、Realtime 和 Planner 适配器；`ttsEnabled` 已接入 Realtime 音频输出开关；详见「已知限制」。
 
 ## 使用须知
 
-- 当前 DSH 模型来自 profile 的 `agent-default-model`；本机开发环境为支持视觉的 `a123api / deepseek-v4.1-flash-1214`。Native Live 且 Realtime 已连接时不使用 DSH 模型；无 Realtime 或切到 `planner` 时使用 DSH 模型，如果切到不支持图片的模型，插件会在 HUD 报错；切回支持图片的模型再试。
+- Planner 默认跟随 DSH 的 `agent-default-model`，也可以在插件设置里指定服务商和视觉模型。Native Live 且 Realtime 已连接时，语音任务由实时模型处理。无 Realtime 或切到 `planner` 时使用所选规划模型。若 DSH 明确标记该模型不支持图片，插件会在截图前提示更换模型。
 - HUD 页面显示「模型 / provider」，方便确认当前用的是哪个模型。
 - 指令最多 2000 字符；语音不再按 30 秒截断，停止聆听或松开「按住说话」即结束本段；输入文字单次最多 2000 字符。
-- v2 内核默认单条指令最多 50 个动作、30 轮，模型可输出 1–3 行有把握的动作；每轮结束后等待画面变化（最多约 800 ms）。
+- 每轮操作后等待界面变化（最多约 800 ms），再请求新截图。模型可能误读变化，请核对关键结果。
 
-## 架构（v2.0.0 M1 + M2 + M3 + M4 + M5 + Native Live）
+## 插件架构（v2.1.0）
 
 ```
 dsh-desktop-pilot/
@@ -133,6 +186,10 @@ dsh-desktop-pilot/
 ├─ lib/v2/
 │  ├─ engine.js                    流式 PlannerLoop：按 JSON Lines 逐个执行、epoch/F9 取消、usage 累加
 │  ├─ actions.js                   运行模式（background/drive/guide/dry-run）、动作执行与覆盖层几何
+│  ├─ dsh-models.js                DSH 模型目录、选择与图像能力检查
+│  ├─ compatible.js                自定义接口请求、流式解析、测试色块与专用凭据
+│  ├─ model-protocols.js           四种协议的请求构造、文本与用量解析
+│  ├─ planning.js                  控件临时编号、命中复核与任务进度
 │  ├─ settings.js                  默认设置、JSON 持久化、DSH credentials 读取/保存与掩码
 │  ├─ safety.js                    L0–L3 风险分类、敏感窗口/应用名单、确认问题
 │  ├─ usage.js                     按 token 模态的本地估价、月度账本、复杂度拆分
@@ -185,7 +242,8 @@ Host（v2 引擎，由 index.js 承载）
   ├─ PerceptionHub → helper watcher → 内存环形缓冲（Native Live 下 Realtime 直接消费）
   ├─ 默认 background：Helper 用 UIA/Win32 后台操作；guide/dry-run 跳过输入
   ├─ 覆盖层：Helper 原生透明窗口绘制虚拟光标/高亮/箭头/步骤/答案卡（鼠标穿透、不抢焦点）
-  ├─ ctx.attachments.saveImage(最新帧) → ImageAttachmentRef
+  ├─ 自定义路径 → compatibleStream → 所选模型协议（图片以 Base64 编码）
+  ├─ DSH 路径 → ctx.attachments.saveImage(最新帧) → ImageAttachmentRef
   ├─ ctx.llm.stream({ provider, model, system, messages:[文本+图片] }) → 流式文本
   ├─ StreamingObjectParser → normalizeAction → StreamGuard → HelperClient → powershell.exe
   └─ 每 150ms 通过 helper poll 检查 F9 / 物理输入 → AbortController → epoch 失效
@@ -197,7 +255,9 @@ Host（v2 引擎，由 index.js 承载）
 
 | 数据 | 去向 | 保留 |
 |---|---|---|
-| Planner 每一轮发送给模型的当前显示器 JPEG | 当前 DSH 默认视觉模型（`ctx.llm.stream`） | 作为 DSH 附件持久保存，不自动删除 |
+| DSH 路径的当前显示器 JPEG | 所选 DSH 视觉模型（`ctx.llm.stream`） | 作为 DSH 附件持久保存，不自动删除 |
+| 自定义路径的指令、动作摘要和当前显示器 JPEG | 已确认的兼容接口 | 不创建 DSH 附件，服务端可能保存 |
+| 自定义接口密钥 | DSH 凭据服务，按完整接口地址区分 | 更换地址不会删除旧密钥。要清除时先选回原地址 |
 | 连续帧环形缓冲 | 仅 Host 进程内存 | 随运行结束释放；只保留最近 4 帧 |
 | 麦克风 PCM 分片（持续聆听/按住说话） | Native Live 且 Realtime 已连接时直接进入 Realtime；否则 Host 内存 → DSH `speechToText` 或未来 STT provider（batch 在整段结束时组 WAV） | 插件不落盘保存音频；由语音 provider 的保留策略决定 |
 | Realtime 屏幕帧与音频 | 连接时发送给选定的 Gemini Live 或 OpenAI Realtime；Provider 的服务器 VAD/工具调用会处理 | 不写 DSH 附件；保留策略由 provider 决定；输出音频可在客户端播放，但不落盘 |
@@ -217,6 +277,7 @@ node --test test/client.test.js
 node --test test/v2-streaming.test.js
 node --test test/v2-actions.test.js
 node --test test/v2-engine.test.js
+node --test test/v2-compatible.test.js
 node --test test/v2-m5.test.js
 node --test test/v2-host.test.js
 node --test test/v2-perception.test.js
@@ -253,20 +314,20 @@ Native Live 是对原版 Skydive 最接近的一步：有 Realtime 时，**音�
 
 - 新增设置 `brainMode`（`native` 默认 / `planner`）与 `ttsEnabled`（默认 `true`）；支持环境变量 `DSH_DESKTOP_PILOT_BRAIN_MODE` 回退。
 - `native` 且 Realtime 已连接时：麦克风 PCM 直送 Realtime；屏幕帧由 `PerceptionHub` 直送；工具只暴露 `act` / `say`，不再把任务转交 Planner；键入的 `input.text` 也直连 Realtime。
-- 没有 Realtime 连接时：自动回退现有 STT/Planner 路径（当前环境无 DSH STT 时，语音按钮仍禁用，打字走 DSH 当前模型）。选择 `planner` 时不创建 Realtime 会话。
+- 没有 Realtime 连接时：自动回退现有 STT/Planner 路径（没有 DSH STT 时自动进入文字模式，打字走所选规划模型）。选择 `planner` 时不创建 Realtime 会话。
 - Realtime 输出音频以 13 字节媒体头的二进制帧转发到客户端，HUD 用 WebAudio 播放；同时保留转写文本；`ttsEnabled=false` 时请求文本输出。音频不落盘。
 - 仍未验证：真实 Gemini/OpenAI 的 AUDIO 模式与 `act`/`say` 工具、浏览器实际播放与回声、服务端 VAD 下的打断、重连和延迟。**不要把它当作已经可用；M6 仍是发布前验收门。**
 
 ## 已知限制 / 路线
 
-- M1 是流式 Planner 路线：每轮仍是一次模型请求；不是连续视频或实时音频 token 输入。**M2** 连续语音代码已落地（当前环境无 DSH `speechToText`，真实语音尚未验证）；**M3** Realtime 后端代码已落地（Gemini Live / OpenAI Realtime，当前无真实 Key，尚未联调）；**M4** 虚拟光标、目标高亮/画圈/箭头、步骤徽标、答案卡与默认 background 已落地，但后台模式只保证单击左键，拖动/右键/双击和部分控件仍有限制；**M5** 设置页、L0–L3 风险/确认流、密码/敏感窗口遮罩、显示器选择和本地用量面板已落地，但真实账单校准、FastDecider 路由、STT 提供者切换、Key 测试连接和诊断导出仍待后续工作；**Native Live** 已落地默认语音大脑、键入直连、Realtime 音频回放代码，但没有真实 Key 验证。
+- M1 是流式 Planner 路线：每轮仍是一次模型请求；不是连续视频或实时音频 token 输入。**M2** 连续语音代码已落地（当前环境无 DSH `speechToText`，真实语音尚未验证）；**M3** Realtime 后端代码已落地（Gemini Live / OpenAI Realtime，当前无真实 Key，尚未联调）；**M4** 虚拟光标、目标高亮/画圈/箭头、步骤徽标、答案卡与默认 background 已落地，但后台模式只保证单击左键，拖动/右键/双击和部分控件仍有限制；**M5** 设置页、L0–L3 风险/确认流、密码/敏感窗口遮罩、显示器选择和本地用量面板已落地，但真实账单校准、FastDecider 路由、STT 提供者切换、Realtime Key 测试连接和诊断导出仍待后续工作；**Native Live** 已落地默认语音大脑、键入直连、Realtime 音频回放代码，但没有真实 Key 验证。
 - **M6 真实 API 联调（未完成）**：M2/M3 的外部 API 适配器目前仍只有 mock/fake 覆盖。已按当前文档修正 Gemini 的 `realtimeInput.audio/video` 消息并新增仓库内的 `scripts/m6-live-smoke.mjs`，但当前没有 Key，**尚未验证真实 Gemini Live / OpenAI Realtime**；音频、画面、工具调用、打断、重连、限流、usage 与费用都未校准。未通过 M6 的供应商不会标为“已支持”。**首批只验证 Gemini Live 与 OpenAI Realtime；Planner 走 DSH 默认模型，不承诺全量支持市面上所有大模型 Key。**
 - 设置页中的 `deciderKind`、`sttKind` 当前只持久化/展示，尚未接入 FastDecider、STT 提供者切换；`ttsEnabled` 已接入 Realtime 音频输出开关；没有 Key 测试连接或诊断导出；`emergencyKey` 只影响设置页显示，helper 仍同时接受 F9 与 Esc×2 作为急停兜底。
 - 显示器设置会传给 helper 的 watcher/截图；当前验证机只有一块显示器，真实多屏坐标与负坐标（左侧/上方副屏）尚未实测。
 - 高风险确认目前经 HUD 的 `confirm.request` 完成；没有可确认的 UI 客户端时 L3 动作会被拒绝，不会超时自动执行。
-- Planner 每轮送往模型的帧会作为附件持久保存，长期使用会增加 DSH 附件存储占用；连续帧环形缓冲和 Realtime 推流帧本身不写附件。
+- 选择 DSH 模型后，Planner 每轮送往模型的帧会作为附件持久保存，长期使用会增加 DSH 附件存储占用；连续帧环形缓冲和 Realtime 推流帧本身不写附件。
 - 不包含自动更新、遥测、账号或云存储。
-- 后续可做：更多等待/重试策略、UIA 控件树辅助定位、可配置步数、只读预览模式、按需清理自己创建的截图附件、多显示器支持。
+- 后续可做：更多应用的控件定位实测、可配置步数、只读预览模式、按需清理自己创建的截图附件、多显示器支持。
 
 ## 许可与致谢
 

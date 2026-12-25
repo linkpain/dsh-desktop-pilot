@@ -57,6 +57,55 @@ test('PerceptionHub starts the watcher, keeps the newest frame and deletes temp 
   }
 })
 
+test('post-action observation never falls back to a cached image or restarts a stopped watcher', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'desktop-pilot-perception-'))
+  const helper = createFrameHelper(directory)
+  const hub = new PerceptionHub({ helper, pollIntervalMs: 60_000 })
+  try {
+    await hub.start()
+    const request = helper.request
+    helper.request = async (cmd, args) => {
+      if (cmd !== 'frame') return request(cmd, args)
+      assert.equal(args.afterAction, true)
+      assert.equal(args.force, true)
+      return { ok: true, generation: 1, width: 800, height: 600, changed: false }
+    }
+    assert.ok(hub.latestFrame)
+    assert.equal(await hub.latest({ afterAction: true }), null)
+    await hub.stop()
+    helper.request = () => assert.fail('stopped watcher must not be queried')
+    assert.equal(await hub.latest({ afterAction: true }), null)
+    assert.equal(await hub.latest({ force: true }), null)
+  } finally {
+    await hub.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a late frame after stop is deleted and cannot refill the capture buffer', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'desktop-pilot-perception-'))
+  const helper = createFrameHelper(directory)
+  const hub = new PerceptionHub({ helper, pollIntervalMs: 60_000 })
+  try {
+    await hub.start()
+    let release
+    const request = helper.request
+    helper.request = (cmd, args) => cmd === 'frame'
+      ? new Promise(resolve => { release = () => resolve(request(cmd, args)) })
+      : request(cmd, args)
+    const pending = hub.latest({ force: true })
+    await new Promise(resolve => setImmediate(resolve))
+    await hub.stop()
+    release()
+    assert.equal(await pending, null)
+    assert.equal(hub.latestFrame, null)
+    assert.deepEqual(readdirSync(directory), [])
+  } finally {
+    await hub.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('PerceptionHub waitForChange resolves when the helper generation advances', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'desktop-pilot-perception-'))
   const helper = createFrameHelper(directory)

@@ -8,10 +8,10 @@ const clientPath = fileURLToPath(new URL('../client.js', import.meta.url))
 const source = readFileSync(clientPath, 'utf8')
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
-function loadClient(language = 'zh-CN') {
+function loadClient(language = 'zh-CN', fetch, globals = {}) {
   let loaded
-  const window = { __ModuleLoader__: { load(definition) { loaded = definition } } }
-  vm.runInNewContext(source, { window, navigator: { language }, console, setTimeout, clearTimeout, setInterval, clearInterval, URL, TextEncoder, TextDecoder, btoa }, { filename: clientPath })
+  const window = { ...globals, __ModuleLoader__: { load(definition) { loaded = definition } } }
+  vm.runInNewContext(source, { window, navigator: { language }, fetch, AbortController, console, setTimeout, clearTimeout, setInterval, clearInterval, URL, TextEncoder, TextDecoder, btoa }, { filename: clientPath })
   assert.ok(loaded, 'client registers through __ModuleLoader__.load')
   let requested = []
   const React = {
@@ -24,7 +24,7 @@ function loadClient(language = 'zh-CN') {
   }
   const module = loaded.factory((name) => { requested.push(name); assert.equal(name, 'react'); return React })
   assert.deepEqual(requested, ['react'], 'only the host-provided React module is requested')
-  return { loaded, module }
+  return { loaded, module, React }
 }
 
 function textOf(node) {
@@ -91,7 +91,7 @@ test('collapsed HUD renders an accessible button and localized text without DOM 
   const buttons = findButtons(tree)
   assert.equal(buttons.length, 1)
   assert.equal(buttons[0].props.type, 'button')
-  assert.equal(buttons[0].props.title, '打开 Desktop Pilot')
+  assert.match(buttons[0].props.title, /打开 Desktop Pilot.*拖动/)
   assert.equal(buttons[0].props['aria-label'], '开始 Desktop Pilot')
   assert.match(buttons[0].props.className, /dsh-dp-launcher/)
   assert.equal(JSON.stringify(tree).includes('dsh-dp-root'), true)
@@ -105,11 +105,103 @@ test('English locale is selected from navigator.language', () => {
   })
   const tree = registered['dsh-desktop-pilot-hud']()
   const buttons = findButtons(tree)
-  assert.equal(buttons[0].props.title, 'Open Desktop Pilot')
+  assert.match(buttons[0].props.title, /Open Desktop Pilot.*Drag/)
   assert.equal(buttons[0].props['aria-label'], 'Start Desktop Pilot')
   assert.match(textOf(tree), /Start/)
   assert.equal(textOf(tree).includes('Desktop Pilot'), false)
   assert.equal(textOf(tree).includes('打开 Desktop Pilot'), false)
+})
+
+function hudRenderer(localStorage, fetch) {
+  const { loaded, React } = loadClient('zh-CN', fetch, { localStorage, innerWidth: 1000, innerHeight: 700 })
+  const slots = []
+  let index, render
+  React.useState = initial => {
+    const i = index++
+    if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial
+    return [slots[i], v => { slots[i] = typeof v === 'function' ? v(slots[i]) : v }]
+  }
+  React.useRef = initial => slots[index++] ??= { current: initial }
+  loaded.factory(() => React).apply({
+    slots: { inject: (_name, cb) => cb(), register: (opts, component) => {
+      if (opts.name === 'shell.overlay') render = component
+    } },
+  })
+  return () => { index = 0; return render() }
+}
+
+function byClass(tree, name) {
+  if (!tree || typeof tree !== 'object') return
+  if (tree.props?.className?.split(' ').includes(name)) return tree
+  for (const node of Array.isArray(tree) ? tree : tree.children || []) {
+    const match = byClass(node, name)
+    if (match) return match
+  }
+}
+
+const pointer = (clientX, clientY) => ({
+  pointerId: 7, button: 0, clientX, clientY, detail: 1, preventDefault() {},
+  currentTarget: {
+    setPointerCapture(id) { assert.equal(id, 7) },
+    getBoundingClientRect() { return { left: 800, top: 580, width: 80, height: 46 } },
+  },
+})
+
+test('drag clamps the launcher, suppresses the click, and restores its position after remount', () => {
+  const storage = new Map()
+  const local = { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) }
+  const render = hudRenderer(local)
+  const button = byClass(render(), 'dsh-dp-launcher').props
+  button.onPointerDown(pointer(810, 600))
+  button.onPointerMove(pointer(-50, 990))
+  button.onPointerUp(pointer(-50, 990))
+  button.onLostPointerCapture(pointer(-50, 990))
+  button.onClick(pointer(-50, 990))
+  assert.ok(byClass(render(), 'dsh-dp-launcher'))
+  assert.equal(storage.size, 1)
+  assert.deepEqual(JSON.parse([...storage.values()][0]), { x: 0, y: 1 })
+  const restored = hudRenderer(local)
+  const style = byClass(restored(), 'dsh-dp-root').props.style
+  assert.equal(style.transform, 'translate(0%, -100%)')
+  byClass(restored(), 'dsh-dp-launcher').props.onClick({ detail: 0 })
+  assert.deepEqual(byClass(restored(), 'dsh-dp-root').props.style, style)
+})
+
+test('cancelled pointer drag discards temporary position and blocked storage is harmless', () => {
+  const render = hudRenderer({ getItem() { throw Error() }, setItem() { throw Error() } })
+  const button = byClass(render(), 'dsh-dp-launcher').props
+  button.onPointerDown(pointer(810, 600))
+  button.onPointerMove(pointer(310, 350))
+  assert.ok(byClass(render(), 'dsh-dp-root').props.style)
+  button.onPointerCancel(pointer(311, 351))
+  assert.equal(byClass(render(), 'dsh-dp-root').props.style, undefined)
+  button.onPointerDown(pointer(810, 600))
+  button.onPointerUp(pointer(700, 580))
+  assert.ok(byClass(render(), 'dsh-dp-root').props.style)
+})
+
+test('without voice, a click with slight jitter opens a clean, functional text panel', async () => {
+  const posts = []
+  const render = hudRenderer(null, async (url, options) => {
+    if (options.body) posts.push([url, JSON.parse(options.body)])
+    return { ok: true, json: async () => ({ ok: true, voice: { available: false } }) }
+  })
+  const launch = byClass(render(), 'dsh-dp-launcher').props
+  launch.onPointerDown(pointer(810, 600))
+  launch.onPointerUp(pointer(813, 602))
+  launch.onClick(pointer(813, 602))
+  const panel = render()
+  assert.match(textOf(panel), /文字模式/)
+  assert.doesNotMatch(textOf(panel), /没有可用|语音识别服务|正在重连|按住说话|开始聆听/)
+  for (const name of ['dsh-dp-voice-row', 'dsh-dp-livebar', 'dsh-dp-alert']) assert.equal(byClass(panel, name), undefined)
+  const input = byClass(panel, 'dsh-dp-textarea').props
+  assert.equal(input.disabled, false)
+  assert.equal(posts.length, 0)
+  input.onChange({ target: { value: '模拟测试' } })
+  byClass(render(), 'dsh-dp-textarea').props.onKeyDown({ key: 'Enter', preventDefault() {} })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(posts, [['/api/dsh-desktop-pilot/command', { text: '模拟测试' }]])
+  assert.equal(byClass(render(), 'dsh-dp-textarea').props.value, '')
 })
 
 test('settings section component renders a localized page shell', () => {
@@ -122,6 +214,107 @@ test('settings section component renders a localized page shell', () => {
   const text = textOf(tree)
   assert.match(text, /Desktop Pilot 设置/)
   assert.match(text, /正在读取设置/)
+})
+
+function settingsRenderer(fetch) {
+  const { loaded, React } = loadClient('zh-CN', fetch)
+  const states = []
+  const deps = []
+  let slot
+  React.useCallback = (fn, next) => {
+    const i = slot++
+    if (!deps[i] || next.some((v, index) => deps[i][index] !== v)) states[i] = fn
+    deps[i] = next
+    return states[i]
+  }
+  React.useRef = value => states[slot++] ??= { current: value }
+  React.useState = initial => {
+    const i = slot++
+    if (!(i in states)) states[i] = initial
+    return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value }]
+  }
+  React.useEffect = (effect, next) => {
+    const i = slot++
+    if (!deps[i] || next.some((v, index) => deps[i][index] !== v)) effect()
+    deps[i] = next
+  }
+  let render
+  loaded.factory(() => React).apply({
+    slots: { inject: (_name, cb) => cb(), register: (opts, component) => {
+      if (opts.name === 'settings.section') render = component
+    } },
+  })
+  async function draw() {
+    slot = 0
+    const tree = render()
+    await new Promise(resolve => setImmediate(resolve))
+    return tree
+  }
+  return draw
+}
+
+test('settings displays fixed DSH provider and model choices, including image support', async () => {
+  const calls = []
+  const draw = settingsRenderer(async (url, options) => {
+    calls.push(url)
+    if (url.endsWith('/models')) {
+      const { provider } = JSON.parse(options.body)
+      return { ok: true, json: async () => ({ provider, models: [{ id: 'v1', name: 'Vision', image: true }] }) }
+    }
+    return { ok: true, json: async () => ({
+      settings: { plannerFollowDefault: false, plannerProvider: 'local', plannerModel: 'v1' },
+      plannerProviders: [{ id: 'local', name: 'Local' }],
+    }) }
+  })
+  await draw()
+  await draw()
+  const tree = await draw()
+  assert.deepEqual(calls, ['/api/dsh-desktop-pilot/settings', '/api/dsh-desktop-pilot/models'])
+  assert.match(textOf(tree), /支持图片/)
+  assert.match(JSON.stringify(tree), /Vision · 支持图片/)
+})
+
+test('custom settings only probe the saved route when explicitly requested', async () => {
+  const probes = []
+  const endpoint = 'https://test.example/v1/chat/completions'
+  const draw = settingsRenderer(async (url, options) => {
+    if (url.endsWith('/probe')) {
+      probes.push(JSON.parse(options.body))
+      return { ok: true, json: async () => ({ matched: true }) }
+    }
+    return { ok: true, json: async () => ({
+      settings: { plannerFollowDefault: false, plannerCompatible: true, plannerEndpoint: endpoint, plannerModel: 'test' },
+    }) }
+  })
+  await draw()
+  const tree = await draw()
+  assert.match(textOf(tree), /专用密钥/)
+  assert.equal(probes.length, 0)
+  await findButtons(tree).find(b => textOf(b) === '测试连接与看图能力').props.onClick()
+  assert.deepEqual(probes, [{ endpoint, model: 'test' }])
+  assert.match(textOf(await draw()), /色块识别和 JSON 输出通过/)
+})
+
+test('HUD pause and resume send only current task or Realtime control IDs', async () => {
+  for (const [phase, rt, action] of [['thinking', false, 'pause'], ['paused', false, 'resume'], ['idle', true, 'resume']]) {
+    const requests = []
+    const { React, loaded } = loadClient('en', async (url, options) => {
+      if (options.body) requests.push([url, JSON.parse(options.body)])
+      return { ok: true, json: async () => ({ ok: true }) }
+    })
+    let index = 0
+    React.useState = initial => [index++ ? initial : {
+      state: { phase, canResume: phase === 'paused', runId: 'task' },
+      realtime: { connected: rt, controlId: 'stream', actionsPaused: rt },
+    }, () => {}]
+    let hud
+    loaded.factory(() => React).apply({
+      slots: { inject: (_name, cb) => cb(), register: (opts, component) => { if (opts.name === 'shell.overlay') hud = component } },
+    })
+    const tree = hud()
+    await findButtons(tree).find(b => textOf(b).toLowerCase() === action).props.onClick()
+    assert.deepEqual(requests, [['/api/dsh-desktop-pilot/' + action, rt ? { realtimeId: 'stream' } : { runId: 'task' }]])
+  }
 })
 
 test('client wires Native Live brain mode and plays Realtime audio in the browser', () => {

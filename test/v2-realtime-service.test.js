@@ -144,6 +144,62 @@ test('RealtimeService starts the provider, shares perception, pumps frames and a
   assert.equal(service.status().connected, false)
 })
 
+test('stop while awaiting screen consent prevents capture and provider startup', async () => {
+  const { engine, provider, service } = makeService()
+  let approve
+  engine.ensureStreamingConsent = () => new Promise(resolve => { approve = resolve })
+  const starting = service.start()
+  await service.stop()
+  approve(true)
+  await starting
+  assert.equal(engine.perception.starts, 0)
+  assert.equal(provider.frames.length, 0)
+  assert.equal(service.status().active, false)
+})
+
+test('a busy frame pump must send a post-click observation before the tool reply', async () => {
+  const { engine, provider, service } = makeService({ config: { maxFps: 0.1 } })
+  const events = []
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  provider.sendFrame = async frame => {
+    events.push('frame-' + frame.generation)
+    if (events.length === 1) await pending
+    return true
+  }
+  provider.sendToolResult = async () => { events.push('reply') }
+  try {
+    await service.start()
+    await waitFor(() => events.length === 1)
+    provider.emit({ type: 'tool-call', id: 'click1', name: 'act', args: { action: 'click', x: 10, y: 10 } })
+    await waitFor(() => engine.actions.length === 1)
+    release()
+    await waitFor(() => events.includes('reply'))
+    assert.deepEqual(events, ['frame-1', 'frame-3', 'reply'])
+  } finally {
+    release()
+    await service.stop()
+  }
+})
+
+test('missing post-action frame stops the session before a stale reply or second click', async () => {
+  const { engine, provider, service } = makeService()
+  const latest = engine.perception.latest
+  engine.perception.latest = options => options.afterAction ? null : latest()
+  try {
+    await service.start()
+    for (const id of ['first', 'second']) {
+      provider.emit({ type: 'tool-call', id, name: 'act', args: { action: 'click', x: 10, y: 10 } })
+    }
+    await waitFor(() => provider.closed)
+    assert.equal(engine.actions.length, 1)
+    assert.deepEqual(provider.toolResults, [])
+    assert.equal(engine.events('voice.error').at(-1).data.code, 'OBSERVATION_FAILED')
+  } finally {
+    await service.stop()
+  }
+})
+
 test('RealtimeService executes act/task/say tool calls and records HUD state', async () => {
   const { engine, provider, service } = makeService()
   try {
@@ -271,6 +327,27 @@ test('RealtimeService records the approved risk level in the action log', async 
   }
 })
 
+test('Realtime keeps confirmation pending across physical mouse input', async () => {
+  let polls = 0
+  const engine = createFakeEngine({ pollUserInput: () => ++polls > 1 })
+  const { service, provider } = makeService({ engine })
+  let answer
+  engine.confirmAction = () => new Promise(resolve => {
+    engine.confirming = true
+    answer = () => { engine.confirming = false; resolve({ approved: true }) }
+  })
+  try {
+    await service.start()
+    provider.emit({ type: 'tool-call', id: 'approve', name: 'act', args: { action: 'click', x: 10, y: 10 } })
+    await waitFor(() => engine.confirming && polls > 2)
+    assert.equal(engine.actions.length, 0)
+    assert.equal(engine.events('voice.bargein').length, 0)
+    answer()
+    await waitFor(() => provider.toolResults.length > 0)
+    assert.equal(engine.actions.length, 1)
+  } finally { await service.stop() }
+})
+
 test('physical user input interrupts a Realtime action without dropping the session', async () => {
   let polls = 0
   const engine = createFakeEngine({ pollUserInput: () => { polls += 1; return polls > 1 } })
@@ -347,4 +424,73 @@ test('RealtimeService enforces the per-session time limit', async () => {
   } finally {
     await service.stop()
   }
+})
+
+
+test('Realtime takeover stays paused until explicit resume with new frame and valid control ID', async () => {
+  let polls = 0
+  const engine = createFakeEngine({ pollUserInput: () => ++polls === 2 })
+  const { service, provider } = makeService({ engine })
+  try {
+    await service.start()
+    const first = service.status().controlId
+    await waitFor(() => service.status().actionsPaused)
+    const id = service.status().controlId
+    assert.notEqual(first, id)
+    assert.equal(await service.resumeActions(first), false)
+    provider.emit({ type: 'tool-call', id: 'queued', name: 'act', args: { action: 'click', x: 5, y: 5 } })
+    provider.emit({ type: 'tool-call', id: 'planner', name: 'task', args: { goal: 'click' } })
+    await waitFor(() => provider.toolResults.length === 2)
+    assert.ok(provider.toolResults.every(reply => reply.result.ok === false))
+    assert.equal(engine.actions.length, 0)
+    const frames = provider.frames.length
+    const read = engine.perception.latest
+    engine.perception.latest = async () => null
+    assert.equal(await service.resumeActions(id), false)
+    assert.equal(service.status().actionsPaused, true)
+    engine.perception.latest = read
+    assert.equal(await service.resumeActions(id), true)
+    assert.ok(provider.frames.length > frames)
+    assert.equal(service.status().actionsPaused, false)
+    assert.equal(service.pauseActions(id), false)
+    provider.emit({ type: 'tool-call', id: 'new', name: 'act', args: { action: 'click', x: 7, y: 5 } })
+    await waitFor(() => engine.actions.length === 1)
+  } finally { await service.stop() }
+})
+
+test('Realtime drops duplicate call IDs and actions queued before the preceding result', async () => {
+  const { service, provider, engine } = makeService()
+  try {
+    await service.start()
+    const click = id => provider.emit({ type: 'tool-call', name: 'act', id, args: { action: 'click', x: 11, y: 7 } })
+    click('first')
+    click('queued')
+    await waitFor(() => provider.toolResults.length === 2)
+    assert.equal(provider.toolResults[1].result.ok, false)
+    click('first')
+    click('fresh')
+    await waitFor(() => provider.toolResults.length === 3)
+    assert.equal(provider.toolResults.at(-1).id, 'fresh')
+    assert.equal(engine.actions.length, 2)
+  } finally { await service.stop() }
+})
+
+
+test('Realtime guide waits for user acknowledgment before refreshing and returning tool result', async () => {
+  const { engine, provider, service } = makeService()
+  engine.mode = 'guide'
+  let finish
+  engine.waitForGuide = () => new Promise(resolve => { finish = resolve })
+  try {
+    await service.start()
+    provider.emit({ type: 'tool-call', id: 'guide', name: 'act', args: { action: 'click', x: 10, y: 5 } })
+    await waitFor(() => finish)
+    assert.equal(provider.toolResults.length, 0)
+    const frames = provider.frames.length
+    finish({ approved: true })
+    await waitFor(() => provider.toolResults.length === 1)
+    assert.equal(provider.toolResults[0].result.guided, true)
+    assert.ok(provider.frames.length > frames)
+    assert.equal(engine.helperCalls.some(c => c.cmd === 'click'), false)
+  } finally { await service.stop() }
 })

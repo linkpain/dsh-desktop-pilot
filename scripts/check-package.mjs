@@ -61,6 +61,7 @@ ok('client declaration targets the Web platform and ships a single lazy module',
   assert.equal(pkg.dsh?.client?.immediately, true)
   assert.ok(pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-conversation'))
   const source = read('client.js')
+  assert.equal(source.match(/const VERSION = '([^']+)'/)?.[1], version, 'HUD version matches package.json')
   assert.ok(source.includes(`id: '${name}'`), 'loader id matches package name')
   assert.ok(source.includes("name: 'shell.overlay'"), 'registers the HUD in the overlay slot')
   assert.ok(source.includes('dsh-dp-'), 'uses its own class prefix')
@@ -85,9 +86,9 @@ ok('locale metadata is valid for both languages and detail files exist', () => {
 ok('JavaScript and PowerShell sources parse', () => {
   for (const file of [
     'index.js', 'client.js', 'lib/protocol.js', 'lib/helper-client.js',
-    'lib/v2/actions.js', 'lib/v2/engine.js', 'lib/v2/perception.js', 'lib/v2/streaming.js',
-    'lib/v2/settings.js', 'lib/v2/safety.js', 'lib/v2/usage.js',
-    'lib/v2/prompt.js', 'lib/v2/ws-server.js', 'lib/v2/audio.js',
+    'lib/v2/actions.js', 'lib/v2/dsh-models.js', 'lib/v2/engine.js', 'lib/v2/perception.js', 'lib/v2/streaming.js',
+    'lib/v2/settings.js', 'lib/v2/safety.js', 'lib/v2/usage.js', 'lib/v2/compatible.js', 'lib/v2/model-protocols.js',
+    'lib/v2/prompt.js', 'lib/v2/planning.js', 'lib/v2/ws-server.js', 'lib/v2/audio.js',
     'lib/v2/vad.js', 'lib/v2/stt.js', 'lib/v2/voice.js', 'lib/v2/ws-client.js',
     'lib/v2/realtime/config.js', 'lib/v2/realtime/tools.js', 'lib/v2/realtime/prompt.js',
     'lib/v2/realtime/provider-base.js', 'lib/v2/realtime/gemini-live.js',
@@ -119,6 +120,7 @@ ok('release bundle contains no credential files or logs', () => {
 ok('design notes are not published to npm', () => {
   assert.equal(pkg.files.includes('docs'), false, 'files must not include the whole docs directory')
   assert.equal(pkg.files.includes('docs/V2-DESIGN.zh.md'), false, 'design notes stay out of the npm package')
+  assert.equal(pkg.files.includes('docs/V3-DESIGN.zh.md'), false, 'v3 design notes stay out of the npm package')
   assert.equal(pkg.files.join('\n').includes('V2-DESIGN'), false, 'no design notes in files')
   assert.equal(pkg.files.includes('docs/DETAIL.md'), true)
   assert.equal(pkg.files.includes('docs/DETAIL.zh.md'), true)
