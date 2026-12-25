@@ -1,6 +1,6 @@
 # Windows-only integration checks for the offline browser page. This file
 # never opens the user's browser, reads screen pixels or sends physical input.
-param([switch]$Fixture, [string]$SdkDir, [string]$WorkDir, [double]$Zoom = 1)
+param([switch]$Fixture, [switch]$Capture, [string]$SdkDir, [string]$WorkDir, [double]$Zoom = 1)
 $ErrorActionPreference = 'Stop'
 if (-not $SdkDir) { $SdkDir = Join-Path $PSScriptRoot '..\.tmp\webview2-1.0.2903.40' }
 $SdkDir = (Resolve-Path $SdkDir).Path
@@ -43,6 +43,28 @@ public class HiddenPilotForm : Form {
     $timer.Interval = 200
     $timer.Add_Tick({ if ((Test-Path -LiteralPath (Join-Path $WorkDir 'done')) -or [DateTime]::UtcNow -gt $expiry) { $form.Close() } })
     $expiry = [DateTime]::UtcNow.AddSeconds(80)
+    if ($Capture) {
+        $expiry = [DateTime]::UtcNow.AddMinutes(5)
+        $want = Join-Path $WorkDir 'want'
+        $timer.Add_Tick({
+            if ($script:pending) {
+                if ($script:pending.IsCompleted) {
+                    $script:stream.Dispose()
+                    if ($script:pending.IsFaulted) { $form.Close(); return }
+                    $script:pending = $null
+                    [IO.File]::WriteAllText((Join-Path $WorkDir 'captured'),$script:last)
+                }
+            } elseif (Test-Path -LiteralPath $want) {
+                try { $id = [IO.File]::ReadAllText($want) } catch { return }
+                if ($id -and $id -ne $script:last) {
+                    $script:last = $id
+                    $script:stream = [IO.File]::Create((Join-Path $WorkDir 'browser.png'))
+                    $script:pending = $view.CoreWebView2.CapturePreviewAsync(
+                        [Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat]::Png,$script:stream)
+                }
+            }
+        })
+    }
     $timer.Start()
     $form.add_Shown({ [void]$view.EnsureCoreWebView2Async($null) })
     [System.Windows.Forms.Application]::Run($form)

@@ -1264,7 +1264,7 @@ test('background actions use the latest approved reference and publish only loca
 
 test('a virtual background edit target may accept typing without a visible focus change', async () => {
   const env = makeEnv({
-    frames: [makeFrame(1), makeFrame(2), makeFrame(3), makeFrame(4), makeFrame(5, [5])],
+    frames: [makeFrame(1), makeFrame(2, [5])],
     scripts: ['{"action":"click","x":23,"y":10}', '{"action":"type","text":"example"}', '{"action":"finish","summary":"verified"}'],
     helperHandler(cmd, args) {
       if (cmd === 'uia.info') return { ...withControl({ role: 'ControlType.Edit' }), targetRef: args.backgroundText ? 'edit' : 'point' }
@@ -1277,6 +1277,8 @@ test('a virtual background edit target may accept typing without a visible focus
     await env.engine.activeRun.promise
     assert.equal(env.engine.snapshot().summary, 'verified')
     assert.deepEqual(env.helper.calls.filter(c => c.cmd === 'type').map(c => c.args.targetRef), ['edit'])
+    assert.equal(env.perception.calls.filter(c => c.cmd === 'latest').length, 3)
+    assert.equal(env.perception.calls.filter(c => c.cmd === 'wait').length, 1)
     assert.match(turnPrompt(env, 1), /已选定输入框/)
     assert.match(turnPrompt(env, 2), /已核对输入内容/)
     assert.doesNotMatch(turnPrompt(env, 2), /example/)
@@ -1421,5 +1423,30 @@ test('focus-based actions never target another display', async () => {
       await assert.rejects(env.engine.confirmAction(action), /所选屏幕之外/)
     }
     assert.equal(env.events.some(e => e.type === 'confirm.request'), false)
+  } finally { await env.engine.dispose() }
+})
+
+test('DSH auth and billing failures do not retry or echo upstream account details', async () => {
+  for (const [code, expected] of [['AUTH', /认证失败/], ['INSUFFICIENT_QUOTA', /额度不足/]]) {
+    const failure = { code, status: 429, message: 'private upstream message' }
+    const env = makeEnv({ scripts: [{ finish: { kind: 'error', failure } }], options: { retryDelayMs: 1 } })
+    try {
+      env.engine.startCommand('check screen')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().phase, 'error')
+      assert.equal(env.model.requests.length, 1)
+      assert.match(env.engine.snapshot().error, expected)
+      assert.doesNotMatch(JSON.stringify([env.events, env.logger.warnings]), /private upstream message/)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('DSH PNG frames keep the correct attachment extension', async () => {
+  const env = makeEnv({ frames: [{ ...makeFrame(1), mime: 'image/png' }] })
+  try {
+    env.engine.startCommand('read screen')
+    await env.engine.activeRun.promise
+    assert.equal(env.images[0].name, 'desktop-pilot-frame.png')
+    assert.equal(env.images[0].mediaType, 'image/png')
   } finally { await env.engine.dispose() }
 })

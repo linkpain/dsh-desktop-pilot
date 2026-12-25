@@ -3,21 +3,23 @@
 <p align="center"><strong>让你选的视觉模型看懂 Windows 桌面。它可以指给你看，也可以在你监督下操作。</strong></p>
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-desktop-pilot"><img alt="npm 版本" src="https://img.shields.io/npm/v/dsh-desktop-pilot?color=235bc7&amp;label=npm"></a>
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.3.1"><img alt="Windows x64 独立版" src="https://img.shields.io/badge/Windows_x64-2.3.1-176b60"></a>
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.3.2"><img alt="Windows x64 独立版" src="https://img.shields.io/badge/Windows_x64-2.3.2-176b60"></a>
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-344763"></a>
 </p>
 <p align="center">
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.3.1">DSH 插件</a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.3.1/DesktopPilot-2.3.1-win-x64.exe">下载 Windows EXE</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.3.2">DSH 插件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.3.2/DesktopPilot-2.3.2-win-x64.exe">下载 Windows EXE</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/issues">反馈问题</a>
 </p>
 
+**Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。你可以自己操作，也可以让它在你监督下执行，随时按 F9 停止。
+
 > **试试这条指令**　选择到店自提，开启取书提醒，打开订单预览后停下。
 
-![本地练习页与 DSH 的只指引模式。右侧面板正在指导用户勾选取书提醒。](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.3.1/docs/images/guide.png)
+![本地练习页与 DSH 的只指引模式。右侧面板正在指导用户勾选取书提醒。](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.3.2/docs/images/guide.png)
 
-*图为 2.3.1 插件界面与模拟任务。你可以用同一张[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.3.1/docs/demo.html)试自己的模型。*
+*图为 2.3.1 插件界面与模拟任务。你可以用同一张[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.3.2/docs/demo.html)试自己的模型。*
 
 ## 先选一个版本
 
@@ -26,7 +28,7 @@
 | 适合你，如果 | 已用 DeepSeek Harness，想复用现有模型 | 想直接运行 EXE，自己配置模型接口 |
 | 模型来源 | DSH 默认模型、已注册的服务商与模型、自定义接口 | 自定义接口或本机模型服务 |
 | 输入方式 | 文字，也可接入语音服务 | 文字 |
-| 获取方式 | [npm 包](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.3.1) · [插件源码 ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.3.1.zip) | [EXE 与 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.3.1) · [独立版指南](https://github.com/linkpain/dsh-desktop-pilot/tree/standalone) |
+| 获取方式 | [npm 包](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.3.2) · [插件源码 ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.3.2.zip) | [EXE 与 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.3.2) · [独立版指南](https://github.com/linkpain/dsh-desktop-pilot/tree/standalone) |
 
 两个版本共用桌面控制引擎。独立版是未签名的 Windows x64 便携程序，无需安装 DSH 或 Node.js。模型服务可能计费。
 
@@ -35,7 +37,7 @@
 1. **启用插件。** 在 Windows 版 DSH 的插件管理中安装并启用 `dsh-desktop-pilot`。也可以解压上面的源码 ZIP，选择含 `package.json` 和 `cordis.patch.yml` 的目录作为本地插件加载。更新后重载插件并刷新 DSH 界面。
 2. **选模型。** 打开「设置 → Desktop Pilot」，在「模型与密钥 → DSH 规划模型」按名称、ID 或服务商搜索。点击「测试 DSH 模型看图能力」。测试只发送随机色块图，可能消耗积分。
 3. **选屏幕和模式。** 第一次建议把「语音决策路径」设为 Planner，「默认执行模式」设为「只指引」。选择要共享的显示器并保存设置。先关闭敏感窗口。
-4. **试一遍。** 下载并打开[练习页 HTML](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.3.1/docs/demo.html)，让它在所选屏幕上可见。在 DSH 点击可拖动的「开始」，输入上面的指令，确认共享范围。
+4. **试一遍。** 下载并打开[练习页 HTML](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.3.2/docs/demo.html)，让它在所选屏幕上可见。在 DSH 点击可拖动的「开始」，输入上面的指令，确认共享范围。
 5. **检查结果。** 每完成一步，点击「我已操作，复查」。最终的订单预览应显示 **到店自提 · 取书提醒已开启**。练习页只在浏览器中更改示例数据，不会创建订单或发送提醒。
 
 > [!IMPORTANT]
@@ -52,7 +54,13 @@
 
 插件默认使用后台模式。后台输入可能替换整个输入框，快捷键仍可能送到前台窗口。打开物理键鼠接管后，手动操作会让任务暂停。
 
-## 2.3.1 如何处理容易出错的步骤
+## 2.3.2 更新
+
+- **模型突然找不到了。** 如果 DSH 刷新后没有列出原来选的模型，插件会保留选择并提示你检查服务商。即使其他服务商有同名模型，也不会擅自切换。
+- **看图测试失败了。** 服务商返回明确的错误码时，提示会区分登录失效、额度不足、限流和访问权限问题。
+- **后台填表更快。** 通过 UI Automation 选中后台输入框后，即使光标没有移动，也会直接读取下一帧。输入后仍会核对内容。
+
+## 如何处理容易出错的步骤
 
 - **列表滚错了地方。** 优先定位网页正文，沿控件树寻找最近的可滚动区域，并读回滚动位置。可以在设置中开启「Planner 控件定位辅助」。
 - **点击前突然弹窗。** 检查目标是否属于当前弹窗。弹窗移动或替换后，原确认失效。自绘遮罩可能无法识别。
@@ -76,6 +84,8 @@
 没有可用语音服务时可直接打字。实时语音仍在验证中。密码框遮罩和敏感窗口拦截存在遗漏风险，请避开密码、支付和不可撤销的操作。[隐私与设置说明](https://github.com/linkpain/dsh-desktop-pilot/blob/main/docs/DETAIL.zh.md)
 
 ## 验证与开发
+
+**真实模型试跑。** 在隔离测试中，模型从记事本读出随机编号，在 Edge WebView2 表单里填写编号、勾选提醒并停在预览弹窗，随后在资源管理器选中同名文件。测试脚本负责切换应用和传递编号，网页和 Windows 分别回读结果。这条流程已跑通一次。
 
 在本地 Edge WebView2 测试页上，100%、125%、150% 网页缩放各通过 13 项固定步骤检查，覆盖中文输入、勾选、弹窗确认与取消、滚动到第 60 行。**39/39 衡量的是原生执行层**。真实模型自主完成任务的成功率和双屏混合 DPI 仍待实测。[验证方法与限制](https://github.com/linkpain/dsh-desktop-pilot/blob/main/VALIDATION.md)
 

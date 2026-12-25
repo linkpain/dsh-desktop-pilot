@@ -276,6 +276,27 @@ test('settings displays fixed DSH provider and model choices, including image su
   assert.match(JSON.stringify(tree), /Vision · 支持图片/)
 })
 
+test('missing fixed model is visible without replacing a route or trusting a different provider', async () => {
+  const settings = { plannerFollowDefault: false, plannerProvider: 'wb', plannerModel: 'chosen' }
+  const groups = [{ id: 'wb', name: 'WorkBuddy', models: [{ id: 'different', name: 'Other' }] },
+    { id: 'other', name: 'Other', models: [{ id: 'chosen', name: 'Wrong provider' }] }]
+  const draw = settingsRenderer(async (url, options) => {
+    assert.equal(options.method ?? 'GET', 'GET')
+    return { ok: true, json: async () => url.endsWith('/models') ? { groups } : { settings } }
+  })
+  await draw()
+  await draw()
+  const shown = await draw()
+  assert.match(textOf(shown), /未列出此模型/)
+  assert.match(textOf(byClass(shown, 'dsh-dp-model-trigger')), /chosen/)
+  groups[0].models.push({ id: 'chosen', name: 'Restored', image: true })
+  byClass(shown, 'dsh-dp-model-trigger').props.onClick()
+  await draw()
+  const restored = await draw()
+  assert.doesNotMatch(textOf(restored), /未列出此模型/)
+  assert.match(textOf(byClass(restored, 'dsh-dp-model-trigger')), /Restored/)
+})
+
 test('DSH picker falls back to individual provider requests with an older running host', async () => {
   const providers = [{ id: 'a', name: 'Local' }, { id: 'b', name: 'Remote' }]
   const calls = []

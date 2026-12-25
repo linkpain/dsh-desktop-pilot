@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.3.1'
+    const VERSION = '2.3.2'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1629,7 +1629,9 @@ window.__ModuleLoader__.load({
                   : query.trim() ? (zh ? '没有匹配的模型' : 'No matching models')
                     : (zh ? '目录为空，请刷新或手动填写 ID。' : 'Empty directory. Refresh or enter IDs.'),
             missing.length ? (zh ? ' · 未载入 ' : ' · Unavailable ') + missing.join(' / ') : null)))
-      return { node, picked }
+      const unlisted = !follow && selection?.provider && selection?.model && !picked &&
+        !pending && !failure && groups.length > 0 && !group?.failed
+      return { node, picked, unlisted }
     }
 
     function DesktopPilotSettings(props) {
@@ -1921,6 +1923,9 @@ window.__ModuleLoader__.load({
       const plannerPicker = h('fieldset', { disabled: locked,
         style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 10, border: 0, padding: 0, margin: 0, minWidth: 0 } },
         !custom && picker.node,
+        !custom && picker.unlisted && h('div', { className: 'dsh-dp-settings-hint', role: 'status' },
+          zh ? '当前 DSH 目录未列出此模型。已保留原选择，请检查服务商登录状态并刷新列表，或手动选择其他模型。'
+            : 'This model is missing from the current DSH directory. Your selection is unchanged. Check provider sign-in and refresh, or choose another model.'),
         !custom && !draft.plannerFollowDefault && picker.picked && h('div', { className: 'dsh-dp-settings-hint' },
           picker.picked.name + ' · ' + imageLabel(picker.picked),
           picker.picked.image === false ? (zh ? '。可以保存，首次看屏前请先通过下方测试。' : '. Save freely. Pass the image test before a desktop task.') : null),

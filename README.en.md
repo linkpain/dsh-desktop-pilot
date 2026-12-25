@@ -2,9 +2,11 @@
 
 **Pick a vision model and get step-by-step guidance on your Windows desktop.** Follow the highlights yourself or let Desktop Pilot act under your supervision.
 
-[简体中文](README.md) · [DSH plugin on npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.3.1) · [Windows x64 download and checksum](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.3.1) · [Report a problem](https://github.com/linkpain/dsh-desktop-pilot/issues)
+[简体中文](README.md) · [DSH plugin on npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.3.2) · [Windows x64 download and checksum](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.3.2) · [Report a problem](https://github.com/linkpain/dsh-desktop-pilot/issues)
 
-![Desktop Pilot in Guide mode with a sample book order](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.3.1/docs/images/guide.png)
+I built Desktop Pilot as an independent, open-source Windows assistant inspired by Skydive. Ask “Where do I click next?” and it can highlight a control on the screen you share. You choose the vision model and can stop a task with F9.
+
+![Desktop Pilot in Guide mode with a sample book order](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.3.2/docs/images/guide.png)
 
 *The plugin UI above shows a simulated task on the included practice page.*
 
@@ -12,15 +14,21 @@
 
 | | DeepSeek Harness plugin | Standalone Windows app |
 | --- | --- | --- |
-| Get started | Enable `dsh-desktop-pilot` in DSH. For a local bundle, extract the [plugin ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.3.1.zip) and load the directory containing `cordis.patch.yml`. | Download the unsigned x64 EXE and its SHA-256 file. Verify the checksum before launching. Requires Windows 10 or 11, .NET Framework 4.8 and Windows PowerShell 5.1. |
+| Get started | Enable `dsh-desktop-pilot` in DSH. For a local bundle, extract the [plugin ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.3.2.zip) and load the directory containing `cordis.patch.yml`. | Download the unsigned x64 EXE and its SHA-256 file. Verify the checksum before launching. Requires Windows 10 or 11, .NET Framework 4.8 and Windows PowerShell 5.1. |
 | Models | Use your DSH providers or configure a compatible endpoint. | Supply an endpoint and model. DSH and Node.js are not required at runtime. |
 | Input | Text and optional voice services | Text |
+
+## What's new in 2.3.2
+
+- If a model disappears from the DSH catalog, the plugin keeps your selection and tells you how to check the provider. It never silently switches to a different provider with the same model ID.
+- Image tests distinguish sign-in, quota, rate limit and access errors when the provider supplies an error code.
+- Background editing skips the wait for a visible focus change and still verifies the text after entry.
 
 ## Try a task
 
 1. Pick a vision model and run the image test. It sends a synthetic image and may consume credits. A model appearing in a catalog does not guarantee image support.
 2. Choose **Planner** in the plugin, select **Guide** and pick a display. Close sensitive windows before sharing the screen.
-3. Download and open the [local bookshop exercise](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.3.1/docs/demo.html). Enter this instruction in Desktop Pilot.
+3. Download and open the [local bookshop exercise](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.3.2/docs/demo.html). Enter this instruction in Desktop Pilot.
 
    > Select in-store pickup (到店自提), turn on the pickup reminder (开启取书提醒), then stop at the order preview (预览订单).
 
@@ -36,6 +44,8 @@ Press **F9** to stop. Actions that already ran cannot be undone automatically.
 - Choose from Chat Completions, Responses, Claude Messages and Gemini GenerateContent. Local services such as Ollama and LM Studio require a model that can accept images.
 
 ## Verification and contributions
+
+A live vision model read a random ID in Notepad, filled in a local WebView2 form, stopped at the preview, then selected the matching file in Explorer. The test harness switched applications and passed the verified ID between stages. The page and Windows independently confirmed the results of this single run.
 
 Run `npm run check` with Node.js 20 or newer. See the [validation log](VALIDATION.md) for the WebView2 fixture and limitations. The 39 scripted browser checks measure the native controls layer. End-to-end model success rates and mixed-DPI hardware still need testing.
 
