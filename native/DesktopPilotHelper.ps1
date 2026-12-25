@@ -1314,6 +1314,14 @@ function Get-UiScope {
         $modal = Find-VisibleUiRole $Root ([System.Windows.Automation.ControlType]::Window)
     }
     if ($null -ne $modal) {
+        # An HTML dialog can own a second modal. Use the deepest enabled
+        # window, and never fall back to the underlying page on ambiguity.
+        for ($depth=0; $depth -lt 6; $depth++) {
+            $inner = Find-VisibleUiRole $modal ([System.Windows.Automation.ControlType]::Window)
+            if ($null -eq $inner) { break }
+            $modal = $inner
+        }
+        if ($depth -eq 6 -or (-not $modal.Current.IsEnabled)) { throw 'UIA_DIALOG_UNAVAILABLE' }
         $box = Get-UiBounds $modal
         $id = $modal.GetRuntimeId() -join '.'
         if ((-not $id) -or ($null -eq $box) -or ($box.width -le 0) -or ($box.height -le 0)) { throw 'UIA_DIALOG_UNAVAILABLE' }
@@ -1370,7 +1378,8 @@ function Get-ControlCandidates {
                     # A partially visible row may still have its center outside
                     # the list. Retain ancestor scroll clips in desktop pixels.
                     $scroll = $null
-                    if ($item.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$scroll)) {
+                    if ($current.ControlType -eq [System.Windows.Automation.ControlType]::Document -or
+                        $item.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$scroll)) {
                         $rect = Get-UiBounds $item
                         if ($null -ne $rect) {
                             $viewport = [System.Drawing.Rectangle]::new($rect.x, $rect.y, $rect.width, $rect.height)
@@ -1378,7 +1387,9 @@ function Get-ControlCandidates {
                         }
                     }
                 }
-                $queue.Enqueue(@{ node = $item; clip = $clip })
+                if ($clip.Width -gt 0 -and $clip.Height -gt 0) {
+                    $queue.Enqueue(@{ node = $item; clip = $clip })
+                }
                 $role = $current.ControlType.ProgrammaticName
                 if ($role -match '^ControlType\.(Button|Edit|CheckBox|RadioButton|ComboBox|TabItem|MenuItem|ListItem|Hyperlink|TreeItem)$') {
                     $box = Get-UiBounds $item

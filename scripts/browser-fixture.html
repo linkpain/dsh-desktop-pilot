@@ -14,18 +14,36 @@ body {font:16px Segoe UI; margin:32px; color:#154070} button,input,select {paddi
  <input id="protected" type="password" autocomplete="off" placeholder="Private">
  <button disabled id="disabled">Unavailable</button>
  <div id="rows"></div>
+ <button id="refreshList">Refresh list</button><button id="reused">Select line</button>
 </form></main>
 <dialog id="review" aria-labelledby="heading"><h2 id="heading">Local review</h2><p id="summary"></p>
- <button id="cancel">Go back</button><button id="accept">Accept demo</button></dialog>
+ <button id="cancel">Go back</button><button id="accept">Accept demo</button>
+ <button id="details">Details</button>
+ <dialog id="inner" aria-label="Details"><button id="return">Back to review</button></dialog>
+</dialog>
 <script>
 const $=id=>document.getElementById(id)
-const counts={opened:0,accepted:0,cancelled:0,outside:0,changed:0,last:0,wrong:0}
-function report(){chrome.webview.postMessage({...counts,scroll:$("rows").scrollTop,modal:$('review').open,recipient:$('recipient').value,notify:$('notify').checked})}
+const counts={opened:0,accepted:0,cancelled:0,outside:0,changed:0,last:0,wrong:0,rendered:0,selected:0}
+function report(){
+  const state={...counts,inner:$('inner').open,scroll:$("rows").scrollTop,modal:$('review').open,recipient:$('recipient').value,notify:$('notify').checked}
+  if (location.protocol === 'file:' && /^#pilot-[a-f0-9]{32}$/.test(location.hash)) {
+    document.title=location.hash.slice(1)+' '+btoa(encodeURIComponent(JSON.stringify(state)))+' END'
+  } else window.chrome?.webview?.postMessage(state)
+}
 $('recipient').addEventListener('input',report)
 $('notify').onchange=()=>{counts.changed++;report()}
 $('openModal').onclick=()=>{$('summary').textContent=$('recipient').value + ($('notify').checked?' / Notify locally':'');$('review').showModal();counts.opened++;report()}
 $('cancel').onclick=()=>{$('review').close();counts.cancelled++;report()}
 $('accept').onclick=()=>{$('review').close();counts.accepted++;report()}
+$('details').onclick=()=>{$('inner').showModal();report()}
+$('return').onclick=()=>{$('inner').close();report()}
+$('refreshList').onclick=()=>setTimeout(()=>{
+  const next=$('reused').cloneNode(true)
+  $('reused').replaceWith(next)
+  next.onclick=()=>{counts.selected++;report()}
+  counts.rendered++;report()
+},80)
+$('reused').onclick=()=>{counts.wrong++;report()}
 $('outside').onclick=()=>{counts.outside++;report()}
 for(let i=1;i<=60;i++) $('rows').insertAdjacentHTML('beforeend','<div><button id="row'+i+'">Edit row '+i+'</button></div>')
 $('rows').onscroll=report
