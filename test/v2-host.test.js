@@ -106,6 +106,9 @@ test('DSH catalog returns only model metadata, validates IDs and resets consent 
     const directory = await call('models', { all: true })
     assert.deepEqual(directory.groups, [{ id: 'a', name: 'Local', models: result.models }])
     assert.deepEqual(directory.current, initial.defaultPlanner)
+    const byGet = await call('models')
+    assert.deepEqual(byGet.providers, directory.groups)
+    assert.deepEqual(byGet.current, directory.current)
     host.ctx.llm.listModels = async () => { throw new Error('hidden') }
     await call('models', { provider: 'a' }, 502)
     await call('settings', { plannerFollowDefault: false }, 400)

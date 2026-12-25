@@ -773,9 +773,19 @@ export function apply(ctx, options = {}) {
     },
     {
       path: '/api/dsh-desktop-pilot/models',
-      method: 'POST',
+      method: null,
       async handle(req, res) {
+        if (req.method === 'GET') {
+          const providers = await listModelGroups(ctx.llm)
+          sendJson(res, 200, { ok: true, providers, current: currentModel(ctx) })
+          return
+        }
+        if (req.method !== 'POST') {
+          res.setHeader?.('Allow', 'GET, POST')
+          throw httpError(405, '此接口不支持这个请求方法')
+        }
         const body = await readJsonBody(req)
+        // Keep already-open settings pages working during a hot reload.
         if (body?.all === true) {
           const groups = await listModelGroups(ctx.llm)
           sendJson(res, 200, { ok: true, groups, current: currentModel(ctx) })

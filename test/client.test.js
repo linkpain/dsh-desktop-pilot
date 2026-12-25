@@ -258,8 +258,10 @@ test('settings displays fixed DSH provider and model choices, including image su
   const draw = settingsRenderer(async (url, options) => {
     calls.push(url)
     if (url.endsWith('/models')) {
-      assert.deepEqual(JSON.parse(options.body), { all: true })
-      return { ok: true, json: async () => ({ groups: [{ id: 'local', name: 'Local', models: [{ id: 'v1', name: 'Vision', image: true }] }] }) }
+      assert.equal(options.method, 'GET')
+      assert.equal(options.body, undefined)
+      assert.equal(options.credentials, 'same-origin')
+      return { ok: true, json: async () => ({ providers: [{ id: 'local', name: 'Local', models: [{ id: 'v1', name: 'Vision', image: true }] }] }) }
     }
     return { ok: true, json: async () => ({
       settings: { plannerFollowDefault: false, plannerProvider: 'local', plannerModel: 'v1' },
@@ -272,6 +274,58 @@ test('settings displays fixed DSH provider and model choices, including image su
   assert.deepEqual(calls, ['/api/dsh-desktop-pilot/settings', '/api/dsh-desktop-pilot/models'])
   assert.match(textOf(tree), /支持图片/)
   assert.match(JSON.stringify(tree), /Vision · 支持图片/)
+})
+
+test('DSH picker falls back to individual provider requests with an older running host', async () => {
+  const providers = [{ id: 'a', name: 'Local' }, { id: 'b', name: 'Remote' }]
+  const calls = []
+  const draw = settingsRenderer(async (url, options) => {
+    if (url.endsWith('/settings')) return { ok: true, json: async () => ({
+      settings: { plannerFollowDefault: true }, plannerProviders: providers,
+    }) }
+    calls.push([url, options.method, options.body && JSON.parse(options.body)])
+    if (options.method === 'GET') return { ok: false, status: 405 }
+    const { provider } = JSON.parse(options.body)
+    if (provider === 'b') return { ok: false, status: 503 }
+    return { ok: true, json: async () => ({ provider, models: [{ id: 'same', name: 'Local model', image: false }] }) }
+  })
+  await draw()
+  byClass(await draw(), 'dsh-dp-model-trigger').props.onClick()
+  await draw()
+  const menu = await draw()
+  assert.match(textOf(menu), /Local model/)
+  assert.match(textOf(menu), /Remote HTTP 503/)
+  const route = '/api/dsh-desktop-pilot/models'
+  assert.deepEqual(calls, [[route, 'GET', undefined], [route, 'POST', { provider: 'a' }], [route, 'POST', { provider: 'b' }]])
+})
+
+test('DSH picker keeps the previous result on failures, exposes safe diagnostics and recovers', async () => {
+  const provider = { id: 'local', name: 'Local' }
+  const responses = [
+    { providers: [{ ...provider, models: [{ id: 'old', name: 'OldChoice' }] }] },
+    { providers: [{ ...provider, models: [], failed: true, reason: 'timeout' }] },
+    { ok: false, status: 401, error: 'private error text' },
+    { providers: [{ ...provider, models: [{ id: 'new', name: 'NewChoice' }] }] },
+  ]
+  const draw = settingsRenderer(async url => {
+    const payload = url.endsWith('/settings') ? { settings: { plannerFollowDefault: true } } : responses.shift()
+    return { ok: payload.ok !== false, status: payload.status || 200, json: async () => payload }
+  })
+  await draw()
+  byClass(await draw(), 'dsh-dp-model-trigger').props.onClick()
+  await draw()
+  const refresh = async () => {
+    const picker = byClass(await draw(), 'dsh-dp-model-pop')
+    await findButtons(picker).find(b => textOf(b) === '刷新').props.onClick()
+    return textOf(byClass(await draw(), 'dsh-dp-model-pop'))
+  }
+  assert.match(await refresh(), /OldChoice.*超时.*显示上次结果/)
+  const failed = await refresh()
+  assert.match(failed, /OldChoice.*HTTP 401.*显示上次结果/)
+  assert.doesNotMatch(failed, /private error text/)
+  const fixed = await refresh()
+  assert.match(fixed, /NewChoice/)
+  assert.doesNotMatch(fixed, /OldChoice|HTTP 401|显示上次结果/)
 })
 
 test('DSH picker searches all providers, saves a text model and can return to following the host', async () => {
@@ -304,6 +358,7 @@ test('DSH picker searches all providers, saves a text model and can return to fo
   await draw()
   const menu = await open()
   assert.equal(options(menu).length, 3)
+  assert.match(textOf(menu), /3 个服务商 · 共 3 个模型/)
   assert.equal(options(menu).some(b => b.props.disabled), false)
   assert.match(textOf(menu), /仅文字/)
   assert.match(textOf(menu), /待测试/)

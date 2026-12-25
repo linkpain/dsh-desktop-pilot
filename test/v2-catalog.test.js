@@ -23,8 +23,23 @@ test('DSH catalogs preserve duplicate model IDs across routes and isolate failed
     ['a', 1, false], ['broken', 0, true], ['b', 1, false], ['stalled', 0, true],
   ])
   assert.equal(groups[0].models[0].image, false)
+  assert.equal(groups[1].reason, 'unavailable')
+  assert.equal(groups[3].reason, 'timeout')
   assert.equal(groups[2].models[0].image, null)
   assert.ok(!JSON.stringify(groups).includes(key))
+})
+
+test('configurable providers are a metadata-only fallback when the live directory is still empty', async () => {
+  const llm = {
+    listProviders: () => [],
+    listConfigurableProviders: () => [{ provider: 'alt', displayName: 'Alternative', settingsPath: [key] }],
+    listModels: id => [{ provider: id, id: 'only', name: 'Only', token: key }],
+  }
+  assert.deepEqual(await listModelGroups(llm), [{
+    id: 'alt', name: 'Alternative', models: [{ id: 'only', name: 'Only', image: null }],
+  }])
+  llm.listProviders = () => [{ id: 'active' }]
+  assert.deepEqual((await listModelGroups(llm)).map(p => p.id), ['active'])
 })
 
 test('a verified image probe applies only to that exact provider and model', async () => {

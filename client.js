@@ -472,7 +472,7 @@ window.__ModuleLoader__.load({
 .dsh-dp-choice-name{flex:1;min-width:0;font-weight:550}
 .dsh-dp-model-source,.dsh-dp-model-search{color:var(--dsw-alias-label-secondary,#aab3c3)}
 .dsh-dp-model-source{max-width:48%;font-size:11.5px}
-.dsh-dp-model-pop{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;padding:5px;border-radius:12px;background:var(--dsw-alias-bg-overlay,#25282f);box-shadow:0 4px 18px rgba(0,0,0,.14);border:1px solid var(--dsw-alias-border-l1,rgba(127,140,160,.25))}
+.dsh-dp-model-pop{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;padding:5px;border-radius:12px;background:var(--dsw-alias-bg-layer-1,#25282f);box-shadow:0 4px 18px rgba(0,0,0,.14);border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.35))}
 .dsh-dp-model-search{display:flex;align-items:center;gap:8px;padding:3px 4px 5px 8px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(127,140,160,.2))}
 .dsh-dp-model-search input{min-width:0;flex:1;background:transparent;border:none;outline:none;padding:5px 0;font:inherit;font-size:12.5px;color:var(--dsw-alias-label-primary,#eef1f5)}
 .dsh-dp-model-search input::placeholder{color:inherit;opacity:.65}
@@ -1433,15 +1433,53 @@ window.__ModuleLoader__.load({
       return `${minutes}:${String(total % 60).padStart(2, '0')}`
     }
 
+    // Fetch only our own authenticated host route. A settings page can be
+    // newer than the in-memory host after updating a local plugin in place.
+    async function getDshDirectory(knownProviders) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 9_000)
+      try {
+        const response = await fetch(API + '/models', {
+          method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+        })
+        if ([404, 405].includes(response.status) && knownProviders?.length) {
+          // Older hosts have only POST { provider }. The bulk POST was
+          // introduced later and is not available in every 2.2.0 build.
+          const groups = await Promise.all(knownProviders.map(async provider => {
+            try {
+              const result = await postJson('/models', { provider: provider.id }, 8_000, SETTINGS_TEXT.plannerUnavailable)
+              if (result?.provider !== provider.id || !Array.isArray(result.models)) throw Error()
+              return { ...provider, models: result.models }
+            } catch (error) {
+              return { ...provider, models: [], failed: true, status: error?.status }
+            }
+          }))
+          return { groups }
+        }
+        const data = await readJsonResponse(response)
+        const groups = data?.providers ?? data?.groups
+        if (!Array.isArray(groups) || !groups.every(p => p?.id && Array.isArray(p.models))) {
+          throw Object.assign(new Error(), { invalidCatalog: true })
+        }
+        return { groups, ...('current' in data ? { current: data.current } : {}) }
+      } catch (error) {
+        if (controller.signal.aborted) throw new Error(zh ? '读取 DSH 模型目录超时' : 'DSH model directory timed out')
+        if (error?.invalidCatalog) throw new Error(zh ? 'DSH 模型目录格式不匹配，请重载插件' : 'Unexpected catalog format. Reload the plugin')
+        if (error?.status) throw new Error('HTTP ' + error.status + ([401, 403].includes(error.status)
+          ? (zh ? '，请重新连接 DSH' : ', reconnect to DSH') : ''))
+        throw new Error(zh ? '无法连接 DSH 模型服务' : 'DSH model service unavailable')
+      } finally { clearTimeout(timer) }
+    }
+
     // The selector owns its own open/refresh state. Reading DSH's registered
     // catalog never changes a chat session or the global default.
-    function useDshPicker({ enabled, selection, follow, source, onSelect, onDefault, imageLabel }) {
+    function useDshPicker({ enabled, selection, follow, source, providers, onSelect, onDefault, imageLabel }) {
       const [directory, setDirectory] = useState([])
       const [open, setOpen] = useState(false)
       const [query, setQuery] = useState('')
       const [cursor, setCursor] = useState(-1)
       const [pending, setPending] = useState(false)
-      const [failed, setFailed] = useState(false)
+      const [failure, setFailure] = useState('')
       const ticket = useRef(0)
       const root = useRef(null)
       const trigger = useRef(null)
@@ -1450,24 +1488,27 @@ window.__ModuleLoader__.load({
       const refresh = async () => {
         const request = ++ticket.current
         setPending(true)
-        setFailed(false)
+        setFailure('')
         setCursor(-1)
         try {
-          const result = await postJson('/models', { all: true }, 10_000, SETTINGS_TEXT.plannerUnavailable)
+          const result = await getDshDirectory(providers)
           if (ticket.current !== request) return
-          if (!Array.isArray(result.groups)) throw Error()
           setCursor(-1)
-          setDirectory(result.groups)
+          setDirectory(previous => result.groups.map(group => {
+            if (!group.failed) return group
+            const cached = previous.find(old => old.id === group.id)
+            return cached?.models.length ? { ...group, models: cached.models, stale: true } : group
+          }))
           if ('current' in result) onDefault(result.current)
-        } catch {
-          if (ticket.current === request) setFailed(true)
+        } catch (error) {
+          if (ticket.current === request) setFailure(error.message)
         } finally {
           if (ticket.current === request) setPending(false)
         }
       }
       useEffect(() => {
         setOpen(false)
-        setDirectory([])
+        if (!enabled) setDirectory([])
         setPending(false)
         if (enabled && !follow) void refresh()
         return () => { ticket.current++ }
@@ -1547,7 +1588,10 @@ window.__ModuleLoader__.load({
           if (!pending && (cursor >= 0 || query.trim())) choose(choices[cursor] || choices[0])
         }
       }
-      const missing = groups.filter(g => g.failed).map(g => g.name)
+      const missing = groups.filter(g => g.failed).map(g => {
+        const reason = g.status ? 'HTTP ' + g.status : g.reason === 'timeout' ? (zh ? '超时' : 'timeout') : ''
+        return [g.name, reason, g.stale && (zh ? '显示上次结果' : 'cached')].filter(Boolean).join(' ')
+      })
       const label = zh ? 'DSH 规划模型' : 'DSH planner model'
       const defaultText = zh ? '跟随 DSH 默认模型' : 'Follow DSH default'
       const node = h('div', { className: 'dsh-dp-picker', ref: root, onKeyDown: keys },
@@ -1573,9 +1617,11 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dsh-dp-choice-name' }, defaultText), h('span', { className: 'dsh-dp-tick' }, follow ? '✓' : '')),
           h('div', { key: query, className: 'dsh-dp-model-scroll', role: 'listbox', id: 'dsh-dp-catalog', 'aria-label': label, 'aria-busy': pending }, blocks),
           h('div', { className: 'dsh-dp-settings-hint dsh-dp-model-foot', role: 'status' },
-            failed ? (zh ? '刷新失败，请重试或手动填写 ID。' : 'Refresh failed. Retry or enter IDs manually.')
+            failure ? failure + (groups.some(g => g.models.length)
+              ? (zh ? ' · 显示上次结果' : ' · Showing previous results') : (zh ? ' · 请重试' : ' · Retry'))
               : pending ? (zh ? '正在读取 DSH 模型目录…' : 'Reading DSH models…')
-                : choices.length ? (zh ? '共 ' + choices.length + ' 个模型' : choices.length + ' models')
+                : choices.length ? (query.trim() ? '' : blocks.filter(Boolean).length + (zh ? ' 个服务商 · ' : ' providers · ')) +
+                  (zh ? '共 ' + choices.length + ' 个模型' : choices.length + ' models')
                   : query.trim() ? (zh ? '没有匹配的模型' : 'No matching models')
                     : (zh ? '目录为空，请刷新或手动填写 ID。' : 'Empty directory. Refresh or enter IDs.'),
             missing.length ? (zh ? ' · 未载入 ' : ' · Unavailable ') + missing.join(' / ') : null)))
@@ -1636,7 +1682,7 @@ window.__ModuleLoader__.load({
           plannerProvider: route?.provider || '', plannerModel: route?.model || '' }))
       }
       const picker = useDshPicker({
-        enabled: !!draft && !custom, source: data?.settings, selection: dshSelection,
+        enabled: !!draft && !custom, source: data?.settings, selection: dshSelection, providers: data?.plannerProviders,
         follow: !!draft?.plannerFollowDefault, onSelect: chooseDsh, imageLabel,
         onDefault: current => {
           if (draft.plannerFollowDefault && (data.defaultPlanner?.provider !== current?.provider ||
