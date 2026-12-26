@@ -143,9 +143,48 @@ test('Gemini Live provider reconnects with its latest session resumption handle'
     await waitFor(() => provider.connected === true)
     assert.equal(events.some(event => event.type === 'reconnecting'), true)
     assert.equal(events.some(event => event.type === 'ready' && event.reconnected === true), true)
+    sockets[0].message({ toolCall: { functionCalls: [{ id: 'old', name: 'act' }] } })
+    sockets[0].emit('error', new Error('old socket'))
+    sockets[0].emit('close', 1006, '')
+    assert.equal(events.some(event => event.type === 'tool-call' || event.type === 'error'), false)
+    assert.equal(provider.connected, true)
   } finally {
     await provider.close()
   }
+})
+
+test('Gemini interruption drops residual PCM, transcript and tool calls in the same packet', () => {
+  const provider = new GeminiLiveProvider({ apiKey: 'test-key' })
+  const events = listen(provider)
+  provider._handleServerMessage({
+    toolCall: { functionCalls: [{ name: 'act', id: 'old' }] },
+    serverContent: {
+      interrupted: true, turnComplete: true, outputTranscription: { text: 'old' },
+      modelTurn: { parts: [{ inlineData: { data: 'YWJj', mimeType: 'audio/pcm' } }] },
+    },
+  })
+  assert.deepEqual(events.map(e => e.type), ['interrupted', 'turn-complete'])
+})
+
+test('OpenAI ignores cancelled and out-of-order response payloads but still counts usage', () => {
+  const provider = new OpenAIRealtimeProvider({ apiKey: 'test-key' })
+  const events = listen(provider)
+  const emit = (type, fields = {}) => provider._handleServerMessage({ type, ...fields })
+  const call = id => ({ type: 'function_call', call_id: id, name: 'task', arguments: '{}' })
+  emit('response.created', { response: { id: 'A' } })
+  emit('input_audio_buffer.speech_started')
+  emit('response.output_item.done', { response_id: 'A', item: call('stale') })
+  emit('response.created', { response: { id: 'B' } })
+  emit('response.output_audio_transcript.delta', { response_id: 'B', delta: 'new' })
+  emit('response.output_audio.delta', { response_id: 'A', delta: 'YWJj' })
+  emit('response.done', { response: { id: 'A', output: [call('old')], usage: { input_tokens: 5 } } })
+  emit('response.done', { response: { id: 'B', output: [call('fresh')] } })
+  emit('response.created', { response: { id: 'C' } })
+  emit('response.done', { response: { id: 'C', status: 'cancelled', output: [call('cancelled')] } })
+  assert.deepEqual(events.filter(e => e.type === 'tool-call').map(e => e.id), ['fresh'])
+  assert.equal(events.filter(e => e.type === 'audio-output').length, 0)
+  assert.equal(events.find(e => e.type === 'usage').usage.inputTokens, 5)
+  assert.equal(events.find(e => e.type === 'output-transcript' && e.final).text, 'new')
 })
 
 test('OpenAI Realtime provider builds session/audio/image/tool messages and normalizes events', async () => {

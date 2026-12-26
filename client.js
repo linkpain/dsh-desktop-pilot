@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.12'
+    const VERSION = '2.5.0'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -835,6 +835,7 @@ window.__ModuleLoader__.load({
       const [voiceMode, setVoiceMode] = useState(null)
       const [muted, setMuted] = useState(false)
       const [voicePending, setVoicePending] = useState(false)
+      const [spoken, setSpoken] = useState(null)
       const [voiceText, setVoiceText] = useState('')
       const [realtimeOutput, setRealtimeOutput] = useState('')
       const [overlay, setOverlay] = useState(null)
@@ -944,6 +945,7 @@ window.__ModuleLoader__.load({
       const plan = state?.plan
       const running = RUNNING_PHASES.has(phase)
       const paused = phase === 'paused'
+      const speechEdit = paused && spoken?.runId === state.runId && spoken
       const rtControl = !running && !paused && status?.realtime?.connected && status.realtime.controlId
       const rtPaused = rtControl && status.realtime.actionsPaused
       runningRef.current = running
@@ -1046,7 +1048,10 @@ window.__ModuleLoader__.load({
           let event
           try { event = JSON.parse(raw) } catch { return }
           if (!event || typeof event.type !== 'string') return
+          if (event.data?.sessionSeq != null && voiceRef.current &&
+              event.data.sessionSeq !== voiceRef.current.sessionSeq) return
           if (event.type === 'session.created') {
+            setSpoken(null)
             if (!event.data || !event.data.state || !aliveRef.current) return
             setStatus(event.data)
             setConfirm(event.data.state.confirm || null)
@@ -1054,11 +1059,24 @@ window.__ModuleLoader__.load({
           } else if (event.type === 'task.updated') {
             if (!event.data || !event.data.state || !aliveRef.current) return
             if (['starting', 'idle'].includes(event.data.state.phase)) setOverlay(null)
+            if (event.data.state.phase !== 'paused') setSpoken(null)
             setStatus(prev => prev ? { ...prev, state: event.data.state } : { ok: true, version: VERSION, state: event.data.state })
             setConfirm(event.data.state.confirm || null)
           } else if (event.type === 'error') {
             if (typeof event.data?.message !== 'string' || !aliveRef.current) return
             setClientError(event.data.message)
+          } else if (event.type === 'voice.bargein') {
+            stopRealtimeAudio()
+            setRealtimeOutput('')
+            setVoiceText('')
+            if (event.data?.runId) setOpen(true)
+          } else if (event.type === 'voice.draft' || event.type === 'voice.notice') {
+            if (!event.data?.runId) {
+              if (event.data?.message) setClientError(event.data.message)
+              return
+            }
+            setSpoken(event.data)
+            setOpen(true)
           } else if (event.type === 'voice.state') {
             if (!event.data || !aliveRef.current) return
             setStatus(prev => ({
@@ -1082,7 +1100,7 @@ window.__ModuleLoader__.load({
               return
             }
             setClientError(typeof event.data?.message === 'string' ? event.data.message : TEXT.micFailed)
-            if (code === 'VOICE_FORMAT' || code === 'DISPOSED' || code === 'REALTIME_FAILED') {
+            if (code === 'VOICE_FORMAT' || code === 'DISPOSED' || code === 'REALTIME_FAILED' || code === 'VOICE_BUSY') {
               const voice = voiceRef.current
               voiceRef.current = null
               if (voice) cleanupVoiceCapture(voice)
@@ -1131,8 +1149,9 @@ window.__ModuleLoader__.load({
             return
           }
           wsRef.current = socket
+          const current = socket
           socket.onopen = () => {
-            if (cancelled) return
+            if (cancelled || wsRef.current !== current) return
             wsReadyRef.current = true
             setWsConnected(true)
             try {
@@ -1142,8 +1161,12 @@ window.__ModuleLoader__.load({
               }))
             } catch { /* the HTTP fallback still works */ }
           }
-          socket.onmessage = messageEvent => handleMessage(messageEvent.data)
+          socket.onmessage = messageEvent => {
+            if (!cancelled && wsRef.current === current) handleMessage(messageEvent.data)
+          }
           socket.onclose = () => {
+            if (cancelled || wsRef.current !== current) return
+            setSpoken(null)
             wsReadyRef.current = false
             setWsConnected(false)
             if (wsRef.current === socket) wsRef.current = null
@@ -1241,7 +1264,7 @@ window.__ModuleLoader__.load({
         if (wsReadyRef.current && socket && socket.readyState === 1) {
           const shouldFinalize = finalize !== undefined ? Boolean(finalize) : voice.mode === 'push-to-talk'
           try {
-            socket.send(JSON.stringify({ type: 'voice.stop', data: { finalize: shouldFinalize } }))
+            socket.send(JSON.stringify({ type: 'voice.stop', data: { finalize: shouldFinalize, sessionSeq: voice.sessionSeq } }))
           } catch { /* the socket close handler will clean up */ }
         }
       }, [])
@@ -1616,6 +1639,24 @@ window.__ModuleLoader__.load({
                 h('b', null, zh ? '上一阶段结果' : 'Last stage result'), h('div', null, state.summary),
                 h('b', null, zh ? '下一阶段目标' : 'Next stage goal'), h('div', null, state.transcript)) : null,
               state?.handoffStatus ? h('div', { className: 'dsh-dp-hint' }, state.handoffStatus) : null,
+              speechEdit ? h('div', { className: 'dsh-dp-quote', role: 'status' },
+                speechEdit.message || h('div', { style: { maxHeight: 100, overflow: 'auto', overflowWrap: 'anywhere' } },
+                  h('b', null, speechEdit.revision === 'handoff' ? (zh ? '语音交接' : 'Hand off')
+                    : speechEdit.revision === 'replace' ? (zh ? '语音替换目标' : 'Replace goal')
+                    : (zh ? '语音补充' : 'Add requirement')), ' · ', speechEdit.text),
+                h('div', { className: 'dsh-dp-voice-row' },
+                  speechEdit.text && state.canRevise ? h('button', {
+                    type: 'button', className: 'dsh-dp-mainbtn is-primary', disabled: Boolean(typed || staleFollow),
+                    onClick: () => {
+                      setAppendId(speechEdit.revision === 'append' ? state.runId : null)
+                      setHandoffId(speechEdit.revision === 'handoff' ? state.runId : null)
+                      editGoal(speechEdit.text)
+                      setSpoken(null)
+                      inputRef.current?.focus()
+                    },
+                  }, typed ? (zh ? '请先清空输入框' : 'Clear your draft first') : (zh ? '使用草稿' : 'Use draft')) : null,
+                  h('button', { type: 'button', className: 'dsh-dp-mainbtn', onClick: () => setSpoken(null) },
+                    zh ? '忽略' : 'Dismiss'))) : null,
               paused && state?.canHandoff && !staleFollow ? h('button', {
                 type: 'button', className: 'dsh-dp-mainbtn', 'aria-pressed': handoff,
                 onClick: () => { setAppendId(null); setHandoffId(handoff ? null : state.runId) },
@@ -1663,6 +1704,8 @@ window.__ModuleLoader__.load({
                 : (zh ? '默认开始新任务，不带上文。' : 'New task without context.')) : null,
               h('div', { className: 'dsh-dp-hint' }, textOnly ? TEXT.textMode + ' · ' +
                 (zh ? 'Enter 执行，Shift + Enter 换行' : 'Enter to run, Shift + Enter for a new line') : voiceHint),
+              voiceMode && (running || paused) ? h('div', { className: 'dsh-dp-hint' },
+                zh ? '说话即暂停。说「补充」或「改为」生成草稿，检查后点「改后继续」。' : 'Speak to pause. Review edits before resuming.') : null,
               voiceMode ? h('div', { className: 'dsh-dp-hint' }, voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening) : null,
 
               h('div', { className: 'dsh-dp-row' },

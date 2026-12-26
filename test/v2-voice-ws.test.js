@@ -18,11 +18,20 @@ function waitFor(predicate, { timeout = 3000, message = 'condition not met' } = 
 }
 
 test('voice events and binary audio flow through the real apply() WebSocket bridge', async t => {
+  let transcript = '打开设置'
+  let releaseLateAction
+  const lateAction = new Promise(resolve => { releaseLateAction = resolve })
   const model = {
     requests: [],
     stream(options) {
       this.requests.push(options)
+      const slow = this.requests.length === 2
       return (async function* generate() {
+        if (slow) {
+          await lateAction
+          yield { type: 'text-delta', text: '{"action":"click","x":44,"y":55}' }
+          return
+        }
         yield { type: 'text-delta', text: '{"action":"finish","summary":"done"}' }
         yield { type: 'finish', reason: { kind: 'stop' } }
       })()
@@ -61,7 +70,7 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
       let chunks = 0
       return {
         push() { chunks += 1; onPartial?.(`partial-${chunks}`) },
-        async finish() { return '打开设置' },
+        async finish() { return transcript },
         cancel() {},
       }
     },
@@ -143,12 +152,41 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
     assert.equal(model.requests.length, 1)
     assert.equal(helperCalls.some(call => call.cmd === 'ping'), true)
 
+    // Interrupt a real, in-flight Planner run before the STT result arrives.
+    // The mocked model still produces a click. Only a draft should reach the HUD.
+    client.send(JSON.stringify({ type: 'input.text', data: { text: '查看页面' } }))
+    await waitFor(() => model.requests.length === 2)
+    transcript = '改为：只看标题'
+    client.send(JSON.stringify({ type: 'voice.start', data: { mode: 'push-to-talk', sessionSeq: 124 } }))
+    await waitFor(() => events.some(e => e.type === 'voice.bargein' && e.data.sessionSeq === 124))
+    releaseLateAction()
+    await waitFor(() => events.some(e => e.type === 'task.updated' && e.data.state?.speechPaused))
+    client.send(encodeMediaFrame({ kind: 2, sessionSeq: 124, frameSeq: 0, timestamp: 0, payload: Buffer.alloc(640) }))
+    client.send(JSON.stringify({ type: 'voice.stop', data: { finalize: true, sessionSeq: 124 } }))
+    await waitFor(() => events.some(e => e.type === 'voice.draft'), { message: 'speech pause lost the STT draft' })
+    const draft = events.find(e => e.type === 'voice.draft').data
+    assert.equal(draft.revision, 'replace')
+    assert.equal(draft.text, '只看标题')
+    assert.equal(draft.runId, events.find(e => e.type === 'voice.bargein').data.runId)
+    assert.equal(helperCalls.some(call => call.cmd === 'click'), false)
+    assert.equal(model.requests.length, 2)
+
+    transcript = '停止任务'
+    client.send(JSON.stringify({ type: 'voice.start', data: { mode: 'continuous', sessionSeq: 125 } }))
+    for (const [i, pcm] of [Buffer.alloc(3840, 32), Buffer.alloc(19200)].entries()) {
+      client.send(encodeMediaFrame({ kind: 2, sessionSeq: 125, frameSeq: i, timestamp: i, payload: pcm }))
+    }
+    await waitFor(() => events.some(e => e.type === 'voice.stopped' && e.data.reason === 'voice'))
+    assert.equal(events.filter(e => e.type === 'voice.state').at(-1).data.listening, false)
+    assert.equal(model.requests.length, 2)
+
     client.send(JSON.stringify({ type: 'voice.start', data: { mode: 'continuous' } }))
     client.send(JSON.stringify({ type: 'stop' }))
     await waitFor(() => events.some(event => event.type === 'ack' && event.data.type === 'stop'))
     assert.equal(events.some(event => event.type === 'voice.stopped'), true)
     assert.equal(events.filter(event => event.type === 'voice.state').at(-1).data.listening, false)
   } finally {
+    releaseLateAction()
     try { client.close() } catch { /* ignore */ }
     await new Promise(resolve => server.close(resolve))
     for (const dispose of disposers.reverse()) await dispose()

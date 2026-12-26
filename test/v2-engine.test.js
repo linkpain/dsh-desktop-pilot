@@ -2169,3 +2169,162 @@ test('task archive returns an inert draft, strips content, and supports deletion
     assert.throws(() => e.taskHistory({ history: 'persistent', enabled: 'true' }), { statusCode: 400 })
   } finally { await e.dispose() }
 })
+
+test('an attachment abort outside the task signal is a first-turn error, not a normal stop', async () => {
+  const env = makeEnv({ overrides: { ctx: { attachments: { async saveImage() {
+    throw new DOMException('interrupted', 'AbortError')
+  } } } } })
+  try {
+    env.engine.startCommand('inspect the page')
+    const run = env.engine.activeRun
+    await run.promise
+    const s = env.engine.snapshot()
+    assert.deepEqual([run.controller.signal.aborted, s.usage.requests, s.turn, s.phase, s.memoryCount],
+      [false, 0, 1, 'error', 0])
+  } finally { await env.engine.dispose() }
+})
+
+test('a foreground check aborted independently must not put an unverified finish into memory', async () => {
+  const env = makeEnv({
+    frames: [{ ...makeFrame(1), foregroundHwnd: 42 }],
+    helperHandler(cmd) {
+      if (cmd === 'window.current') throw new DOMException('check interrupted', 'AbortError')
+    },
+    scripts: ['{"action":"finish","summary":"unverified"}']
+  })
+  try {
+    env.engine.startCommand('inspect the page')
+    const run = env.engine.activeRun
+    await run.promise
+    const s = env.engine.snapshot()
+    assert.deepEqual([run.controller.signal.aborted, s.usage.requests, s.phase, s.memoryCount, env.events.some(x=>x.type==='answer')],
+      [false, 1, 'error', 0, false])
+  } finally { await env.engine.dispose() }
+})
+
+test('a first-turn pause prevents even a late provider response from executing a click', async () => {
+  const gate = deferred(), entered = deferred()
+  const env = makeEnv({ scripts: [async function* () {
+    entered.resolve()
+    await gate.promise
+    yield { type: 'text-delta', text: '{"action":"click","x":10,"y":20}' }
+  }] })
+  try {
+    env.engine.startCommand('click it')
+    const run = env.engine.activeRun
+    await entered.promise
+    env.engine.pause(run.id)
+    gate.resolve()
+    await run.promise
+    assert.equal(env.engine.snapshot().phase, 'paused')
+    assert.equal(env.helper.calls.filter(c=>c.cmd==='click').length, 0)
+    env.engine.stop()
+    assert.equal(env.engine.snapshot().canResume, false)
+  } finally { gate.resolve(); await env.engine.dispose() }
+})
+
+test('a timeout while reviewing a previous click never confirms or repeats it', async () => {
+  for (const interrupted of [ {finish:{kind:'aborted'}}, async function* () { throw new DOMException('timeout', 'TimeoutError') } ]) {
+    const env = makeEnv({
+      frames: [makeFrame(1), makeFrame(2, [5,6])],
+      scripts: ['{"action":"click","x":10,"y":20}\n{"action":"finish","summary":"old"}', interrupted],
+      options: { maxTurns: 2, retryDelayMs: 1 }
+    })
+    try {
+      env.engine.startCommand('click and verify')
+      await env.engine.activeRun.promise
+      const s = env.engine.snapshot()
+      assert.deepEqual([s.usage.requests,s.phase,s.memoryCount,s.reviews,env.events.some(x=>x.type==='answer'),env.helper.calls.filter(c=>c.cmd==='click').length],
+        [2, 'error', 0, 1, false, 1])
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('speech onset interrupts before transcription and a reviewed correction resumes exactly once', async () => {
+  const started = deferred(), late = deferred()
+  const { engine, helper, model } = makeEnv({ scripts: [async function* () {
+    started.resolve()
+    await late.promise
+    yield { type: 'text-delta', text: '{"action":"click","x":33,"y":14}' }
+  }] })
+  try {
+    const { runId } = engine.startCommand('查看页面')
+    await started.promise
+    const run = engine.activeRun
+    const token = engine.beginSpeech()
+    assert.equal(token.interrupted, true)
+    assert.equal(run.controller.signal.aborted, true)
+    const final = engine.finishSpeech(token, '补充要求，只看标题')
+    late.resolve()
+    const draft = await final
+    assert.deepEqual(draft, { kind: 'draft', revision: 'append', text: '只看标题', runId })
+    assert.equal((await engine.finishSpeech(token, '停止')).kind, 'ignored')
+    assert.equal(engine.snapshot().canRevise, true)
+    assert.equal(engine.snapshot().speechPaused, true)
+    assert.equal(model.requests.length, 1)
+    assert.equal(helper.calls.some(c => c.cmd === 'click'), false)
+    for (const input of ['暂停一下', '继续。', 'resume']) {
+      assert.equal((await engine.finishSpeech(engine.beginSpeech(), input)).kind, 'notice')
+      assert.equal(engine.activeRun, null)
+    }
+    for (const [input, revision, text] of [['改为：看菜单', 'replace', '看菜单'], ['交接，我已点击', 'handoff', '我已点击'],
+      ['不会停止工作', 'append', '不会停止工作']]) {
+      assert.deepEqual(await engine.finishSpeech(engine.beginSpeech(), input), { kind: 'draft', revision, text, runId })
+    }
+    const stale = engine.beginSpeech()
+    engine.resume(runId, draft.text, draft.revision)
+    const resumed = engine.activeRun
+    assert.match(resumed.command, /查看页面[\s\S]*只看标题/)
+    assert.equal((await engine.finishSpeech(stale, '急停')).kind, 'ignored')
+    await resumed.promise
+    assert.equal(engine.snapshot().speechPaused, false)
+    assert.equal(model.requests.length, 2)
+  } finally { late.resolve(); await engine.dispose() }
+})
+
+test('speech cannot approve consent or be replayed as an unrelated new task', async () => {
+  const { engine, perception, events } = makeEnv({ options: { settings: { streamingConsent: false } } })
+  try {
+    engine.startCommand('查看页面')
+    const run = engine.activeRun
+    await waitFor(() => engine.snapshot().confirm?.id)
+    for (const input of ['同意', '继续', 'yes']) {
+      assert.equal((await engine.finishSpeech(engine.beginSpeech(), input)).kind, 'ignored')
+      assert.ok(engine.snapshot().confirm)
+      assert.equal(run.controller.signal.aborted, false)
+    }
+    assert.equal((await engine.finishSpeech(engine.beginSpeech(), '停止任务！')).kind, 'stop')
+    await run.promise
+    assert.equal(perception.calls.length, 0)
+    assert.equal(events.filter(e => e.type === 'voice.shutdown').length, 1)
+    assert.equal(engine.snapshot().canResume, false)
+  } finally { await engine.dispose() }
+})
+
+test('speech discards superseded, cancelled, stopped and reconfigured turns before any capture', async () => {
+  const { engine, model } = makeEnv()
+  try {
+    const old = engine.beginSpeech()
+    const fresh = engine.beginSpeech()
+    assert.equal((await engine.finishSpeech(old, 'do not run')).kind, 'ignored')
+    const controller = new AbortController()
+    controller.abort()
+    assert.equal((await engine.finishSpeech(fresh, 'not now', controller.signal)).kind, 'ignored')
+    const delayed = engine.beginSpeech()
+    engine.stop()
+    assert.equal((await engine.finishSpeech(delayed, 'start')).kind, 'ignored')
+    const switched = engine.beginSpeech()
+    engine.applySettings({ ...engine.getSettings(), monitor: 1 })
+    assert.equal((await engine.finishSpeech(switched, 'start')).kind, 'ignored')
+    assert.equal((await engine.finishSpeech(engine.beginSpeech(), '继续')).kind, 'notice')
+    assert.equal(model.requests.length, 0)
+    engine.applySettings({ ...engine.getSettings(), monitor: 0 })
+    const next = await engine.finishSpeech(engine.beginSpeech(), '查看标题')
+    assert.equal(next.kind, 'started')
+    await waitFor(() => engine.snapshot().confirm?.id)
+    assert.equal(model.requests.length, 0)
+    engine.confirmAnswer(engine.snapshot().confirm.id, true)
+    await engine.activeRun.promise
+    assert.equal(model.requests.length, 1)
+  } finally { await engine.dispose() }
+})

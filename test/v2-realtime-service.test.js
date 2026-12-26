@@ -149,12 +149,125 @@ test('stop while awaiting screen consent prevents capture and provider startup',
   let approve
   engine.ensureStreamingConsent = () => new Promise(resolve => { approve = resolve })
   const starting = service.start()
+  assert.equal(service.status().active, true)
   await service.stop()
   approve(true)
   await starting
   assert.equal(engine.perception.starts, 0)
   assert.equal(provider.frames.length, 0)
   assert.equal(service.status().active, false)
+})
+
+test('barge-in cancels pending approvals and silences late audio and actions until a fresh turn', async () => {
+  for (const backend of ['gemini', 'openai']) {
+    const { engine, provider, service } = makeService({ config: { backend } })
+    let approval
+    engine.confirmAction = (_, { signal }) => new Promise(resolve => {
+      approval = signal
+      signal.addEventListener('abort', () => resolve({ approved: false }), { once: true })
+    })
+    const audio = () => provider.emit({ type: 'audio-output', data: Buffer.from('pcm') })
+    const task = id => provider.emit({ type: 'tool-call', id, name: 'task', args: { goal: id } })
+    try {
+      await service.start(13)
+      audio()
+      provider.emit({ type: 'tool-call', name: 'act', id: 'gate', args: { action: 'click', x: 3, y: 4 } })
+      await waitFor(() => approval)
+      task('queued')
+      service.interruptForVoice()
+      assert.equal(approval.aborted, true)
+      assert.deepEqual(engine.events('voice.bargein')[0].data, { mode: 'realtime', sessionSeq: 13 })
+      provider.emit({ type: backend === 'openai' ? 'speech-start' : 'interrupted' })
+      provider.emit({ type: 'output-transcript', text: 'obsolete' })
+      audio()
+      task('late')
+      provider.emit({ type: 'tool-cancel', ids: ['cancelled'] })
+      provider.emit({ type: 'turn-complete' })
+      if (backend === 'openai') {
+        audio()
+        task('after-done')
+        provider.emit({ type: 'turn-start' })
+      }
+      task('late')
+      task('cancelled')
+      audio()
+      task('fresh')
+      await waitFor(() => provider.toolResults.length > 0)
+      assert.deepEqual(engine.commands, ['fresh'])
+      assert.deepEqual(engine.actions, [])
+      assert.deepEqual(provider.toolResults.map(reply => reply.id), ['fresh'])
+      assert.equal(engine.events('realtime.audio').length, 2)
+      assert.equal(engine.events('realtime.output').length, 0)
+    } finally { await service.stop() }
+  }
+})
+
+test('speech stops playback after the turn ends, never resumes paused controls or a pending resume', async () => {
+  const { service, provider, engine } = makeService()
+  try {
+    await service.start()
+    provider.emit({ type: 'audio-output', data: Buffer.from('pcm') })
+    provider.emit({ type: 'turn-complete' })
+    service.interruptForVoice()
+    assert.equal(engine.events('voice.bargein').length, 1)
+    assert.equal(service.pauseActions(service.status().controlId), true)
+    const resume = service.resumeActions(service.status().controlId)
+    provider.emit({ type: 'speech-start' })
+    provider.emit({ type: 'turn-complete' })
+    assert.equal(await resume, false)
+    provider.emit({ type: 'tool-call', name: 'task', id: 'resume', args: { goal: 'go' } })
+    await waitFor(() => provider.toolResults.length === 1)
+    assert.equal(provider.toolResults[0].result.ok, false)
+    assert.equal(service.status().actionsPaused, true)
+    assert.deepEqual(engine.commands, [])
+  } finally { await service.stop() }
+})
+
+test('stale provider callbacks, audio errors and guide denials cannot stop the replacement session', async () => {
+  const { service, provider, engine } = makeService()
+  engine.mode = 'guide'
+  let deny, fail
+  engine.waitForGuide = () => new Promise(resolve => { deny = () => resolve({ approved: false }) })
+  provider.sendAudio = () => new Promise((_, reject) => { fail = reject })
+  try {
+    await service.start(21)
+    const [obsolete] = provider.listeners
+    const sending = service.sendAudio(Buffer.from('old'))
+    provider.emit({ type: 'tool-call', name: 'act', id: 'g', args: { action: 'click', x: 3, y: 4 } })
+    await waitFor(() => deny)
+    await service.stop()
+    await service.start(22)
+    obsolete({ type: 'audio-output', data: Buffer.from('old') })
+    obsolete({ type: 'tool-call', id: 'old', name: 'task', args: { goal: 'old' } })
+    obsolete({ type: 'closed' })
+    deny()
+    fail(new Error('late audio error'))
+    await sending
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(service.status().connected, true)
+    assert.equal(service.status().lastError, null)
+    assert.deepEqual(engine.commands, [])
+    assert.deepEqual(engine.events('realtime.audio'), [])
+    assert.equal(engine.events('realtime.stopped').length, 1)
+    assert.equal(engine.events('realtime.stopped')[0].data.sessionSeq, 21)
+  } finally { await service.stop() }
+})
+
+test('interruption cannot hide an uncertain in-flight click in the current session', async () => {
+  const { engine, service, provider } = makeService()
+  const request = engine.helper.request
+  let finish
+  engine.helper.request = (cmd, args) => cmd === 'click'
+    ? new Promise(resolve => { finish = resolve }) : request(cmd, args)
+  try {
+    await service.start()
+    provider.emit({ type: 'tool-call', name: 'act', id: 'a', args: { action: 'click', x: 3, y: 4 } })
+    await waitFor(() => finish)
+    service.interruptForVoice()
+    finish({ ok: false, uncertain: true })
+    await waitFor(() => provider.closed)
+    assert.equal(engine.events('voice.error').at(-1).data.code, 'ACTION_UNVERIFIED')
+  } finally { await service.stop() }
 })
 
 test('a busy frame pump must send a post-click observation before the tool reply', async () => {

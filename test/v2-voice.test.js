@@ -313,3 +313,89 @@ test('muting cancels in-progress speech recognition and clears pending audio', a
     assert.equal(voice.status().listening, false)
   } finally { await voice.dispose() }
 })
+
+test('speech tickets bind once at VAD or push-to-talk onset and only publish the engine decision', async () => {
+  for (const mode of ['continuous', 'push-to-talk']) {
+    const engine = createFakeEngine({ id: 'old' })
+    const ticket = { runId: 'old', interrupted: true }
+    const decision = mode === 'continuous'
+      ? { kind: 'draft', runId: 'old', revision: 4, text: '改为保存草稿' }
+      : { kind: 'notice', runId: 'old', message: '已暂停' }
+    let starts = 0
+    const finishes = []
+    engine.beginSpeech = () => { starts++; return ticket }
+    engine.finishSpeech = async (...args) => { finishes.push(args); return decision }
+    const stt = createStreamingStt({ finalText: ' 改为保存草稿 ' })
+    const voice = createVoiceBus({ engine, stt, vad: { startMs: 40, endMs: 40 } })
+    const conn = {}
+    try {
+      await voice.handleClientEvent(conn, { type: 'voice.start', data: { mode, sessionSeq: 8 } })
+      assert.equal(starts, mode === 'push-to-talk' ? 1 : 0)
+      for (let i = 0; i < 3; i++) voice.handleAudio(conn, frameFor(pcmChunk(), i, 8))
+      assert.equal(starts, 1)
+      assert.deepEqual(engine.events('voice.bargein')[0].data, { runId: 'old', mode, sessionSeq: 8 })
+      assert.equal(stt.stats.finishes, 0)
+      assert.equal(engine.activeRun.stopReason, undefined)
+      if (mode === 'continuous') voice.handleAudio(conn, frameFor(pcmChunk(40, 0), 3, 8))
+      else await voice.handleClientEvent(conn, { type: 'voice.stop', data: { sessionSeq: 8, finalize: true } })
+      await waitFor(() => engine.events('voice.' + decision.kind).length === 1)
+      assert.equal(finishes.length, 1)
+      assert.equal(finishes[0][0], ticket)
+      assert.equal(finishes[0][1], '改为保存草稿')
+      assert.ok(finishes[0][2] instanceof AbortSignal)
+      assert.deepEqual(engine.events('voice.' + decision.kind)[0].data, decision)
+      assert.deepEqual(engine.commands, [])
+    } finally { await voice.dispose() }
+  }
+})
+
+test('new speech supersedes pending STT and hand-offs, and F9 discards a late draft', async () => {
+  const engine = createFakeEngine()
+  const handoff = deferred()
+  const sessions = []
+  const stt = {
+    createSession({ onPartial, signal }) {
+      const response = deferred()
+      sessions.push({ ...response, onPartial, signal })
+      return { push() {}, finish() { return response.promise } }
+    },
+  }
+  let next = 0
+  const finishes = []
+  engine.beginSpeech = () => ({ id: ++next })
+  engine.finishSpeech = async (ticket, text, signal) => {
+    finishes.push({ ticket, text, signal })
+    await handoff.promise
+    return { kind: 'draft', text }
+  }
+  const voice = createVoiceBus({ engine, stt, vad: { startMs: 20, endMs: 20 } })
+  const conn = {}
+  let seq = 0
+  const speak = () => {
+    voice.handleAudio(conn, frameFor(pcmChunk(), seq++))
+    voice.handleAudio(conn, frameFor(pcmChunk(20, 0), seq++))
+  }
+  try {
+    await voice.handleClientEvent(conn, { type: 'voice.start' })
+    speak()
+    speak()
+    assert.equal(sessions[0].signal.aborted, true)
+    sessions[0].onPartial('过期')
+    sessions[0].resolve('过期')
+    sessions[1].resolve('第二句')
+    await waitFor(() => finishes.length === 1)
+    assert.equal(finishes[0].ticket.id, 2)
+    speak()
+    assert.equal(finishes[0].signal.aborted, true)
+    sessions[2].resolve('第三句')
+    await waitFor(() => finishes.length === 2)
+    await voice.stopAll('hotkey')
+    assert.equal(finishes[1].signal.aborted, true)
+    handoff.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(engine.events('transcript.partial').length, 0)
+    assert.deepEqual(engine.events('transcript.final').map(e => e.data.text), ['第二句', '第三句'])
+    assert.deepEqual(engine.events('voice.draft'), [])
+    assert.deepEqual(engine.commands, [])
+  } finally { handoff.resolve(); await voice.dispose() }
+})
