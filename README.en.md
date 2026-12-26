@@ -2,11 +2,11 @@
 
 **Pick a vision model and get step-by-step guidance on your Windows desktop.** Follow the highlights yourself or let Desktop Pilot act under your supervision.
 
-[简体中文](README.md) · [DSH plugin on npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.9) · [Windows x64 download and checksum](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.9) · [Report a problem](https://github.com/linkpain/dsh-desktop-pilot/issues)
+[简体中文](README.md) · [DSH plugin on npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.10) · [Windows x64 download and checksum](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.10) · [Report a problem](https://github.com/linkpain/dsh-desktop-pilot/issues)
 
 I built Desktop Pilot as an independent, open-source Windows assistant inspired by Skydive. Ask “Where do I click next?” and it can highlight a control on the screen you share. You choose the vision model and can stop a task with F9.
 
-![Desktop Pilot in Guide mode with a sample book order](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.4.9/docs/images/guide.png)
+![Desktop Pilot in Guide mode with a sample book order](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.4.10/docs/images/guide.png)
 
 *The plugin UI above shows a simulated task on the included practice page.*
 
@@ -14,11 +14,13 @@ I built Desktop Pilot as an independent, open-source Windows assistant inspired 
 
 | | DeepSeek Harness plugin | Standalone Windows app |
 | --- | --- | --- |
-| Get started | Enable `dsh-desktop-pilot` in DSH. For a local bundle, extract the [plugin ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.4.9.zip) and load the directory containing `cordis.patch.yml`. | Download the unsigned x64 EXE and its SHA-256 file. Verify the checksum before launching. Requires Windows 10 or 11, .NET Framework 4.8 and Windows PowerShell 5.1. |
+| Get started | Enable `dsh-desktop-pilot` in DSH. For a local bundle, extract the [plugin ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.4.10.zip) and load the directory containing `cordis.patch.yml`. | Download the unsigned x64 EXE and its SHA-256 file. Verify the checksum before launching. Requires Windows 10 or 11, .NET Framework 4.8 and Windows PowerShell 5.1. |
 | Models | Use your DSH providers or configure a compatible endpoint. | Supply an endpoint and model. DSH and Node.js are not required at runtime. |
 | Input | Text and optional voice services | Text |
 
-## Continuing a task in 2.4.9
+## Continuing a task in 2.4.10
+
+**2.4.10** · Describe your manual changes at a pause. After renewed consent the planner compares the screen and foreground window, then checks progress against the original goal.
 
 **2.4.9** · Enter two to five independent goals, one per line. Review each completed stage and consent again before continuing. In-memory checkpoints share a total of 30 turns and 50 actions.
 
@@ -45,7 +47,7 @@ I built Desktop Pilot as an independent, open-source Windows assistant inspired 
 
 1. Pick a vision model and run the image test. It sends a synthetic image and may consume credits. A model appearing in a catalog does not guarantee image support.
 2. Choose **Planner** in the plugin, select **Guide** and pick a display. Close sensitive windows before sharing the screen.
-3. Download and open the [local bookshop exercise](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.4.9/docs/demo.html). Enter this instruction in Desktop Pilot.
+3. Download and open the [local bookshop exercise](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.4.10/docs/demo.html). Enter this instruction in Desktop Pilot.
 
    > Select in-store pickup (到店自提), turn on the pickup reminder (开启取书提醒), then stop at the order preview (预览订单).
 
