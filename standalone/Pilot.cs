@@ -339,6 +339,8 @@ sealed class Pilot {
                 Label("Plan").Text=Value(m,"progress");
                 Label("State").Text=message;
                 paused=Flag(m,"paused");
+                if(paused && Flag(m,"canRevise"))lastGoal=Value(m,"pausedGoal");
+                B("EditPrevious").IsEnabled=!String.IsNullOrEmpty(lastGoal) && String.IsNullOrEmpty(TBox("Revision").Text);
                 Find<StackPanel>("ReviseBox").Visibility=paused && Flag(m,"canRevise")?Visibility.Visible:Visibility.Collapsed;
                 if(!paused)TBox("Revision").Clear();
                 B("Pause").Content=paused?"继续":"暂停";
@@ -355,7 +357,7 @@ sealed class Pilot {
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.2  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -378,7 +380,13 @@ sealed class Pilot {
         };
         Find<CheckBox>("Follow").Checked+=delegate{B("Run").Content=awaitingReply?"回答问题    →":"发送追问    →"; TBox("Goal").Focus();};
         Find<CheckBox>("Follow").Unchecked+=delegate{B("Run").Content="开始任务    →";};
+        B("EditPrevious").Click+=delegate {
+            if(!paused || String.IsNullOrEmpty(lastGoal))return;
+            var input=TBox("Revision");
+            input.Text=lastGoal;input.Focus();input.SelectAll();
+        };
         TBox("Revision").TextChanged+=delegate {
+            B("EditPrevious").IsEnabled=paused && TBox("Revision").Text.Length==0;
             if(paused) B("Pause").Content=String.IsNullOrWhiteSpace(TBox("Revision").Text)?"继续":"改后继续";
         };
         B("Pause").Click+=delegate{
@@ -519,7 +527,7 @@ sealed class Pilot {
                 ui.Preview("1 · 当前文件的编号是什么？\n编号为 DP-2048。\n\n2 · 找到对应文件了吗？\n已找到编号 DP-2048 对应的文件。");
                 Render(ui.main,"memory.png");
                 ui.Receive(new Msg{{"type","status"},{"paused",true},{"canRevise",true},{"ended",true},
-                    {"phase","paused"},{"message","已暂停。继续时会重新看屏并规划。"},{"step",1},{"turn",2}});
+                    {"phase","paused"},{"pausedGoal","选中文件"},{"message","已暂停。继续时会重新看屏并规划。"},{"step",1},{"turn",2}});
                 ui.TBox("Revision").Text="只选中编号为 DP-2048 的文件，不要打开。";
                 Render(ui.bar,"revise.png");return 0;
             }

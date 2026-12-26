@@ -40,6 +40,7 @@ export function makeSession(send, options = {}) {
       const plan = s.plan
       emit({ type: 'status', runId: s.runId, memoryCount: s.memoryCount, awaitingReply: s.awaitingReply, retryFollowUp: s.retryFollowUp, canRevise: s.canRevise, phase: s.phase, message: s.error || s.message,
         progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
+        ...(s.canRevise ? { pausedGoal: s.transcript } : {}),
         step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         actions: s.actions.map(a => a.label).join('  →  ') })
       if (s.finishedAt && !s.canResume) secret = ''

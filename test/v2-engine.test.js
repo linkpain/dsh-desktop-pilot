@@ -1649,3 +1649,116 @@ test('sensitive and failed results can be erased without first storing them as m
     } finally { await env.engine.dispose() }
   }
 })
+
+function revisionEditFixture(afterPause) {
+  let selected = false
+  const env = makeEnv({
+    frames: [makeFrame(1), makeFrame(2, [7])],
+    scripts: ['{"action":"click","x":23,"y":10,"plan":["old-field","old-submit"],"planStep":1}',
+      { hang: true }, ...afterPause],
+    helperHandler(cmd, args) {
+      if (cmd === 'uia.info') return {
+        ...withControl({ role: 'ControlType.Edit' }),
+        targetRef: args.backgroundText ? (selected ? 'current-field' : 'unrelated-focus') : 'point',
+      }
+      if (cmd === 'click') {
+        selected = true
+        return { ok: true, background: true, method: 'text-target' }
+      }
+      if (cmd === 'type') return { ok: true, background: true, method: 'value', verified: 'text-matched' }
+    },
+  })
+  // The native watcher forgets its virtual edit target on watch.stop.
+  const stop = env.perception.stop
+  env.perception.stop = async () => { selected = false; await stop() }
+  return env
+}
+
+async function pauseForRevision(env) {
+  const { runId } = env.engine.startCommand('old-intent')
+  const run = env.engine.activeRun
+  await waitFor(() => env.model.requests.length === 2)
+  env.engine.pause(runId)
+  await run.promise
+  assert.equal(env.engine.snapshot().canResume, true)
+  return runId
+}
+
+test('revision reacquires a virtual field on the same screen and writes only the revised value', async () => {
+  const env = revisionEditFixture([
+    '{"action":"click","x":23,"y":10,"plan":["new-field","verify"],"planStep":1}',
+    '{"action":"type","text":"revised-value"}', '{"action":"finish","summary":"checked"}',
+  ])
+  const e = env.engine
+  try {
+    const id = await pauseForRevision(env)
+    assert.equal(e.snapshot().canRevise, true)
+    assert.throws(() => e.startCommand('stale-input'), { statusCode: 409 })
+    const next = e.resume(id, 'new-intent')
+    assert.notEqual(next.runId, id)
+    await e.activeRun.promise
+    const state = e.snapshot()
+    assert.equal(state.summary, 'checked')
+    assert.equal(state.step, 3)
+    assert.equal(state.usage.requests, 5)
+    assert.deepEqual(state.plan.steps, ['new-field', 'verify'])
+    assert.match(turnPrompt(env, 2), /new-intent/)
+    assert.doesNotMatch(turnPrompt(env, 2), /old-intent|old-field|old-submit|后台已选定输入框/)
+    assert.equal(clicked(env).length, 2)
+    assert.deepEqual(env.helper.calls.filter(c => c.cmd === 'type').map(c => [c.args.targetRef, c.args.text]),
+      [['current-field', 'revised-value']])
+    assert.throws(() => e.resume(id, 'obsolete'), { statusCode: 409 })
+  } finally { await e.dispose() }
+})
+
+test('even a plain resume cannot type into fallback focus after the virtual target was lost', async () => {
+  const env = revisionEditFixture(['{"action":"type","text":"stale-value"}'])
+  try {
+    const id = await pauseForRevision(env)
+    env.engine.resume(id)
+    await env.engine.activeRun.promise
+    assert.equal(env.helper.calls.some(c => c.cmd === 'type'), false)
+    assert.doesNotMatch(turnPrompt(env, 2), /后台已选定输入框/)
+  } finally { await env.engine.dispose() }
+})
+
+test('revision preserves duplicate suppression for a real click', async () => {
+  const click = '{"action":"click","x":23,"y":10}'
+  const env = makeEnv({
+    scripts: [click, { hang: true }, click],
+    helperHandler(cmd) {
+      if (cmd === 'uia.info') return demoControl
+      if (cmd === 'click') return { ok: true, background: true, method: 'invoke' }
+    },
+  })
+  try {
+    const id = await pauseForRevision(env)
+    env.engine.resume(id, 'new-intent')
+    await env.engine.activeRun.promise
+    assert.equal(clicked(env).length, 1)
+    assert.equal(env.engine.snapshot().step, 1)
+    assert.equal(env.model.requests.length >= 3, true)
+  } finally { await env.engine.dispose() }
+})
+
+test('a rejected revision leaves a post-action review available for verification only', async () => {
+  const env = makeEnv({
+    frames: [makeFrame(1), makeFrame(2, [2]), makeFrame(3, [3])],
+    scripts: ['{"action":"click","x":23,"y":10}\n{"action":"finish","summary":"premature"}',
+      { hang: true }, '{"action":"finish","summary":"observed"}'],
+  })
+  const e = env.engine
+  try {
+    const id = await pauseForRevision(env)
+    assert.equal(e.snapshot().canRevise, false)
+    assert.throws(() => e.resume(id, 'new-intent'), { statusCode: 409 })
+    assert.equal(e.snapshot().canResume, true)
+    assert.equal(env.model.requests.length, 2)
+    e.resume(id)
+    await e.activeRun.promise
+    assert.equal(e.snapshot().summary, 'observed')
+    assert.match(turnPrompt(env, 2), /只读复核/)
+    assert.doesNotMatch(turnPrompt(env, 2), /new-intent/)
+    assert.equal(clicked(env).length, 1)
+  } finally { await e.dispose() }
+})

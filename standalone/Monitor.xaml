@@ -34,7 +34,10 @@
     </StackPanel>
    </Border>
    <StackPanel Name="ReviseBox" Visibility="Collapsed" Margin="0,12,0,0">
-    <TextBlock Text="修改目标后继续" FontWeight="SemiBold"/>
+    <DockPanel>
+     <Button Name="EditPrevious" DockPanel.Dock="Right" FontSize="12" Padding="9,5" Content="编辑原目标"/>
+     <TextBlock Text="修改目标后继续" VerticalAlignment="Center" FontWeight="SemiBold"/>
+    </DockPanel>
     <TextBox Name="Revision" MaxLength="2000" AcceptsReturn="True" Height="64" Padding="8"
              VerticalScrollBarVisibility="Auto" Background="#223D62" Foreground="White" CaretBrush="White"
              TextWrapping="Wrap" BorderBrush="#6081AE" Margin="0,6" AutomationProperties.Name="完整新目标"/>

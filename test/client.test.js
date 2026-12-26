@@ -485,3 +485,21 @@ test('follow-up draft cannot become a new task or overwrite a different paused t
   }
   assert.deepEqual(requests, [])
 })
+
+test('paused goal can be edited and the live bar always sends the current revision', async () => {
+  const requests = []
+  const state = { phase: 'paused', runId: 'current', canResume: true, canRevise: true, transcript: 'choose a file' }
+  const render = hudRenderer(null, async (url, options) => {
+    if (options.body) requests.push([url.split('/').at(-1), JSON.parse(options.body)])
+    return { ok: true, json: async () => ({ ok: true, state }) }
+  }, { state })
+  findButtons(render()).find(b => b.props['aria-expanded'] === false).props.onClick()
+  findButtons(render()).find(b => textOf(b) === '编辑原目标').props.onClick()
+  const input = byClass(render(), 'dsh-dp-textarea').props
+  assert.equal(input.value, state.transcript)
+  input.onChange({ target: { value: 'only count files' } })
+  const go = findButtons(render()).find(b => textOf(b) === '改后继续' && b.props.className.includes('livebar'))
+  await go.props.onClick()
+  assert.deepEqual(requests, [['resume', { runId: 'current', replacement: 'only count files' }]])
+  assert.equal(byClass(render(), 'dsh-dp-textarea').props.value, '')
+})
