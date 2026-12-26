@@ -2,8 +2,8 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.11/DesktopPilot-2.4.11-win-x64.exe"><strong>下载 2.4.11 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.11">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.12/DesktopPilot-2.4.12-win-x64.exe"><strong>下载 2.4.12 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.12">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
@@ -16,10 +16,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。2.4.11 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.11) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。2.4.12 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.12) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-2.4.11-win-x64.exe'
+$file = 'DesktopPilot-2.4.12-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -29,7 +29,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v2.4.11/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v2.4.12/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -53,30 +53,45 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | 后台操作 | 使用 Windows UI Automation 或窗口消息。部分控件无法操作，快捷键仍可能进入前台窗口。 |
 | 直接控制 | 使用真实鼠标和键盘，请全程监督。 |
 
-## 2.4.11 · 继续聊，也能改目标
+## 2.4.12 · 连续任务与人工接管
 
-**2.4.11 本机任务历史和时间线**　在任务历史中回看最近 30 条记录的动作类别和用量。少量简单目标可以载入新草稿，需手动开始。历史默认只在内存里，选择明文保存后仅写入后续记录，关闭时清空。
+**本轮试跑**　全轮共发起 106 次 DSH 推理，完成并通过 26/32 组任务。其中 2.4.12 候选代码通过 16/21 组，共用 78 次推理。跨应用完整核验在插件引擎上为 0/4，在独立版引擎上为 4/4，建议手动复核文件操作。[查看按场景拆分的结果、失败样本与测试边界](https://github.com/linkpain/dsh-desktop-pilot/blob/main/VALIDATION.md)
 
-**2.4.10 手动接管后协作继续**　暂停时选择「交接」，说明你做了什么。确认共享后，助手会比对接管前后的画面和前台窗口，按原目标复核。交接说明不会追加到任务目标里。
+**试一次分阶段任务**　打开记事本，输入一行测试文字。选中「分阶段」，把下面两行作为同一个任务发送。插件里按 Shift + Enter 换行，独立版按 Enter 换行。
 
-**2.4.9 分阶段执行长任务**　选择分阶段任务，每行一个完整目标，共 2～5 行。每段完成后停下供你核实，继续时重新确认共享。阶段进度仅在当前进程保存，全程合计最多 30 轮、50 步。
+```text
+读取当前记事本的第一行，告诉我它写了什么。不要修改内容。
+查看记事本当前窗口的标题，只回答文档名，不保存文件。
+```
 
-**2.4.8 识别操作失败和重复循环**　对后台控件不支持操作、值不可写或滚动到边界，最多重新规划两次。遇到相同画面的重复操作会停止。已派发但结果不明的操作仍需人工核实。
+每次填写 2～5 个独立目标。第一段完成后，你可以核对结果、修改下一段目标或停止。点「继续」并再次确认共享后，下一段才会开始。所有阶段合计最多 30 轮推理、50 步操作。关闭进程会丢失暂停进度。
 
-**2.4.7 暂停后补充要求**　暂停时选择「补充要求」，只输入变化的部分。继续时按最新要求重新规划，保留已经执行的步骤和总预算。默认仍可替换整个目标。
+<details>
+<summary>查看分阶段浮窗与任务历史（2.4.12 EXE，演示数据）</summary>
 
-**2.4.6 压缩摘要并保留任务线索**　最近三轮去重后按长度压缩，优先保留新一轮。长文中省略的短编号或文件名可在追问前检查，最多每轮两项。
+![暂停时核对上一段结果和下一段目标](standalone/images/stages.png)
 
-**2.4.5 识别对话意图**　输入时在本机识别追问、回答、补充要求或新任务。需要上文时请主动选择追问。暂停后输入「取消任务」可直接结束该任务。
+![任务历史与本机保存设置](standalone/images/archive.png)
+
+</details>
 
 | 想做什么 | 操作 |
 | --- | --- |
 | 回答模型的提问 | 勾选「回答上轮问题」，再补充细节。 |
 | 追问刚才的结果 | 先查看将附带的摘要，勾选「追问上次任务」，再输入问题，例如「上一个编号是什么？」。 |
 | 修改正在执行的任务 | 点「暂停」→「编辑原目标」，改好后点「改后继续」。也可以直接输入完整新目标。留空点「继续」会沿用原目标。 |
+| 只补充限制 | 暂停后选择「补充要求」，例如「只看标题，不打开文件」。原目标会保留。 |
+| 我已做了一部分 | 暂停后选择「交接」，写下手动操作。再次授权后，助手比较前台窗口与画面，按原目标复核。 |
+| 回看操作 | 打开「任务历史」查看动作时间线。能复用的简单目标可载入草稿，需手动启动。 |
 | 换一件事 | 默认发送新任务，不带上文。点「清除记忆」可清空当前对话。没有存入记忆的结果也能清除。 |
 
+**历史和记忆分开管理。** 历史保留最近 30 条，主要记录动作类别、时间和用量。默认只存在内存中。开启本地保存后，新记录以明文写入当前用户的配置目录，关闭时清除。时间线不保存截图、输入内容或模型回答。清除追问记忆不会删除单独保存的历史，反之亦然。
+
 **追问会发送什么**　只有主动追问才会将最近三轮目标和回复摘要随新请求发送给同一模型。每段最多 360 个字符。摘要只保存在当前进程中。常见敏感字段会被过滤，仍请避免输入隐私信息。清除不会删除服务商的记录。
+
+**遇到失败时**　对明确没有派发的三类后台控件错误，助手最多调整两次。如果同一画面重复失败或写入结果不确定，它会停下来让你核实。
+
+[查看逐版变更](https://github.com/linkpain/dsh-desktop-pilot/blob/main/docs/ROADMAP.zh.md) · [阅读实机验收记录和限制](https://github.com/linkpain/dsh-desktop-pilot/blob/main/VALIDATION.md)
 
 **改目标后会发生什么**　Planner 会丢弃旧计划、重新看屏，在输入前重新选定控件。已经执行的操作不会撤销，步数不会归零。若新目标需要打开应用，请重新点名。正在确认或只读复核时，请先处理提示。
 
@@ -106,7 +121,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-2.4.11-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-2.4.12-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 

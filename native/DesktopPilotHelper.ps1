@@ -1584,7 +1584,21 @@ function Invoke-BackgroundClick {
     if ($Button -ne 'left' -or $Count -ne 1) {
         return @{ ok = $false; error = 'background mode supports only single left clicks' }
     }
+    # Give a browser time to retire a replaced element. Resolve the point
+    # again, then consume the original single-use reference before dispatch.
     $element = Resolve-UiClickTarget (Get-UiElementAtPoint $X $Y) $X $Y
+    $first = Get-UiInfo $element
+    if ($first -and $first.role -match '^ControlType[.](Button|Hyperlink|MenuItem|ListItem)$') {
+        Start-Sleep -Milliseconds 100
+        $element = Resolve-UiClickTarget (Get-UiElementAtPoint $X $Y) $X $Y
+        $second = Get-UiInfo $element
+        if ((-not $second) -or ($first.runtimeId -cne $second.runtimeId) -or
+            ($first.processId -ne $second.processId) -or (-not $first.enabled) -or
+            $first.offscreen -or $first.password) {
+            $script:uiTarget = $null
+            return @{ ok = $false; error = 'UIA_TARGET_CHANGED' }
+        }
+    }
     if (-not (Test-UiTarget $element $TargetRef 'click')) {
         return @{ ok = $false; error = 'UIA_TARGET_CHANGED' }
     }

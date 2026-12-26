@@ -16,11 +16,14 @@
  <Border Background="#13243F" BorderBrush="#516784" BorderThickness="1" Padding="17">
   <StackPanel>
    <DockPanel Name="Handle" Background="Transparent" Cursor="SizeAll">
-    <TextBlock Name="Turns" DockPanel.Dock="Right" Foreground="#B3CBEE"/>
+    <TextBlock Name="Turns" MaxWidth="212" TextWrapping="Wrap" TextAlignment="Right" DockPanel.Dock="Right" Foreground="#B3CBEE"/>
     <TextBlock FontWeight="Bold" FontSize="15" Text="Desktop Pilot"/>
    </DockPanel>
    <TextBlock Name="State" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,0" Foreground="#DCEAFF"/>
    <TextBlock Name="Plan" TextWrapping="Wrap" LineHeight="20" Foreground="#90C3FF"/>
+   <ScrollViewer Name="StageReviewBox" Visibility="Collapsed" MaxHeight="128" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+    <TextBlock Name="StageReview" TextWrapping="Wrap" Foreground="White" Background="#203B60" Padding="9"/>
+   </ScrollViewer>
    <Border Name="Approval" Background="#243D64" Padding="12" CornerRadius="8" Margin="0,11,0,0" Visibility="Collapsed">
     <StackPanel>
      <TextBlock Name="PromptTitle" FontWeight="SemiBold" Foreground="#FFE3A4" Margin="0,0,0,6"/>

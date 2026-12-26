@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.11'
+    const VERSION = '2.4.12'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1587,6 +1587,9 @@ window.__ModuleLoader__.load({
                 (zh ? '阶段 ' : 'Stage ') + state.stage.current + '/' + state.stage.total +
                 (zh ? ' · 总轮次 ' : ' · Turns ') + state.turn + '/' + state.maxTurns +
                 (zh ? ' · 步数 ' : ' · Actions ') + state.step + '/' + state.maxSteps) : null,
+              paused && state?.betweenStages ? h('div', { className: 'dsh-dp-quote', style: { maxHeight: 148, overflow: 'auto', overflowWrap: 'anywhere' } },
+                h('b', null, zh ? '上一阶段结果' : 'Last stage result'), h('div', null, state.summary),
+                h('b', null, zh ? '下一阶段目标' : 'Next stage goal'), h('div', null, state.transcript)) : null,
               state?.handoffStatus ? h('div', { className: 'dsh-dp-hint' }, state.handoffStatus) : null,
               paused && state?.canHandoff && !staleFollow ? h('button', {
                 type: 'button', className: 'dsh-dp-mainbtn', 'aria-pressed': handoff,

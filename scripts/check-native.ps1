@@ -7,7 +7,7 @@ $tokens = $null
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($source, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw $errors[0] }
-$names = @('Convert-FrameCoordinates','Protect-BitmapFile')
+$names = @('Convert-FrameCoordinates','Protect-BitmapFile','Save-UiTarget','Test-UiTarget','Invoke-BackgroundClick')
 $functions = $ast.FindAll({
     param($item)
     $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -in $names
@@ -97,3 +97,25 @@ foreach ($left in @(96,120,144,192)) {
     }
 }
 Write-Output "Mixed DPI simulated display pairs passed: $count"
+
+# Synthetic point lookup. The old and replacement buttons have the same
+# accessible text and position, but UIA assigned the replacement a new ID.
+function Get-UiElementAtPoint {
+    param($X,$Y)
+    $script:lookups++
+    $id = if ($script:lookups -eq 1) { 'before' } else { 'after' }
+    return @{ runtimeId=$id; processId=37; name='Select'; role='ControlType.Button'
+        enabled=$true; offscreen=$false; password=$false; automationId='reused'
+        bounds=@{x=10;y=10;width=50;height=28} }
+}
+function Resolve-UiClickTarget { param($Element,$X,$Y) return $Element }
+function Get-UiInfo { param($Element) return $Element }
+$script:lookups = 0
+$original = Get-UiElementAtPoint 11 12
+$reference = Save-UiTarget $original 'click'
+$script:lookups = 0
+$blocked = Invoke-BackgroundClick 11 12 'left' 1 $reference
+if ($blocked.ok -or $blocked.error -ne 'UIA_TARGET_CHANGED' -or
+    $script:lookups -ne 2 -or $null -ne $script:uiTarget) { throw 'Replaced target was not blocked' }
+if (Test-UiTarget $original $reference 'click') { throw 'Stale reference reused' }
+Write-Output 'Replaced target rejected before dispatch; reference invalidated'

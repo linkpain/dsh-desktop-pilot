@@ -386,9 +386,11 @@ sealed class Pilot {
                 if(!running)break;
                 taskId=Value(m,"runId");
                 var reviews=Value(m,"reviews");
-                Label("Turns").Text=Label("Count").Text=Value(m,"stageLabel")+Value(m,"turn")+" 轮 · "+Value(m,"step")+" 步"+
+                Label("Turns").Text=Label("Count").Text=(!String.IsNullOrEmpty(Value(m,"stageLabel"))?Value(m,"stageLabel"):Value(m,"turn")+" 轮 · "+Value(m,"step")+" 步")+
                     (String.IsNullOrEmpty(reviews)||reviews=="0"?"":" · 复核 "+reviews+" 轮");
                 Label("History").Text=Value(m,"actions");
+                Label("StageReview").Text=Value(m,"stageReview");
+                Find<ScrollViewer>("StageReviewBox").Visibility=Label("StageReview").Text.Length>0?Visibility.Visible:Visibility.Collapsed;
                 Label("Plan").Text=Value(m,"progress");
                 Label("State").Text=message;
                 paused=Flag(m,"paused");
@@ -411,7 +413,7 @@ sealed class Pilot {
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.11  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.12  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -534,7 +536,11 @@ sealed class Pilot {
     }
     static void Render(Window w,string name) {
         var area=(FrameworkElement)w.Content;
-        Size size=w.SizeToContent==SizeToContent.Height ? new Size(370,320) : new Size(864,618);
+        Size size=new Size(864,618);
+        if(w.SizeToContent==SizeToContent.Height) {
+            area.Measure(new Size(w.Width,Double.PositiveInfinity));
+            size=new Size(w.Width,Math.Ceiling(area.DesiredSize.Height));
+        }
         area.Measure(size);area.Arrange(new Rect(size));area.UpdateLayout();
         var bitmap=new RenderTargetBitmap((int)size.Width,(int)size.Height,96,96,PixelFormats.Pbgra32);
         bitmap.Render(area);
@@ -543,6 +549,7 @@ sealed class Pilot {
         using(var f=new FileStream(name,FileMode.CreateNew,FileAccess.Write))enc.Save(f);
     }
     int SelfTest() {
+        Environment.SetEnvironmentVariable("DESKTOP_PILOT_SELF_TEST","1");
         var p=new Profile{Endpoint="http://127.0.0.1:1234/v1",Model="offline"};
         p.Remember("local-self-test");
         if(p.Unlock()!="local-self-test")return 11;
@@ -599,6 +606,7 @@ sealed class Pilot {
                 Render(ui.main,"home.png");
                 ui.ShowArchive();
                 ui.FillLog(new Msg{{"items",new Msg[]{new Msg{{"title","打开记事本 · 完成"},{"reusable",true},{"replay","2 轮 · 1 步 · 2 次请求\n\n第 1 步   open_app"}}}}});
+                if(ui.Entry==null || !ui.B("LoadLog").IsEnabled || String.IsNullOrEmpty(Value(ui.Entry,"title")))throw new Exception("Archive render failed");
                 Render(ui.main,"archive.png");
                 ui.Navigate(true);Render(ui.main,"models.png");
                 ui.running=true;
@@ -617,7 +625,14 @@ sealed class Pilot {
                 ui.Receive(new Msg{{"type","status"},{"paused",true},{"canRevise",true},{"ended",true},
                     {"phase","paused"},{"canHandoff",true},{"pausedGoal","选中文件"},{"message","已暂停。继续时会重新看屏并规划。"},{"step",1},{"turn",2}});
                 ui.TBox("Revision").Text="只选中编号为 DP-2048 的文件，不要打开。";
-                Render(ui.bar,"revise.png");return 0;
+                Render(ui.bar,"revise.png");
+                ui.TBox("Revision").Clear();
+                ui.Receive(new Msg{{"type","status"},{"runId","stage-example"},{"paused",true},{"canRevise",true},
+                    {"phase","paused"},{"pausedGoal","只读当前窗口的标题。"},{"message","第 1/5 阶段已完成。核实结果后再继续。"},
+                    {"stageLabel","阶段 2/5 · 4/30 轮 · 3/50 步"},{"turn",4},{"step",3},
+                    {"stageReview","上一阶段结果\n已找到 DP-2048。\n\n下一阶段目标\n只读当前窗口的标题。"}});
+                if(ui.Find<ScrollViewer>("StageReviewBox").Visibility!=Visibility.Visible)throw new Exception("Review hidden");
+                Render(ui.bar,"stages.png");return 0;
             }
             ui.Run(app);return 0;
         } catch(Exception e) {

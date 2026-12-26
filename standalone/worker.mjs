@@ -44,7 +44,8 @@ export function makeSession(send, options = {}) {
       const s = data.state
       const plan = s.plan
       emit({ type: 'status', runId: s.runId, memoryCount: s.memoryCount, awaitingReply: s.awaitingReply, retryFollowUp: s.retryFollowUp, canRevise: s.canRevise, canHandoff: s.canHandoff, phase: s.phase, message: s.error || s.message,
-        stageLabel: s.stage ? '阶段 ' + s.stage.current + '/' + s.stage.total + ' · 限 ' + s.maxTurns + ' 轮 ' + s.maxSteps + ' 步 · ' : '',
+        stageLabel: s.stage ? '阶段 ' + s.stage.current + '/' + s.stage.total + ' · ' + s.turn + '/' + s.maxTurns + ' 轮 · ' + s.step + '/' + s.maxSteps + ' 步' : '',
+        stageReview: s.betweenStages ? '上一阶段结果\n' + s.summary + '\n\n下一阶段目标\n' + s.transcript : '',
         progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
         ...(s.canRevise ? { pausedGoal: s.transcript } : {}),
         step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
@@ -157,7 +158,7 @@ export function makeSession(send, options = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const send = obj => process.stdout.write(JSON.stringify(obj) + '\n')
   const session = makeSession(send, {
-    historyPath: process.env.LOCALAPPDATA ? resolve(process.env.LOCALAPPDATA, 'DesktopPilot', 'profile.json') : undefined,
+    historyPath: !process.env.DESKTOP_PILOT_SELF_TEST && process.env.LOCALAPPDATA ? resolve(process.env.LOCALAPPDATA, 'DesktopPilot', 'profile.json') : undefined,
   })
   const reader = createInterface({ input: process.stdin })
   reader.on('line', line => {

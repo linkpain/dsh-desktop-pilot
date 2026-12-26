@@ -242,10 +242,20 @@ public static class PilotBrowserWindow {
     $prior = Find-Target 'reused'
     Press-Target 'refreshList'
     Check-Page @{ rendered=1 }
-    $null = Find-Target 'reused'
+    # The page event can lead the accessibility tree. Require an observed
+    # identity change, then prove the old reference cannot select the new row.
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        $replacement = Find-Target 'reused'
+        if ($replacement.runtimeId -and $replacement.runtimeId -cne $prior.runtimeId) { break }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ((-not $replacement.runtimeId) -or $replacement.runtimeId -ceq $prior.runtimeId) {
+        throw 'Accessibility tree did not expose the replacement'
+    }
     $stale = Save-UiTarget $prior 'click'
     $attempt = Invoke-BackgroundClick ($prior.bounds.x+3) ($prior.bounds.y+3) 'left' 1 $stale
-    if ($attempt.ok -or $attempt.error -ne 'UIA_TARGET_CHANGED') { throw 'Stale target accepted' }
+    if ($attempt.ok -or $attempt.error -ne 'UIA_TARGET_CHANGED') { throw "Stale target guard failed (ok=$($attempt.ok), error=$($attempt.error))" }
     $passed++
     Press-Target 'reused'
     Check-Page @{ selected=1; wrong=0 }
