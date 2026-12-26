@@ -467,3 +467,21 @@ test('HUD sends the linked task ID only for explicit follow-up, forgetting or re
     }
   }
 })
+
+test('follow-up draft cannot become a new task or overwrite a different paused task', async () => {
+  const requests = []
+  const status = { ok: true, state: { phase: 'done', runId: 'one', memoryCount: 1, awaitingReply: true } }
+  const render = hudRenderer(null, async (url, options) => {
+    if (options.body) requests.push(url)
+    return { ok: true, json: async () => status }
+  }, status)
+  byClass(render(), 'dsh-dp-launcher').props.onClick({ detail: 0 })
+  findButtons(render()).find(b => textOf(b).includes('回答问题')).props.onClick()
+  byClass(render(), 'dsh-dp-textarea').props.onChange({ target: { value: '第二项' } })
+  for (const phase of ['done', 'paused']) {
+    status.state = { phase, runId: 'two', canRevise: true }
+    assert.equal(byClass(render(), 'dsh-dp-send').props.disabled, true)
+    byClass(render(), 'dsh-dp-send').props.onClick()
+  }
+  assert.deepEqual(requests, [])
+})

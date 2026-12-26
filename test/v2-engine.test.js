@@ -1579,3 +1579,28 @@ test('remembered app mentions never authorize an app launch on a follow-up', asy
     assert.equal(env.helper.calls.some(c => c.cmd === 'app.activate'), false)
   } finally { await e.dispose() }
 })
+
+test('answer a clarification, retry an interrupted follow-up with a fresh ID and never replay the failed turn', async () => {
+  const env = makeEnv({ scripts: ['{"action":"ask_user","question":"选择哪一项？"}',
+    { text: '', finish: { kind: 'error', failure: { code: 'AUTH' } } },
+    '{"action":"finish","summary":"已读到第二项"}'] })
+  const e = env.engine
+  try {
+    const first = e.startCommand('查看列表')
+    await e.activeRun.promise
+    assert.equal(e.snapshot().awaitingReply, true)
+    const failed = e.followUp(first.runId, '错误草稿')
+    await e.activeRun.promise
+    assert.equal(e.snapshot().phase, 'error')
+    assert.equal(e.snapshot().retryFollowUp, true)
+    assert.equal(e.snapshot().memoryCount, 1)
+    assert.throws(() => e.followUp(first.runId, 'late'), { statusCode: 409 })
+    e.followUp(failed.runId, '第二项')
+    await e.activeRun.promise
+    assert.match(turnPrompt(env, 2), /选择哪一项/)
+    assert.match(turnPrompt(env, 2), /等待澄清/)
+    assert.doesNotMatch(turnPrompt(env, 2), /错误草稿/)
+    assert.equal(e.snapshot().awaitingReply, false)
+    assert.equal(e.snapshot().memoryCount, 2)
+  } finally { await e.dispose() }
+})

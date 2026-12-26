@@ -38,7 +38,7 @@ export function makeSession(send, options = {}) {
     else if (type === 'task.updated') {
       const s = data.state
       const plan = s.plan
-      emit({ type: 'status', runId: s.runId, memoryCount: s.memoryCount, canRevise: s.canRevise, phase: s.phase, message: s.error || s.message,
+      emit({ type: 'status', runId: s.runId, memoryCount: s.memoryCount, awaitingReply: s.awaitingReply, retryFollowUp: s.retryFollowUp, canRevise: s.canRevise, phase: s.phase, message: s.error || s.message,
         progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
         step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         actions: s.actions.map(a => a.label).join('  →  ') })

@@ -23,12 +23,14 @@ sealed class Pilot {
     string key = "", questionId;
     bool loading, running, paused, quitting;
     string taskId, memoryId;
-    void Conversation(string id, string count) {
+    bool awaitingReply;
+    void Conversation(string id, string count, bool reply=false) {
+        awaitingReply=reply;
         bool visible=!String.IsNullOrEmpty(id) && !String.IsNullOrEmpty(count) && count!="0";
         memoryId=visible?id:null;
         Find<DockPanel>("Conversation").Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         Find<CheckBox>("Follow").IsChecked=false;
-        Find<CheckBox>("Follow").Content="追问上次任务  ·  附带最近 "+count+" 轮摘要";
+        Find<CheckBox>("Follow").Content=(reply?"回答上轮问题":"追问上次任务")+"  ·  附带最近 "+count+" 轮摘要";
     }
     void Forget() {
         if(running || memoryId==null)return;
@@ -310,10 +312,8 @@ sealed class Pilot {
                 if(Value(m,"id")==questionId)ResetQuestion();
                 break;
             case "status":
-                if(!running) {
-                    if(Value(m,"phase")=="idle")Label("Result").Text=message;
-                    break;
-                }
+                if(Value(m,"phase")=="idle") { if(!running) Label("Result").Text=message;break; }
+                if(!running)break;
                 taskId=Value(m,"runId");
                 var reviews=Value(m,"reviews");
                 Label("Turns").Text=Label("Count").Text=Value(m,"turn")+" 轮 · "+Value(m,"step")+" 步"+
@@ -327,15 +327,18 @@ sealed class Pilot {
                 B("Pause").Content=paused?"继续":"暂停";
                 B("Pause").IsEnabled=questionId==null && (paused || Value(m,"phase")!="starting");
                 if(Flag(m,"ended")&&!paused){
-                    Conversation(taskId,Value(m,"memoryCount"));
-                    if(memoryId!=null)TBox("Goal").Clear();
+                    Conversation(taskId,Value(m,"memoryCount"),Flag(m,"awaitingReply"));
+                    if(Flag(m,"retryFollowUp")){
+                        message+="  上轮对话已保留，检查要求后可重新追问。";
+                        Find<CheckBox>("Follow").IsChecked=true;
+                    } else if(memoryId!=null)TBox("Goal").Clear();
                     End(message);
                 }
                 break;
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.1  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -352,7 +355,7 @@ sealed class Pilot {
         B("Run").Click+=delegate{Start();};B("Stop").Click+=delegate{Stop();};
         B("Yes").Click+=delegate{Answer(true);};B("No").Click+=delegate{Answer(false);};
         B("Forget").Click+=delegate {Forget();};
-        Find<CheckBox>("Follow").Checked+=delegate{B("Run").Content="发送追问    →"; TBox("Goal").Focus();};
+        Find<CheckBox>("Follow").Checked+=delegate{B("Run").Content=awaitingReply?"回答问题    →":"发送追问    →"; TBox("Goal").Focus();};
         Find<CheckBox>("Follow").Unchecked+=delegate{B("Run").Content="开始任务    →";};
         TBox("Revision").TextChanged+=delegate {
             if(paused) B("Pause").Content=String.IsNullOrWhiteSpace(TBox("Revision").Text)?"继续":"改后继续";
