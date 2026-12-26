@@ -1921,3 +1921,90 @@ test('add a requirement at a checkpoint without replaying the completed action o
     assert.equal(e.snapshot().step, 1)
   } finally { await e.dispose() }
 })
+
+test('a pre-dispatch failure discards the rest of the stream and replans on a fresh frame', async () => {
+  const env = makeEnv({
+    frames: [makeFrame(1, [1]), makeFrame(2, [2]), makeFrame(3, [3])],
+    scripts: [
+      '{"action":"click","x":3,"y":4}\n{"action":"type","text":"discard"}\n{"action":"finish","summary":"early"}',
+      '{"action":"click","x":120,"y":40}',
+      '{"action":"finish","summary":"verified"}',
+    ],
+    helperHandler(cmd, args) {
+      if (cmd === 'click' && args.x === 3) return { ok: false, error: 'UIA_ACTION_UNSUPPORTED' }
+    },
+  })
+  try {
+    env.engine.startCommand('open the menu')
+    await env.engine.activeRun.promise
+    const state = env.engine.snapshot()
+    assert.equal(state.summary, 'verified')
+    assert.equal(state.retries, 1)
+    assert.equal(state.step, 1)
+    assert.equal(env.helper.calls.some(c => c.cmd === 'type'), false)
+    assert.deepEqual(clicked(env).map(c => c.args.x), [3, 120])
+    assert.match(turnPrompt(env, 1), /其他可见控件/)
+    assert.deepEqual([...env.images[1].data], [2])
+  } finally { await env.engine.dispose() }
+})
+
+test('proposing the blocked scroll again is stopped before the helper receives a second request', async () => {
+  const env = makeEnv({
+    scripts: ['{"action":"scroll","deltaY":-2}', '{"action":"scroll","deltaY":-10}'],
+    helperHandler(cmd) {
+      if (cmd === 'scroll') return { ok: false, error: 'UIA_SCROLL_BOUNDARY' }
+    },
+  })
+  try {
+    env.engine.startCommand('find the title')
+    await env.engine.activeRun.promise
+    assert.equal(env.model.requests.length, 2)
+    assert.equal(env.helper.calls.filter(c => c.cmd === 'scroll').length, 1)
+    assert.match(turnPrompt(env, 1), /滚动边界/)
+    assert.match(env.engine.snapshot().error, /重复的失败操作/)
+    assert.equal(env.engine.snapshot().step, 0)
+  } finally { await env.engine.dispose() }
+})
+
+test('after a read-only field the model can choose another UIA input on an unchanged screen', async () => {
+  let attempts = 0
+  const env = makeEnv({
+    frames: [makeFrame(1, [1]), makeFrame(2, [1]), makeFrame(3, [2])],
+    scripts: [
+      '{"action":"click","x":20,"y":40}', '{"action":"type","text":"example"}',
+      '{"action":"click","x":150,"y":40}', '{"action":"type","text":"example"}',
+      '{"action":"finish","summary":"verified"}',
+    ],
+    helperHandler(cmd) {
+      if (cmd === 'click') return { ok: true, background: true, method: 'text-target' }
+      if (cmd === 'type') return ++attempts === 1
+        ? { ok: false, error: 'UIA_VALUE_UNAVAILABLE' }
+        : { ok: true, background: true, method: 'value', verified: 'text-matched' }
+    },
+  })
+  try {
+    env.engine.startCommand('fill the editable field')
+    await env.engine.activeRun.promise
+    assert.match(turnPrompt(env, 2), /重新点击/)
+    assert.doesNotMatch(turnPrompt(env, 2), /example/)
+    assert.equal(env.engine.snapshot().step, 3)
+    assert.equal(env.engine.snapshot().summary, 'verified')
+    assert.equal(attempts, 2)
+    assert.deepEqual(clicked(env).map(c => c.args.x), [20, 150])
+  } finally { await env.engine.dispose() }
+})
+
+test('unsupported control cannot be reported as successful on the same frame', async () => {
+  const env = makeEnv({
+    scripts: ['{"action":"click","x":3,"y":4}', '{"action":"finish","summary":"done"}'],
+    helperHandler(cmd) {
+      if (cmd === 'click') return { ok: false, error: 'UIA_ACTION_UNSUPPORTED' }
+    },
+  })
+  try {
+    env.engine.startCommand('open the menu')
+    await env.engine.activeRun.promise
+    assert.match(env.engine.snapshot().error, /未成功执行/)
+    assert.equal(clicked(env).length, 1)
+  } finally { await env.engine.dispose() }
+})
