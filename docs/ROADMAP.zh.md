@@ -135,6 +135,12 @@ DSH Planner 支持在新任务执行前核对识别结果。草稿和转写仅�
 
 [插件](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.5.1) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.5.1) · [Windows EXE 和 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.1)
 
+## 2.5.2 语音识别与实时打断
+
+插件可以选择中英文识别语言，缩短了开口检测时间。Native Live 新增「打断回复」，暂停期间也可使用。独立版增加「打断并听写」，识别不确定时可以核对候选并重试。两端保留手动急停。合成短句的测试方法和漏识别样本见 [验证记录](../VALIDATION.md)。
+
+[插件](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.5.2) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.5.2) · [Windows EXE 和 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.2)
+
 ## 后续里程碑
 
 | 版本 | 共享目标 | 验收重点 |

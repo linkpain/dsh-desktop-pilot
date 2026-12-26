@@ -2,11 +2,11 @@
 
 **Pick a vision model and get step-by-step guidance on your Windows desktop.** Follow the highlights yourself or let Desktop Pilot act under your supervision.
 
-[简体中文](README.md) · [DSH plugin on npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.5.1) · [Windows x64 download and checksum](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.1) · [Report a problem](https://github.com/linkpain/dsh-desktop-pilot/issues)
+[简体中文](README.md) · [DSH plugin on npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.5.2) · [Windows x64 download and checksum](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.2) · [Report a problem](https://github.com/linkpain/dsh-desktop-pilot/issues)
 
 I built Desktop Pilot as an independent, open-source Windows assistant inspired by Skydive. Ask “Where do I click next?” and it can highlight a control on the screen you share. You choose the vision model and can stop a task with F9.
 
-![Desktop Pilot in Guide mode with a sample book order](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.5.1/docs/images/guide.png)
+![Desktop Pilot in Guide mode with a sample book order](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.5.2/docs/images/guide.png)
 
 *The plugin UI above shows a simulated task on the included practice page.*
 
@@ -14,19 +14,25 @@ I built Desktop Pilot as an independent, open-source Windows assistant inspired 
 
 | | DeepSeek Harness plugin | Standalone Windows app |
 | --- | --- | --- |
-| Get started | Enable `dsh-desktop-pilot` in DSH. For a local bundle, extract the [plugin ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.5.1.zip) and load the directory containing `cordis.patch.yml`. | Download the unsigned x64 EXE and its SHA-256 file. Verify the checksum before launching. Requires Windows 10 or 11, .NET Framework 4.8 and Windows PowerShell 5.1. |
+| Get started | Enable `dsh-desktop-pilot` in DSH. For a local bundle, extract the [plugin ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.5.2.zip) and load the directory containing `cordis.patch.yml`. | Download the unsigned x64 EXE and its SHA-256 file. Verify the checksum before launching. Requires Windows 10 or 11, .NET Framework 4.8 and Windows PowerShell 5.1. |
 | Models | Use your DSH providers or configure a compatible endpoint. | Supply an endpoint and model. DSH and Node.js are not required at runtime. |
 | Input | Text, DSH speech recognition or realtime voice | Text, local Windows dictation and read-aloud |
 
-## Voice review and interruption in 2.5.1
+## Voice recognition and interruption in 2.5.2
+
+- **Native Live** uses continuous listening. Speak over a reply or choose **Interrupt** to stop playback and discard pending actions from that reply. The microphone, screen sharing and any existing pause stay as they were. An action already sent may still take effect.
+- **DSH speech recognition** lets you choose Chinese, English or the interface language with the mic off. Check which languages your provider supports. Recordings over 120 seconds and transcriptions that time out after 45 seconds are discarded.
+- **Windows app** users can request a pause and dictate one edit with **打断并听写**. Check the draft before resuming. If recognition is uncertain, the app shows a suggestion for review only. Retry or type the edit.
+
+### Review a voice command
 
 Right-click the launcher or Shift-click to open the panel without turning on the microphone. With **Planner** and DSH speech recognition, enable **Review voice commands first** before listening. Each new task becomes a draft. Choose **Use draft**, correct the wording, then send it. Cancel pending recognition to stop the microphone. The preference is local and off by default. Your speech service still receives audio for transcription. Only the initiating window receives the unsubmitted draft.
 
 With DSH speech recognition and **Planner**, use continuous listening or push-to-talk. Speech during a task requests a pause before transcription completes. Say “Add requirement, check the total first”, “Replace goal, find the pickup location” or “Handoff, I selected the store”. Select **Use draft**, review the text, then **Revise**. Say “Stop” to end the task. “Resume” still requires a click. Check the screen if an action was already in progress. At idle, speech can start a new task.
 
-**Native Live** interrupts playback and rejects stale actions. New turns can still act. Pause actions explicitly or stop the session to end screen sharing. The **Windows app** uses optional local dictation, editable drafts and read-aloud. Reading aloud turns the microphone off. Text input remains available without speech services.
+In **Native Live**, new turns can still act. Choose **Pause** to block actions or **Stop** to end screen sharing. The **Windows app** uses optional local dictation, editable drafts and read-aloud. Reading aloud turns the microphone off. Text input remains available without speech services.
 
-Windows dictation can still miss short commands. See the [synthetic speech test results](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.5.1/VALIDATION.md). Use F9 for an emergency stop and check dictated edits before submitting them.
+Windows dictation can still miss short commands. See the [synthetic speech test results](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.5.2/VALIDATION.md). Use F9 for an emergency stop and check dictated edits before submitting them.
 
 ## Continuing a task
 
@@ -49,7 +55,7 @@ Select **Stages** and enter two to five independent goals, one per line. Check t
 
 1. Pick a vision model and run the image test. It sends a synthetic image and may consume credits. A model appearing in a catalog does not guarantee image support.
 2. Choose **Planner** in the plugin, select **Guide** and pick a display. Close sensitive windows before sharing the screen.
-3. Download and open the [local bookshop exercise](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.5.1/docs/demo.html). Enter this instruction in Desktop Pilot.
+3. Download and open the [local bookshop exercise](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.5.2/docs/demo.html). Enter this instruction in Desktop Pilot.
 
    > Select in-store pickup (到店自提), turn on the pickup reminder (开启取书提醒), then stop at the order preview (预览订单).
 

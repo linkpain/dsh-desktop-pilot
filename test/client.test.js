@@ -11,7 +11,7 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 function loadClient(language = 'zh-CN', fetch, globals = {}) {
   let loaded
   const window = { ...globals, __ModuleLoader__: { load(definition) { loaded = definition } } }
-  vm.runInNewContext(source, { window, WebSocket: globals.WebSocket, location: globals.location, navigator: { language, mediaDevices: globals.mediaDevices }, AudioContext: globals.AudioContext, fetch, AbortController, console, setTimeout, clearTimeout, setInterval, clearInterval, URL, TextEncoder, TextDecoder, btoa }, { filename: clientPath })
+  vm.runInNewContext(source, { window, WebSocket: globals.WebSocket, location: globals.location, navigator: { language, mediaDevices: globals.mediaDevices }, AudioContext: globals.AudioContext, fetch, AbortController, console, setTimeout, clearTimeout, setInterval, clearInterval, URL, TextEncoder, TextDecoder, btoa, atob }, { filename: clientPath })
   assert.ok(loaded, 'client registers through __ModuleLoader__.load')
   let requested = []
   const React = {
@@ -810,7 +810,7 @@ test('Planner preview requires a deliberate PTT release, then local review and m
     AudioContext: class {
       constructor() { this.sampleRate = 48000 }
       createMediaStreamSource() { return node() }
-      createScriptProcessor() { return node() }
+      createScriptProcessor(size) { assert.equal(size, 1024); return node() }
       createGain() { return node() }
       close() {}
     },
@@ -825,7 +825,8 @@ test('Planner preview requires a deliberate PTT release, then local review and m
   const next = () => new Promise(resolve => setImmediate(resolve))
   byClass(render(), 'dsh-dp-launcher').props.onClick({ detail: 0 })
   socket.onopen()
-  const checkbox = () => byClass(render(), 'dsh-dp-review').children[0].props
+  const checkbox = () => byClass(render(), 'dsh-dp-review-toggle').children[0].props
+  byClass(render(), 'dsh-dp-speech-language').props.onChange({ target: { value: 'en' } })
   assert.equal(checkbox().checked, false)
   checkbox().onChange()
   assert.equal(checkbox().checked, true)
@@ -836,6 +837,7 @@ test('Planner preview requires a deliberate PTT release, then local review and m
     const start = sent.at(-1)
     assert.equal(start.type, 'voice.start')
     assert.equal(start.data.reviewFirst, true)
+    assert.equal(start.data.language, 'en')
     const { sessionSeq } = start.data
     const release = { pointercancel: 'onPointerCancel', lostpointercapture: 'onLostPointerCapture',
       pointerleave: 'onPointerLeave', pointerup: 'onPointerUp' }[type]
@@ -860,7 +862,7 @@ test('Planner preview requires a deliberate PTT release, then local review and m
   byClass(render(), 'dsh-dp-send').props.onClick()
   await next()
   assert.deepEqual(posts, [['command', { text: '检查总价与折扣' }]])
-  assert.deepEqual([...saved.values()], ['1'])
+  assert.deepEqual([...saved.values()], ['en', '1'])
 })
 
 test('the live bar opens review instead of resuming an old goal while speech is pending', () => {
@@ -878,4 +880,50 @@ test('the live bar opens review instead of resuming an old goal while speech is 
   assert.ok(find('核对语音'))
   find('忽略').props.onClick()
   assert.ok(find('继续'))
+})
+
+for (const actionsPaused of [false, true]) test(
+  'Native Live interrupts local playback and gates in-flight packets until acknowledged, actionsPaused=' + actionsPaused, async () => {
+  const sent = [], starts = [], stops = []
+  const socket = { readyState: 1, send(raw) { sent.push(JSON.parse(raw)) } }
+  const node = () => ({ gain: {}, connect() {}, disconnect() {} })
+  class AudioContext {
+    constructor() { this.sampleRate = 48000; this.currentTime = 1 }
+    createMediaStreamSource() { return node() }
+    createScriptProcessor() { return node() }
+    createGain() { return node() }
+    createBuffer(_, n, rate) { return { duration: n / rate, getChannelData() { return new Float32Array(n) } } }
+    createBufferSource() { return { ...node(), start(when) { starts.push(when) }, stop() { stops.push(1) } } }
+    close() {}
+  }
+  const render = hudRenderer(null, null, {
+    ok: true, state: { phase: 'idle' }, voice: { available: true, native: true, supportsInterrupt: true },
+    realtime: { active: true, connected: true, controlId: 'rt' },
+  }, socket, { AudioContext, mediaDevices: { async getUserMedia() { return { getTracks: () => [] } } } })
+  render()
+  socket.onopen()
+  byClass(render(), 'dsh-dp-launcher').props.onClick({ detail: 0 })
+  await new Promise(resolve => setImmediate(resolve))
+  const { sessionSeq } = sent.at(-1).data
+  assert.ok(Number.isInteger(sessionSeq))
+  const message = (type, data) => socket.onmessage({ data: JSON.stringify({ type, data }) })
+  const packet = () => message('realtime.audio', { sessionSeq, dataBase64: 'AAAAAA==' })
+  packet(); packet()
+  assert.equal(starts.length, 2)
+  // Physical takeover can pause actions while the pointer moves to Interrupt.
+  if (actionsPaused) message('realtime.state', { actionsPaused: true })
+  findButtons(render()).find(b => textOf(b) === '打断回复').props.onClick()
+  assert.equal(stops.length, 2)
+  assert.deepEqual(sent.at(-1), { type: 'voice.interrupt', data: { sessionSeq } })
+  message('voice.interrupted', { sessionSeq: sessionSeq + 1, accepted: true })
+  packet()
+  assert.equal(starts.length, 2)
+  message('voice.interrupted', { sessionSeq, accepted: true })
+  packet()
+  assert.equal(starts.length, 3)
+  assert.equal(starts[0], starts[2])
+  message('voice.bargein', { sessionSeq, mode: 'realtime' })
+  assert.equal(stops.length, 3)
+  if (actionsPaused) assert.ok(findButtons(render()).some(b => textOf(b) === '继续'))
+  assert.ok(sent.every(event => event.type !== 'voice.stop'))
 })

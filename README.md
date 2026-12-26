@@ -3,13 +3,13 @@
 <p align="center"><strong>让你选的视觉模型看懂 Windows 桌面。它可以指给你看，也可以在你监督下操作。</strong></p>
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-desktop-pilot"><img alt="npm 版本" src="https://img.shields.io/npm/v/dsh-desktop-pilot?color=235bc7&amp;label=npm"></a>
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.1"><img alt="Windows x64 独立版" src="https://img.shields.io/badge/Windows_x64-2.5.1-176b60"></a>
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.2"><img alt="Windows x64 独立版" src="https://img.shields.io/badge/Windows_x64-2.5.2-176b60"></a>
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-344763"></a>
 </p>
 <p align="center">
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.5.1">DSH 插件</a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.5.1/DesktopPilot-2.5.1-win-x64.exe">下载 Windows EXE</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.5.2">DSH 插件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.5.2/DesktopPilot-2.5.2-win-x64.exe">下载 Windows EXE</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/issues">反馈问题</a>
 </p>
 
@@ -17,9 +17,9 @@
 
 > **试试这条指令**　选择到店自提，开启取书提醒，打开订单预览后停下。
 
-![本地练习页与 DSH 的只指引模式。右侧面板正在指导用户勾选取书提醒。](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.5.1/docs/images/guide.png)
+![本地练习页与 DSH 的只指引模式。右侧面板正在指导用户勾选取书提醒。](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.5.2/docs/images/guide.png)
 
-*图为 2.3.1 插件界面与模拟任务。你可以用同一张[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.5.1/docs/demo.html)试自己的模型。*
+*图为 2.3.1 插件界面与模拟任务。你可以用同一张[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.5.2/docs/demo.html)试自己的模型。*
 
 ## 先选一个版本
 
@@ -28,7 +28,7 @@
 | 适合你，如果 | 已用 DeepSeek Harness，想复用现有模型 | 想直接运行 EXE，自己配置模型接口 |
 | 模型来源 | DSH 默认模型、已注册的服务商与模型、自定义接口 | 自定义接口或本机模型服务 |
 | 输入方式 | 文字、DSH 语音识别或实时语音服务 | 文字、Windows 本机听写与朗读 |
-| 获取方式 | [npm 包](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.5.1) · [插件源码 ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.5.1.zip) | [EXE 与 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.1) · [独立版指南](https://github.com/linkpain/dsh-desktop-pilot/tree/standalone) |
+| 获取方式 | [npm 包](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.5.2) · [插件源码 ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.5.2.zip) | [EXE 与 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.2) · [独立版指南](https://github.com/linkpain/dsh-desktop-pilot/tree/standalone) |
 
 两个版本共用桌面控制引擎。独立版是未签名的 Windows x64 便携程序，无需安装 DSH 或 Node.js。模型服务可能计费。
 
@@ -37,7 +37,7 @@
 1. **启用插件。** 在 Windows 版 DSH 的插件管理中安装并启用 `dsh-desktop-pilot`。也可以解压上面的源码 ZIP，选择含 `package.json` 和 `cordis.patch.yml` 的目录作为本地插件加载。更新后重载插件并刷新 DSH 界面。
 2. **选模型。** 打开「设置 → Desktop Pilot」，在「模型与密钥 → DSH 规划模型」按名称、ID 或服务商搜索。点击「测试 DSH 模型看图能力」。测试只发送随机色块图，可能消耗积分。
 3. **选屏幕和模式。** 第一次建议把「语音决策路径」设为 Planner，「默认执行模式」设为「只指引」。选择要共享的显示器并保存设置。先关闭敏感窗口。
-4. **试一遍。** 下载并打开[练习页 HTML](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.5.1/docs/demo.html)，让它在所选屏幕上可见。在 DSH 点击可拖动的「开始」，输入上面的指令，确认共享范围。
+4. **试一遍。** 下载并打开[练习页 HTML](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.5.2/docs/demo.html)，让它在所选屏幕上可见。在 DSH 点击可拖动的「开始」，输入上面的指令，确认共享范围。
 5. **检查结果。** 每完成一步，点击「我已操作，复查」。最终的订单预览应显示 **到店自提 · 取书提醒已开启**。练习页只在浏览器中更改示例数据，不会创建订单或发送提醒。
 
 > [!IMPORTANT]
@@ -54,15 +54,25 @@
 
 插件默认使用后台模式。后台输入可能替换整个输入框，快捷键仍可能送到前台窗口。打开物理键鼠接管后，手动操作会让任务暂停。
 
-## 2.5.1 · 先看文字，再决定是否执行
+## 2.5.2 · 说到一半，怎么打断
+
+| 你想做什么 | 操作 | 接下来会怎样 |
+| --- | --- | --- |
+| 让实时模型先别说了 | 在 Native Live 中插话，或点「打断回复」 | 停止当前播报，放弃这轮待执行的动作。麦克风和屏幕共享状态不变，已暂停的操作仍保持暂停。 |
+| 改用英文发指令 | 在 DSH 语音识别面板关麦，切换「识别语言」 | 下次开麦会使用中文、English 或跟随界面。识别服务需要支持所选语言。 |
+| 在独立版临时改目标 | 在浮窗点「打断并听写」，说「改为，只核对总价」 | 先请求暂停，再听一句。核对文字后手动继续。没听清时只显示候选，可重试或打字。 |
+
+![独立版运行中的打断并听写入口](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/standalone-v2.5.2/standalone/images/interrupt.png)
+
+### 先看文字，再决定是否执行
 
 1. 在 DSH 中选择 **Planner** 并接入语音识别。右键点击悬浮入口，或按住 Shift 点击，可以先打开面板，麦克风保持关闭。
 2. 勾选「**语音先看文字再执行**」，再按住说话或开始聆听。空闲时说出的指令会生成新任务草稿。检查内容，点「使用草稿」，修改后手动发送。手动输入前可以撤销。默认仍沿用直接下达语音指令的方式。
-3. 如果识别时间过长，点「取消识别并关麦」。按住说话期间，触控取消或指针捕获中断会放弃本次录音。切换预览选项也会关闭麦克风。
+3. 如果识别时间过长，点「取消识别并关麦」。DSH 单次录音超过 120 秒或转写等待超过 45 秒，会丢弃这条指令，避免执行不完整的要求。按住说话期间，触控取消或指针捕获中断会放弃本次录音。切换预览选项也会关闭麦克风。
 
 预览选项保存在本机。语音仍由配置的识别服务转写，草稿只发回开麦的窗口。提交前，草稿本身不会启动看屏或模型规划。**Native Live** 会把音频发到实时模型，使用独立的控制方式。
 
-### 说到一半，想改要求
+### 修改正在执行的任务
 
 例如，让助手打开订单预览时，你想先核对金额。在 **Planner** 模式接入 DSH 语音识别，打开持续聆听或按住说话，说「**补充，先核对总价，停在预览页**」。检测到插话时，助手会先请求暂停当前操作。等草稿出现，点「使用草稿」，核对文字后再点「改后继续」。
 
@@ -75,13 +85,13 @@
 
 未开启预览时，空闲状态的 DSH 语音识别可以直接提交新指令。运行中识别到的「继续」不会替你确认。已经发出的操作可能生效，遇到写入状态不明请先核实。没有语音服务时直接打字。
 
-**Native Live** 使用单独配置的实时模型。插话会打断播报并拦截旧回复中迟到的动作，新的对话轮次仍可执行操作。若想暂停操作，请点「暂停」，要结束共享请点「停止」。**Windows 独立版** 可用本机听写和朗读，详见[语音使用指南](https://github.com/linkpain/dsh-desktop-pilot/blob/standalone-v2.5.1/README.md)。
+**Native Live** 使用单独配置的实时模型和持续聆听。需要按住说话时，选择 Planner 和 DSH 语音识别。打断后，新的对话轮次仍可执行操作。若想暂停操作，请点「暂停」，要结束共享请点「停止」。**Windows 独立版** 可用本机听写和朗读，详见[语音使用指南](https://github.com/linkpain/dsh-desktop-pilot/blob/standalone-v2.5.2/README.md)。
 
 **独立版语音修订示例**
 
-![Windows 独立版中核对补充要求，可以撤销听写或改后继续](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/standalone-v2.5.1/standalone/images/voice-draft.png)
+![Windows 独立版中核对补充要求，可以撤销听写或改后继续](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/standalone-v2.5.2/standalone/images/voice-draft.png)
 
-[查看 2.5.1 语音测试记录](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.5.1/VALIDATION.md) · 口令和自由听写都可能出错。紧急情况请按 F9。
+[查看 2.5.2 语音测试记录](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.5.2/VALIDATION.md) · 口令和自由听写都可能出错。紧急情况请按 F9。
 
 ## 连续任务与人工接管
 

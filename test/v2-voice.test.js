@@ -462,3 +462,82 @@ test('pending recognition survives push-to-talk release until draft delivery, an
     } finally { finish.resolve(); await voice.dispose() }
   }
 })
+
+test('10 ms analysis bridges a short dip and retains the onset independently of callback sizes', () => {
+  const bytes = Buffer.concat([pcmChunk(400, 0), pcmChunk(30, 1200), pcmChunk(10, 0),
+    pcmChunk(50, 1300), pcmChunk(600, 0), pcmChunk(90, 8000), pcmChunk(600, 0)])
+  for (const size of [320, 682, 2730, bytes.length]) {
+    const detector = new EnergyVad({ adaptive: true })
+    const replay = [], boundaries = []
+    for (let i = 0; i < bytes.length; i += size) {
+      detector.push(bytes.subarray(i, i + size), 16000, (part, event) => {
+        replay.push(part)
+        if (event) boundaries.push([event, replay.length * 10])
+      })
+    }
+    assert.deepEqual(boundaries, [['speech-start', 490], ['speech-end', 1090],
+      ['speech-start', 1170], ['speech-end', 1780]])
+    assert.deepEqual(Buffer.concat(replay), bytes)
+  }
+})
+
+test('adaptive VAD rejects soft hum and taps but catches a quiet, varying voice', () => {
+  const vad = new EnergyVad({ startMs: 60, adaptive: true })
+  const clicks = Array.from({ length: 18 }, () => Buffer.concat([pcmChunk(10, 14000), pcmChunk(20, 0)]))
+  assert.deepEqual(vad.push(Buffer.concat([pcmChunk(300, 0), ...clicks, pcmChunk(400, 390)])), [])
+  vad.reset()
+  assert.deepEqual(vad.push(pcmChunk(350, 35)), [])
+  assert.deepEqual(vad.push(Buffer.concat([pcmChunk(30, 310), pcmChunk(30, 540)])), ['speech-start'])
+  assert.equal(vad.speaking, true)
+  vad.reset()
+  assert.equal(vad.tail, null)
+  assert.deepEqual(vad.push(pcmChunk(60, 310)), [])
+})
+
+test('continuous recognition keeps pre-roll, ignores duplicate frames and preserves exactly one copy of speech', async () => {
+  const engine = createFakeEngine()
+  let audio
+  const stt = createStreamingStt({ partials: false, finalText(chunks) {
+    audio = Buffer.concat(chunks)
+    return 'check'
+  } })
+  const voice = createVoiceBus({ engine, stt })
+  const connection = {}
+  try {
+    await voice.handleClientEvent(connection, { type: 'voice.start', data: { mode: 'continuous' } })
+    const spoken = pcmChunk(80, 4000)
+    voice.handleAudio(connection, frameFor(pcmChunk(360, 0), 0xfffffffe))
+    voice.handleAudio(connection, frameFor(spoken, 0xffffffff))
+    voice.handleAudio(connection, frameFor(spoken, 0xffffffff))
+    voice.handleAudio(connection, frameFor(spoken, 0xfffffffe))
+    voice.handleAudio(connection, frameFor(pcmChunk(600, 0), 0))
+    await waitFor(() => engine.commands.length === 1)
+    assert.deepEqual(audio, Buffer.concat([pcmChunk(160, 0), spoken, pcmChunk(600, 0)]))
+  } finally { await voice.dispose() }
+})
+
+test('STT times out an unresponsive resolver or transcriber and discards late results', async () => {
+  for (const step of ['resolve', 'transcribe']) {
+    let complete, calls = 0
+    const pending = new Promise(resolve => { complete = resolve })
+    const stt = createDshBatchStt({ speechToText: {
+      resolve() { return step === 'resolve' ? pending : {} },
+      transcribe() { calls++; return pending },
+    } }, { timeoutMs: 20 })
+    const session = stt.createSession()
+    session.push(pcmChunk())
+    await assert.rejects(session.finish(), /超时/)
+    complete({ text: 'late' })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls, step === 'resolve' ? 0 : 1)
+  }
+})
+
+test('an oversized DSH utterance is discarded as a whole', async () => {
+  const stt = createDshBatchStt({ speechToText: {
+    resolve() { assert.fail('no partial command') }, transcribe() { assert.fail() },
+  } })
+  const session = stt.createSession({ sampleRate: 8000 })
+  assert.throws(() => session.push(Buffer.alloc(8000 * 2 * 120 + 2)), /120/)
+  assert.equal(await session.finish(), '')
+})

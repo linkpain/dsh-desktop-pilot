@@ -1,6 +1,6 @@
 {
   "name": "dsh-desktop-pilot",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "description": "Windows desktop control for DeepSeek Harness with vision models, on-screen guidance, UI Automation and supervised actions.",
   "license": "MIT",
   "author": "linkpain",

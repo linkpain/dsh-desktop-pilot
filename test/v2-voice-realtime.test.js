@@ -251,3 +251,27 @@ test('review-first rejects Native Live before creating or replacing the micropho
     assert.equal(errors[0].sessionSeq, 206)
   } finally { await voice.dispose() }
 })
+
+test('only the active microphone owner can interrupt a reply and microphone capture stays active', async () => {
+  let count = 0
+  const realtime = createRealtime({ interruptForVoice() { count++ } })
+  const { voice, published } = makeBus(realtime)
+  const conn = {}
+  const cut = (connection, sessionSeq) => voice.handleClientEvent(connection, { type: 'voice.interrupt', data: { sessionSeq } })
+  try {
+    await voice.handleClientEvent(conn, { type: 'voice.start', data: { sessionSeq: 73 } })
+    await cut({}, 73)
+    await cut(conn, 72)
+    assert.equal(count, 0)
+    await cut(conn, 73)
+    assert.equal(count, 1)
+    assert.deepEqual(published.at(-1), { type: 'voice.interrupted', data: { sessionSeq: 73, accepted: true } })
+    assert.equal(voice.status().listening, true)
+    assert.equal(realtime.stopped, 0)
+    for (let frameSeq = 0; frameSeq < 3; frameSeq++) {
+      voice.handleAudio(conn, encodeMediaFrame({ kind: 2, sessionSeq: 73, frameSeq, timestamp: 0, payload: Buffer.alloc(640, 32) }))
+      assert.equal(count, frameSeq === 2 ? 2 : 1)
+    }
+    assert.equal(realtime.audio.length, 3)
+  } finally { await voice.dispose() }
+})

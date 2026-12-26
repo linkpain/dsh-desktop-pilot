@@ -204,6 +204,51 @@ test('barge-in cancels pending approvals and silences late audio and actions unt
   }
 })
 
+test('local speech stops playback and cancels just the active OpenAI response before server VAD', async () => {
+  const { service, provider, engine } = makeService({ config: { backend: 'openai' } })
+  let cancels = 0
+  provider.interruptResponse = () => { cancels++ }
+  try {
+    await service.start(14)
+    provider.emit({ type: 'turn-start' })
+    provider.emit({ type: 'audio-output', data: Buffer.from('old') })
+    service.interruptForVoice()
+    assert.equal(engine.events('voice.bargein').length, 1)
+    assert.equal(cancels, 1)
+    provider.emit({ type: 'speech-start' })
+    provider.emit({ type: 'turn-complete' })
+    provider.emit({ type: 'turn-start' })
+    provider.emit({ type: 'audio-output', data: Buffer.from('new') })
+    assert.equal(engine.events('realtime.audio').length, 2)
+    assert.equal(cancels, 1)
+  } finally { await service.stop() }
+})
+
+test('Gemini cancellation is scoped to matching tool IDs even when an old turn is replayed', async () => {
+  const { service, provider, engine } = makeService()
+  let approval
+  engine.confirmAction = (_, { signal }) => new Promise(resolve => {
+    approval = signal
+    signal.addEventListener('abort', () => resolve({ approved: false }), { once: true })
+  })
+  const task = id => provider.emit({ type: 'tool-call', name: 'task', id, args: { goal: id } })
+  try {
+    await service.start()
+    provider.emit({ type: 'tool-call', name: 'act', id: 'pending', args: { action: 'click', x: 5, y: 2 } })
+    await waitFor(() => approval)
+    task('stale')
+    task('fresh')
+    provider.emit({ type: 'tool-cancel', ids: ['obsolete', 'stale'] })
+    assert.equal(approval.aborted, false)
+    provider.emit({ type: 'tool-cancel', ids: ['pending'] })
+    assert.equal(approval.aborted, true)
+    await waitFor(() => provider.toolResults.length > 0)
+    assert.deepEqual(provider.toolResults.map(e => e.id), ['fresh'])
+    assert.deepEqual(engine.commands, ['fresh'])
+    assert.deepEqual(engine.actions, [])
+  } finally { await service.stop() }
+})
+
 test('speech stops playback after the turn ends, never resumes paused controls or a pending resume', async () => {
   const { service, provider, engine } = makeService()
   try {
