@@ -343,7 +343,7 @@ test('speech tickets bind once at VAD or push-to-talk onset and only publish the
       assert.equal(finishes[0][0], ticket)
       assert.equal(finishes[0][1], '改为保存草稿')
       assert.ok(finishes[0][2] instanceof AbortSignal)
-      assert.deepEqual(engine.events('voice.' + decision.kind)[0].data, decision)
+      assert.deepEqual(engine.events('voice.' + decision.kind)[0].data, { ...decision, sessionSeq: 8 })
       assert.deepEqual(engine.commands, [])
     } finally { await voice.dispose() }
   }
@@ -398,4 +398,67 @@ test('new speech supersedes pending STT and hand-offs, and F9 discards a late dr
     assert.deepEqual(engine.events('voice.draft'), [])
     assert.deepEqual(engine.commands, [])
   } finally { handoff.resolve(); await voice.dispose() }
+})
+
+test('review-first is opt-in per microphone session and has no auto-submit fallback', async () => {
+  const engine = createFakeEngine()
+  const stt = createStreamingStt()
+  const missing = createVoiceBus({ engine, stt })
+  try {
+    await missing.handleClientEvent({}, { type: 'voice.start', data: { mode: 'push-to-talk', reviewFirst: true } })
+    assert.equal(missing.status().supportsReview, false)
+    assert.equal(engine.events('voice.error').at(-1).data.code, 'VOICE_BUSY')
+    assert.equal(stt.stats.sessions, 0)
+  } finally { await missing.dispose() }
+
+  const received = []
+  engine.beginSpeech = options => { received.push(options); return {} }
+  engine.finishSpeech = async () => ({ kind: 'ignored' })
+  const voice = createVoiceBus({ engine, stt })
+  try {
+    assert.equal(voice.status().supportsReview, true)
+    const conn = {}
+    for (const [sessionSeq, reviewFirst] of [true, false, 'true', undefined].entries()) {
+      await voice.handleClientEvent(conn, { type: 'voice.start', data: { mode: 'push-to-talk', sessionSeq, reviewFirst } })
+      await voice.handleClientEvent(conn, { type: 'voice.cancel', data: { sessionSeq } })
+    }
+    assert.deepEqual(received.map(item => item.reviewFirst), [true, false, false, false])
+    assert.deepEqual(engine.commands, [])
+  } finally { await voice.dispose() }
+})
+
+test('pending recognition survives push-to-talk release until draft delivery, and mute cancels it immediately', async () => {
+  for (const mode of ['push-to-talk', 'continuous']) {
+    const engine = createFakeEngine()
+    const finish = deferred()
+    const stt = createStreamingStt({ delay: finish.promise })
+    const voice = createVoiceBus({ engine, stt, vad: { startMs: 20, endMs: 20 } })
+    const conn = {}
+    try {
+      const sessionSeq = 65
+      await voice.handleClientEvent(conn, { type: 'voice.start', data: { mode, sessionSeq } })
+      voice.handleAudio(conn, frameFor(pcmChunk(), 0, sessionSeq))
+      assert.equal(voice.status().recognizing, false)
+      let release
+      if (mode === 'push-to-talk') {
+        release = voice.handleClientEvent(conn, { type: 'voice.stop', data: { sessionSeq } })
+      } else {
+        voice.handleAudio(conn, frameFor(pcmChunk(20, 0), 1, sessionSeq))
+      }
+      assert.equal(voice.status().recognizing, true)
+      assert.equal(voice.status().sessionSeq, sessionSeq)
+      assert.equal(voice.status().listening, mode === 'continuous')
+      assert.equal(engine.events('voice.state').at(-1).data.recognizing, true)
+      if (mode === 'continuous') {
+        await voice.handleClientEvent(conn, { type: 'voice.mute', data: { sessionSeq, muted: true } })
+        assert.equal(voice.status().recognizing, false)
+      }
+      finish.resolve()
+      await release
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(voice.status().recognizing, false)
+      assert.equal(engine.events('voice.state').at(-1).data.recognizing, false)
+      assert.equal(engine.commands.length, mode === 'continuous' ? 0 : 1)
+    } finally { finish.resolve(); await voice.dispose() }
+  }
 })

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRealtimeService } from '../lib/v2/realtime/service.js'
+import { NATIVE_REALTIME_TOOLS } from '../lib/v2/realtime/tools.js'
 
 function waitFor(predicate, { timeout = 2000, message = 'condition not met' } = {}) {
   return new Promise((resolve, reject) => {
@@ -93,7 +94,7 @@ function createFakeEngine({ pollPressed = false, pollUserInput = false } = {}) {
   return engine
 }
 
-function makeService({ engine = createFakeEngine(), provider = new FakeProvider(), config = {} } = {}) {
+function makeService({ engine = createFakeEngine(), provider = new FakeProvider(), config = {}, tools } = {}) {
   const fullConfig = {
     backend: 'gemini',
     available: true,
@@ -110,6 +111,7 @@ function makeService({ engine = createFakeEngine(), provider = new FakeProvider(
   const service = createRealtimeService({
     engine,
     config: fullConfig,
+    tools,
     providerFactory: () => provider,
     logger: { warn() {} },
     watchdogIntervalMs: 10,
@@ -631,5 +633,84 @@ test('uncertain native result stops Realtime and discards the queued write', asy
       assert.deepEqual(provider.toolResults, [])
       assert.equal(engine.events('voice.error').at(-1).data.code, 'ACTION_UNVERIFIED')
     } finally { await service.stop() }
+  }
+})
+
+test('Native Live cannot start a Planner task through an unadvertised tool', async () => {
+  const { engine, service, provider } = makeService({ tools: NATIVE_REALTIME_TOOLS })
+  try {
+    await service.start()
+    provider.emit({ type: 'tool-call', id: 'unknown', name: 'task', args: { goal: 'open settings' } })
+    await waitFor(() => provider.toolResults.length > 0)
+    assert.deepEqual(engine.commands, [])
+    assert.equal(provider.toolResults[0].result.ok, false)
+    provider.emit({ type: 'tool-call', id: 'allowed', name: 'say', args: { text: 'one' } })
+    await waitFor(() => provider.toolResults.length === 2)
+    assert.equal(provider.toolResults[1].result.ok, true)
+  } finally { await service.stop() }
+})
+
+test('resuming after takeover cannot revive the old reply, audio or late tool IDs', async () => {
+  for (const backend of ['openai', 'gemini']) {
+    const { engine, service, provider } = makeService({ config: { backend } })
+    const audio = () => provider.emit({ type: 'audio-output', data: Buffer.from('speech') })
+    const task = id => provider.emit({ type: 'tool-call', id, name: 'task', args: { goal: id } })
+    try {
+      await service.start()
+      audio()
+      assert.equal(service.pauseActions(service.status().controlId), true)
+      audio()
+      assert.equal(await service.resumeActions(service.status().controlId), true)
+      audio()
+      task('late')
+      provider.emit({ type: 'turn-complete' })
+      if (backend === 'openai') provider.emit({ type: 'turn-start' })
+      audio()
+      task('late')
+      task('fresh')
+      await waitFor(() => provider.toolResults.some(r => r.id === 'fresh'))
+      assert.deepEqual(engine.commands, ['fresh'])
+      assert.equal(engine.events('realtime.audio').length, 2)
+    } finally { await service.stop() }
+  }
+})
+
+test('an interruption during or just after dispatch still checks the result before accepting another click', async () => {
+  for (const hold of ['click', 'review']) {
+    const { engine, service, provider } = makeService({ config: { maxFps: 0.1 } })
+    const request = engine.helper.request
+    const read = engine.perception.latest
+    let clicks = 0, reviewed = 0, release
+    const pending = () => new Promise(resolve => { release = resolve })
+    engine.helper.request = async (cmd, args) => {
+      if (cmd === 'click' && ++clicks === 1 && hold === 'click') await pending()
+      return request(cmd, args)
+    }
+    engine.perception.latest = async options => {
+      if (options.afterAction && ++reviewed === 1 && hold === 'review') await pending()
+      return read()
+    }
+    const click = id => provider.emit({ type: 'tool-call', name: 'act', id, args: { action: 'click', x: 11, y: 7 } })
+    try {
+      await service.start()
+      await waitFor(() => provider.frames.length === 1)
+      click('original')
+      await waitFor(() => release)
+      service.interruptForVoice()
+      provider.emit({ type: 'turn-complete' })
+      click('stale')
+      release()
+      await waitFor(() => provider.toolResults.length > 0)
+      assert.equal(clicks, 1)
+      assert.equal(engine.actions.length, 1)
+      assert.ok(reviewed > 0)
+      assert.equal(provider.frames.length, 2)
+      assert.equal(provider.toolResults[0].id, 'stale')
+      assert.equal(provider.toolResults[0].result.ok, false)
+      click('fresh')
+      await waitFor(() => provider.toolResults.length === 2)
+      assert.equal(clicks, 2)
+      assert.equal(provider.toolResults[1].result.ok, true)
+    } finally { release?.(); await service.stop() }
   }
 })

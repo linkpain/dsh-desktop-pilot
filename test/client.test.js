@@ -11,7 +11,7 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 function loadClient(language = 'zh-CN', fetch, globals = {}) {
   let loaded
   const window = { ...globals, __ModuleLoader__: { load(definition) { loaded = definition } } }
-  vm.runInNewContext(source, { window, WebSocket: globals.WebSocket, location: globals.location, navigator: { language }, fetch, AbortController, console, setTimeout, clearTimeout, setInterval, clearInterval, URL, TextEncoder, TextDecoder, btoa }, { filename: clientPath })
+  vm.runInNewContext(source, { window, WebSocket: globals.WebSocket, location: globals.location, navigator: { language, mediaDevices: globals.mediaDevices }, AudioContext: globals.AudioContext, fetch, AbortController, console, setTimeout, clearTimeout, setInterval, clearInterval, URL, TextEncoder, TextDecoder, btoa }, { filename: clientPath })
   assert.ok(loaded, 'client registers through __ModuleLoader__.load')
   let requested = []
   const React = {
@@ -112,8 +112,8 @@ test('English locale is selected from navigator.language', () => {
   assert.equal(textOf(tree).includes('打开 Desktop Pilot'), false)
 })
 
-function hudRenderer(localStorage, fetch, initialStatus, socket) {
-  const { loaded, React } = loadClient('zh-CN', fetch, { localStorage, innerWidth: 1000, innerHeight: 700,
+function hudRenderer(localStorage, fetch, initialStatus, socket, media = {}) {
+  const { loaded, React } = loadClient('zh-CN', fetch, { ...media, localStorage, innerWidth: 1000, innerHeight: 700,
     ...(socket ? { WebSocket: class { constructor() { return socket } }, location: { protocol: 'https:', host: 'localhost' } } : {}) })
   if (socket) React.useEffect = f => { if (String(f).includes('new WebSocket(') && !socket.onmessage) f() }
   const slots = initialStatus ? [initialStatus] : []
@@ -797,4 +797,85 @@ test('spoken edits in the HUD are opt-in, preserve typing and expire with their 
   send('voice.draft', { runId: 'r', revision: 'replace', text: '过期草稿' })
   send('task.updated', { state: { ...status.state, runId: 's' } })
   assert.doesNotMatch(textOf(render()), /过期草稿/)
+})
+
+test('Planner preview requires a deliberate PTT release, then local review and manual submission', async () => {
+  const sent = [], posts = [], saved = new Map()
+  let stopped = 0
+  const storage = { getItem: k => saved.get(k), setItem: (k, v) => saved.set(k, v) }
+  const socket = { readyState: 1, send(raw) { sent.push(JSON.parse(raw)) } }
+  const node = () => ({ gain: {}, connect() {}, disconnect() {} })
+  const media = {
+    mediaDevices: { async getUserMedia() { return { getTracks: () => [{ stop() { stopped++ } }] } } },
+    AudioContext: class {
+      constructor() { this.sampleRate = 48000 }
+      createMediaStreamSource() { return node() }
+      createScriptProcessor() { return node() }
+      createGain() { return node() }
+      close() {}
+    },
+  }
+  const status = { ok: true, state: { phase: 'idle' }, voice: { available: true, native: false, supportsReview: true } }
+  const render = hudRenderer(storage, async (url, opts) => {
+    if (opts.body) posts.push([url.split('/').at(-1), JSON.parse(opts.body)])
+    return { ok: true, json: async () => status }
+  }, status, socket, media)
+  const button = text => findButtons(render()).find(b => textOf(b).includes(text))
+  const send = (type, data) => socket.onmessage({ data: JSON.stringify({ type, data }) })
+  const next = () => new Promise(resolve => setImmediate(resolve))
+  byClass(render(), 'dsh-dp-launcher').props.onClick({ detail: 0 })
+  socket.onopen()
+  const checkbox = () => byClass(render(), 'dsh-dp-review').children[0].props
+  assert.equal(checkbox().checked, false)
+  checkbox().onChange()
+  assert.equal(checkbox().checked, true)
+  for (const type of ['pointercancel', 'lostpointercapture', 'pointerleave', 'pointerup']) {
+    const ptt = button('按住说话').props
+    ptt.onPointerDown(pointer(10, 10))
+    await next()
+    const start = sent.at(-1)
+    assert.equal(start.type, 'voice.start')
+    assert.equal(start.data.reviewFirst, true)
+    const { sessionSeq } = start.data
+    const release = { pointercancel: 'onPointerCancel', lostpointercapture: 'onLostPointerCapture',
+      pointerleave: 'onPointerLeave', pointerup: 'onPointerUp' }[type]
+    ptt[release]({ type })
+    ptt.onLostPointerCapture({ type: 'lostpointercapture' })
+    assert.equal(sent.at(-1).type, 'voice.stop')
+    assert.equal(sent.at(-1).data.finalize, type === 'pointerup')
+    send('voice.draft', { sessionSeq, runId: null, text: '检查总价', revision: 'new' })
+    assert.equal(Boolean(button('使用草稿')), type === 'pointerup')
+  }
+  assert.equal(stopped, 4)
+  const field = () => byClass(render(), 'dsh-dp-textarea').props
+  button('使用草稿').props.onClick()
+  assert.equal(field().value, '检查总价')
+  button('撤销使用语音草稿').props.onClick()
+  assert.equal(field().value, '')
+  button('使用草稿').props.onClick()
+  field().onChange({ target: { value: '检查总价与折扣' } })
+  assert.equal(button('撤销使用语音草稿'), undefined)
+  assert.equal(sent.some(e => e.type === 'input.text'), false)
+  assert.equal(posts.length, 0)
+  byClass(render(), 'dsh-dp-send').props.onClick()
+  await next()
+  assert.deepEqual(posts, [['command', { text: '检查总价与折扣' }]])
+  assert.deepEqual([...saved.values()], ['1'])
+})
+
+test('the live bar opens review instead of resuming an old goal while speech is pending', () => {
+  const socket = { readyState: 1, send() {} }
+  const render = hudRenderer(null, () => assert.fail('unexpected resume'), {
+    ok: true, state: { phase: 'paused', runId: 'r1', canRevise: true, canResume: true },
+    voice: { recognizing: true },
+  }, socket)
+  const find = label => findButtons(render()).find(b => textOf(b) === label)
+  find('核对语音').props.onClick()
+  assert.ok(byClass(render(), 'dsh-dp-textarea'))
+  const send = (type, data) => socket.onmessage({ data: JSON.stringify({ type, data }) })
+  send('voice.draft', { runId: 'r1', revision: 'replace', text: '另一个目标' })
+  send('voice.state', { recognizing: false })
+  assert.ok(find('核对语音'))
+  find('忽略').props.onClick()
+  assert.ok(find('继续'))
 })

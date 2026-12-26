@@ -231,3 +231,23 @@ test('Native Live refuses to overlap a running or paused Planner task and never 
     assert.deepEqual(errors.map(e => e.code), ['VOICE_BUSY', 'VOICE_BUSY'])
   } finally { await voice.dispose() }
 })
+
+test('review-first rejects Native Live before creating or replacing the microphone owner', async () => {
+  const realtime = createRealtime()
+  const errors = []
+  const engine = {
+    beginSpeech() { assert.fail('should not switch paths') }, finishSpeech() {},
+    publish(type, data) { if (type === 'voice.error') errors.push(data) },
+  }
+  const voice = createVoiceBus({ engine, realtime })
+  try {
+    await voice.handleClientEvent({}, { type: 'voice.start', data: { sessionSeq: 205 } })
+    await voice.handleClientEvent({}, { type: 'voice.start', data: { sessionSeq: 206, reviewFirst: true } })
+    assert.equal(realtime.started, 1)
+    assert.equal(realtime.stopped, 0)
+    assert.equal(voice.status().sessionSeq, 205)
+    assert.equal(errors[0].code, 'VOICE_BUSY')
+    assert.match(errors[0].message, /Planner/)
+    assert.equal(errors[0].sessionSeq, 206)
+  } finally { await voice.dispose() }
+})
