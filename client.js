@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.5'
+    const VERSION = '2.4.6'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1461,7 +1461,8 @@ window.__ModuleLoader__.load({
               expanded ? h('div', { className: 'dsh-dp-quote', style: { maxHeight: 172, overflow: 'auto', overflowWrap: 'anywhere' } },
                 preview.turns.map((turn, i) => h('div', { key: i, style: { marginBottom: 8 } },
                   h('b', null, (i + 1) + ' · ' + turn.goal),
-                  h('div', null, (turn.question ? (zh ? '待澄清 · ' : 'Question · ') : '') + turn.reply)))) : null,
+                  h('div', null, (turn.question ? (zh ? '待澄清 · ' : 'Question · ') : '') + turn.reply),
+                  turn.references ? h('div', null, (zh ? '关联编号或文件 · ' : 'References · ') + turn.references) : null))) : null,
               !hasMemory && state?.canClearResult && !status?.realtime?.active ? h('button', {
                 type: 'button', className: 'dsh-dp-mainbtn', onClick: forget,
               }, zh ? '清除本次结果' : 'Clear result') : null,

@@ -111,7 +111,8 @@ export function makeSession(send, options = {}) {
       case 'memory': {
         const { runId, turns } = engine.inspectMemory(input.runId)
         emit({ type: 'memory', runId, text: turns.map((item, i) =>
-          (i + 1) + ' · ' + item.goal + '\n' + (item.question ? '待澄清 · ' : '') + item.reply).join('\n\n') })
+          (i + 1) + ' · ' + item.goal + '\n' + (item.question ? '待澄清 · ' : '') + item.reply +
+          (item.references ? '\n关联编号或文件 · ' + item.references : '')).join('\n\n') })
         return
       }
       case 'forget': engine.clearMemory(input.runId); return
