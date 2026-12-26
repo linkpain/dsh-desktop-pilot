@@ -191,6 +191,7 @@ sealed class Pilot {
     object Request(string action,Profile p,string token) {
         var protocol=(ComboBoxItem)Combo("Protocol").Items[p.Protocol];
         return new {type=action, protocol=(string)protocol.Tag,endpoint=p.Endpoint,model=p.Model,stream=p.Stream,
+            staged=action=="start" && Find<CheckBox>("Staged").IsChecked==true,
             followUpTo=action=="start" && Find<CheckBox>("Follow").IsChecked==true?memoryId:null,
             key=token,mode=Selected(Combo("Mode")),monitor=Combo("Display").SelectedIndex,
             displayKey=action=="start"?Selected(Combo("Display")):null,command=action=="start"?TBox("Goal").Text.Trim():""};
@@ -253,6 +254,7 @@ sealed class Pilot {
         hotkey=RegisterHotKey(barHandle,91,0x4000,0x78);
         lastGoal=TBox("Goal").Text.Trim();
         var request=Request("start",profile,key);
+        Find<CheckBox>("Staged").IsChecked=false;
         Conversation(null,"0");
         TBox("Revision").Clear();
         Find<StackPanel>("ReviseBox").Visibility=Visibility.Collapsed;
@@ -341,7 +343,7 @@ sealed class Pilot {
                 if(!running)break;
                 taskId=Value(m,"runId");
                 var reviews=Value(m,"reviews");
-                Label("Turns").Text=Label("Count").Text=Value(m,"turn")+" 轮 · "+Value(m,"step")+" 步"+
+                Label("Turns").Text=Label("Count").Text=Value(m,"stageLabel")+Value(m,"turn")+" 轮 · "+Value(m,"step")+" 步"+
                     (String.IsNullOrEmpty(reviews)||reviews=="0"?"":" · 复核 "+reviews+" 轮");
                 Label("History").Text=Value(m,"actions");
                 Label("Plan").Text=Value(m,"progress");
@@ -365,7 +367,7 @@ sealed class Pilot {
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.8  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.9  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -386,7 +388,8 @@ sealed class Pilot {
             if(reviewing)Preview();
             else if(!running && memoryId!=null)Send(new {type="memory",runId=memoryId});
         };
-        Find<CheckBox>("Follow").Checked+=delegate{B("Run").Content=awaitingReply?"回答问题    →":"发送追问    →"; TBox("Goal").Focus();};
+        Find<CheckBox>("Staged").Checked+=delegate{Find<CheckBox>("Follow").IsChecked=false;};
+        Find<CheckBox>("Follow").Checked+=delegate{Find<CheckBox>("Staged").IsChecked=false;B("Run").Content=awaitingReply?"回答问题    →":"发送追问    →"; TBox("Goal").Focus();};
         Find<CheckBox>("Follow").Unchecked+=delegate{B("Run").Content="开始任务    →";};
         B("EditPrevious").Click+=delegate {
             if(!paused || String.IsNullOrEmpty(lastGoal))return;

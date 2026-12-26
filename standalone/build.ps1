@@ -24,7 +24,7 @@ $pack = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode
 try {
     $list = @('package.json','standalone/worker.mjs','native/DesktopPilotHelper.ps1','native/DesktopPilotDisplay.cs','lib/helper-client.js','lib/protocol.js')
     $list += 'lib/v2/provider-presets.json'
-    $list += @('actions','recovery','task-memory','intent','compatible','dsh-models','engine','model-catalog','model-protocols','perception','planning','prompt','safety','settings','streaming','vision-probe') | ForEach-Object { "lib/v2/$_.js" }
+    $list += @('actions','stages','recovery','task-memory','intent','compatible','dsh-models','engine','model-catalog','model-protocols','perception','planning','prompt','safety','settings','streaming','vision-probe') | ForEach-Object { "lib/v2/$_.js" }
     foreach ($name in $list) {
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($pack, (Join-Path $source $name),$name) | Out-Null
     }

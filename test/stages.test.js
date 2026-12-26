@@ -1,0 +1,70 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { prepareCommand, nextStageCheckpoint, stageProgress } from '../lib/v2/stages.js'
+
+const limits = { maxTurns: 30, maxActions: 50 }
+const staged = { staged: true }
+function finished() {
+  return {
+    ...prepareCommand('检查浏览器\n打开记事本\n核实文件', staged),
+    id: 'stage-1', mode: 'background', selection: { provider: 'dsh', model: 'vision' },
+    monitor: 1, displayKey: 'screen-A', step: 17, turn: 9, terminal: { action: 'finish' },
+    history: [{ target: 'private' }], context: ['private'], reference: 'private',
+    activated: { hwnd: 12 }, plan: {}, beforeAction: 'private', lastWrite: { virtual: true },
+    recovery: {}, revised: true, verifyOnly: true, approved: true, consent: true,
+  }
+}
+
+test('only explicit selection opts in, and only the current command is serializable', () => {
+  const text = '  检查浏览器\r\n\r\n 打开记事本 \n 核实文件 '
+  assert.deepEqual(prepareCommand(text), { command: text.trim(), stages: null })
+  const first = prepareCommand(text, staged)
+  assert.equal(first.command, '检查浏览器')
+  assert.deepEqual(stageProgress(first.stages), { current: 1, total: 3 })
+  assert.doesNotMatch(JSON.stringify(first), /记事本|文件/)
+  const view = stageProgress(first.stages)
+  view.current = 5
+  assert.equal(first.stages.current, 1)
+  assert.throws(() => first.stages.remaining.push('extra'))
+  assert.equal(stageProgress(null), null)
+})
+
+test('reject invalid stage counts, implicit booleans, oversized input and cancellation lines', () => {
+  for (const input of ['one', 'one\n  ', '1\n2\n3\n4\n5\n6', '1\n停止', '1\ncancel', 'a'.repeat(1999) + '\nb']) {
+    assert.throws(() => prepareCommand(input, staged))
+  }
+  assert.throws(() => prepareCommand('one\ntwo', { staged: 'true' }))
+  assert.equal(prepareCommand('1\r2\n3\u20284\u20295', staged).stages.total, 5)
+})
+
+test('finish creates a fresh, isolated checkpoint without refreshing either budget', () => {
+  const run = finished()
+  const next = nextStageCheckpoint(run, limits)
+  assert.deepEqual(next, {
+    id: run.id, mode: run.mode, selection: run.selection, monitor: 1, displayKey: 'screen-A',
+    step: 17, turn: 9, command: '打开记事本', stages: { current: 2, total: 3 },
+    stageStart: true, retarget: true, context: [], history: [],
+  })
+  assert.doesNotMatch(JSON.stringify(next), /private|检查浏览器|核实文件/)
+  assert.equal(nextStageCheckpoint({ ...run, terminal: { action: 'ask_user' } }, limits), null)
+  assert.equal(nextStageCheckpoint({ ...run, stages: null }, limits), null)
+  assert.equal(nextStageCheckpoint({ ...run, terminal: null }, limits), null)
+})
+
+test('revising exactly one phase preserves the remaining queue and the last phase ends normally', () => {
+  const previous = nextStageCheckpoint(finished(), limits)
+  assert.throws(() => prepareCommand('追加阶段\n另一个阶段', { previous }), /一行/)
+  const edited = prepareCommand('改为查看计算器', { previous })
+  assert.equal(edited.command, '改为查看计算器')
+  const final = nextStageCheckpoint({ ...previous, ...edited, terminal: { action: 'finish' }, step: 49, turn: 29 }, limits)
+  assert.equal(final.command, '核实文件')
+  assert.deepEqual(stageProgress(final.stages), { current: 3, total: 3 })
+  assert.equal(nextStageCheckpoint({ ...final, turn: 30, terminal: { action: 'finish' } }, limits), null)
+})
+
+test('no checkpoint at an exhausted budget or while an interrupted write may still be pending', () => {
+  for (const patch of [{ step: 50 }, { turn: 30 }, { step: 51 }, { turn: 31 }, { invalidated: true },
+    { stopReason: 'hotkey' }, { inFlight: true }, { controller: { signal: { aborted: true } } }]) {
+    assert.throws(() => nextStageCheckpoint({ ...finished(), ...patch }, limits))
+  }
+})

@@ -44,6 +44,7 @@ export function makeSession(send, options = {}) {
       const s = data.state
       const plan = s.plan
       emit({ type: 'status', runId: s.runId, memoryCount: s.memoryCount, awaitingReply: s.awaitingReply, retryFollowUp: s.retryFollowUp, canRevise: s.canRevise, phase: s.phase, message: s.error || s.message,
+        stageLabel: s.stage ? '阶段 ' + s.stage.current + '/' + s.stage.total + ' · 限 ' + s.maxTurns + ' 轮 ' + s.maxSteps + ' 步 · ' : '',
         progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
         ...(s.canRevise ? { pausedGoal: s.transcript } : {}),
         step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
@@ -91,7 +92,7 @@ export function makeSession(send, options = {}) {
         }
         secret = key
         if (linked) engine.followUp(input.followUpTo, input.command)
-        else engine.startCommand(input.command)
+        else engine.startCommand(input.command, { staged: input.staged })
         account = fingerprint
         return
       }
