@@ -1,4 +1,5 @@
 // Private stdin/stdout bridge. No local HTTP service, browser or DSH profile.
+import { suggestIntent } from '../lib/v2/intent.js'
 import { createHmac, randomBytes } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { resolve } from 'node:path'
@@ -101,6 +102,12 @@ export function makeSession(send, options = {}) {
         return
       case 'pause': engine.pause(input.runId); return
       case 'resume': engine.resume(input.runId, input.replacement); return
+      case 'suggest': {
+        const s = engine.snapshot()
+        if (s.memoryCount && input.runId === s.runId) emit({ type: 'intent', runId: input.runId, sequence: input.sequence,
+          intent: suggestIntent(input.text, s.awaitingReply) })
+        return
+      }
       case 'memory': {
         const { runId, turns } = engine.inspectMemory(input.runId)
         emit({ type: 'memory', runId, text: turns.map((item, i) =>

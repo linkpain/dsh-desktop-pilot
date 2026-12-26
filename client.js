@@ -11,11 +11,22 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    // Local suggestions never authorize sending a previous transcript.
+    function suggestIntent(input, awaitingReply = false) {
+      const text = String(input ?? '').trim().slice(0, 2001).toLowerCase()
+      if (!text || text.length > 2000) return 'new'
+      if (/^(?:请)?(?:取消|停下|停止|终止|算了|不做了)(?:(?:当前|这个|本次)?任务)?[！。!！.]?$|^(?:cancel|stop)(?: (?:this |the )?task)?[!.]?$/.test(text)) return 'cancel'
+      if (/^(?:新任务|另外一件事|重新开始|换个任务|new task\b|start over\b)/.test(text)) return 'new'
+      if (/^(?:再帮我|还要|顺便|补充|再加|同时|接着|继续|另外还|also\b|additionally\b|continue\b)/.test(text)) return 'supplement'
+      if (/(?:刚才|上(?:一)?(?:个|轮|次|面)|这个编号|它的|该文件|为什么|what about\b|previous\b|that (?:one|file|number)\b)/.test(text)) return 'follow'
+      return awaitingReply && text.length <= 80 && !/^(?:打开|启动|查找|新建|open |launch |create |find )/.test(text) ? 'reply' : 'new'
+    }
+
     const { useCallback, useEffect, useRef, useState } = React
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.4'
+    const VERSION = '2.4.5'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -796,6 +807,13 @@ window.__ModuleLoader__.load({
       runningRef.current = running
       const hasMemory = Boolean(state?.memoryCount && state.runId && !status?.realtime?.active)
       const following = hasMemory && followId === state.runId
+      const intent = suggestIntent(typed, state?.awaitingReply)
+      const advice = {
+        reply: zh ? '像是在回答，点「回答问题」带上文' : 'Choose Reply to include context',
+        follow: zh ? '像是追问，点击上方按钮带上文' : 'Choose Follow up to include context',
+        supplement: zh ? '像是补充要求，可选择附带上文' : 'Additional request · Follow up for context',
+        cancel: paused ? (zh ? '发送将停止已暂停的任务' : 'Send to cancel paused task') : (zh ? '当前没有暂停的任务' : 'No paused task'),
+      }[intent]
       const expanded = Boolean(hasMemory && preview?.runId === state.runId)
       useEffect(() => {
         ++previewSeq.current
@@ -1447,6 +1465,7 @@ window.__ModuleLoader__.load({
               !hasMemory && state?.canClearResult && !status?.realtime?.active ? h('button', {
                 type: 'button', className: 'dsh-dp-mainbtn', onClick: forget,
               }, zh ? '清除本次结果' : 'Clear result') : null,
+              !locked && advice && (intent === 'cancel' || (hasMemory && !following)) ? h('div', { className: 'dsh-dp-hint', role: 'status' }, advice) : null,
               paused || hasMemory ? h('div', { className: 'dsh-dp-hint' }, paused
                 ? state?.canRevise ? (zh ? '发送替换目标并继续。已执行的操作不会撤回。' : 'Send to replace the goal and resume. Prior actions remain.')
                   : (zh ? '仅可继续复核或停止' : 'Resume verification or stop')

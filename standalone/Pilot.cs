@@ -30,6 +30,7 @@ sealed class Pilot {
         Label("ContextPreview").Text=text??"";
         B("ReviewMemory").Content=reviewing?"收起摘要":"查看摘要";
     }
+    int intentSequence;
     bool awaitingReply;
     void Conversation(string id, string count, bool reply=false) {
         awaitingReply=reply;
@@ -296,6 +297,13 @@ sealed class Pilot {
     void Receive(Msg m) {
         string message=Value(m,"message");
         switch(Value(m,"type")) {
+            case "intent":
+                if(!running && memoryId!=null && memoryId==Value(m,"runId") && Value(m,"sequence")==intentSequence.ToString()) {
+                    string hint=Value(m,"intent");
+                    Find<CheckBox>("Follow").Content=hint=="supplement"?"补充要求 · 勾选附带摘要":hint=="follow"?"建议追问 · 勾选附带摘要":
+                        hint=="reply"?"回答问题 · 勾选附带摘要":hint=="cancel"?"没有暂停的任务":"追问上次任务 · 勾选附带摘要";
+                }
+                break;
             case "exit": Fail("运行组件已退出，请重新启动应用。");break;
             case "models":
                 Probing(false);
@@ -357,7 +365,7 @@ sealed class Pilot {
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.4  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.5  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -396,7 +404,10 @@ sealed class Pilot {
                 Send(new {type="resume",runId=taskId,replacement=replacement});
             else Send(new {type=paused?"resume":"pause",runId=taskId});
         };
-        TBox("Goal").TextChanged+=delegate {Label("Placeholder").Visibility=TBox("Goal").Text.Length==0?Visibility.Visible:Visibility.Collapsed;};
+        TBox("Goal").TextChanged+=delegate {
+            ++intentSequence;
+            if(!running && memoryId!=null) Send(new {type="suggest",runId=memoryId,text=TBox("Goal").Text,sequence=intentSequence});
+            Label("Placeholder").Visibility=TBox("Goal").Text.Length==0?Visibility.Visible:Visibility.Collapsed;};
         TBox("Goal").PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;Start();}};
         Combo("Mode").SelectionChanged+=delegate{Label("ModeHint").Text=descriptions[Combo("Mode").SelectedIndex];};
         Combo("Display").SelectionChanged+=delegate {Forget();};

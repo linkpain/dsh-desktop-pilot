@@ -1861,3 +1861,20 @@ test('credential changes block commands until the update completes and remove th
     assert.equal(env.images.length, 1)
   } finally { gate.resolve(); await e.dispose() }
 })
+
+test('cancel command requires matching paused task and never reaches the model', async () => {
+  const env = makeEnv({ scripts: [{ hang: true }] })
+  const e = env.engine
+  try {
+    assert.throws(() => e.startCommand('停止任务'), { statusCode: 409 })
+    const { runId } = e.startCommand('检查预览')
+    const run = e.activeRun
+    await waitFor(() => env.model.requests.length === 1)
+    e.pause(runId)
+    await run.promise
+    assert.throws(() => e.resume('wrong', '取消'), { statusCode: 409 })
+    assert.ok(e.resume(runId, '取消').cancelled)
+    assert.equal(e.snapshot().canResume, false)
+    assert.equal(env.model.requests.length, 1)
+  } finally { await e.dispose() }
+})
