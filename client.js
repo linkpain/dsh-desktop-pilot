@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.2'
+    const VERSION = '2.4.3'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -699,6 +699,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false)
       const [liveOpen, setLiveOpen] = useState(false)
       const [typed, setTyped] = useState('')
+      const [editId, setEditId] = useState(null)
       const [followId, setFollowId] = useState(null)
       const [preview, setPreview] = useState(null)
       const previewSeq = useRef(0)
@@ -826,7 +827,13 @@ window.__ModuleLoader__.load({
         setPreview(null)
       }, [open, hasMemory, state?.runId])
       const staleFollow = Boolean(followId && !following)
-      const locked = running || voicePending || staleFollow || (paused && !state?.canRevise)
+      const staleEdit = Boolean(typed && (paused ? editId !== state.runId : editId))
+      const hasRevision = paused && state?.canRevise && !staleEdit && !staleFollow && Boolean(typed.trim())
+      const editGoal = value => {
+        setEditId(paused && value ? state.runId : null)
+        setTyped(value)
+      }
+      const locked = running || voicePending || staleEdit || staleFollow || (paused && !state?.canRevise)
       const voiceInfo = status?.voice || null
       const voiceAvailable = Boolean(voiceInfo?.available)
       const voiceReady = voiceAvailable && wsConnected
@@ -1016,7 +1023,7 @@ window.__ModuleLoader__.load({
 
       const submitText = useCallback(async (raw) => {
         const text = String(raw ?? '').trim()
-        if (staleFollow) return
+        if (staleFollow || staleEdit) return
         if (!text) { setClientError(TEXT.emptyCommand); return }
         setClientError('')
         setRealtimeOutput('')
@@ -1033,6 +1040,7 @@ window.__ModuleLoader__.load({
             : following ? { text, followUpTo: followId } : { text }
           await postJson(paused ? '/resume' : '/command', body, 15_000, TEXT.commandTimeout)
           setFollowId(null)
+          setEditId(null)
           setOverlay(null)
           if (!aliveRef.current) return
           setTyped('')
@@ -1042,7 +1050,7 @@ window.__ModuleLoader__.load({
           setClientError(error.message || TEXT.busyServer)
           await refresh()
         }
-      }, [refresh, following, followId, staleFollow, paused, state?.runId])
+      }, [refresh, following, followId, staleFollow, staleEdit, paused, state?.runId])
 
       const inspectMemory = async () => {
         const seq = ++previewSeq.current
@@ -1271,6 +1279,7 @@ window.__ModuleLoader__.load({
       }
 
       const togglePause = async () => {
+        if (hasRevision) return submitText(typed)
         setClientError('')
         try {
           await postJson(paused || rtPaused ? '/resume' : '/pause',
@@ -1315,7 +1324,7 @@ window.__ModuleLoader__.load({
       const showLiveBar = liveOpen || liveActive || paused || rtPaused
       const pauseControl = (!confirm && ((running && state?.runId) || state?.canResume || rtControl)) ? h('button', {
         type: 'button', className: 'dsh-dp-livebar-btn', onClick: togglePause,
-      }, paused || rtPaused ? (zh ? '继续' : 'Resume') : (zh ? '暂停' : 'Pause')) : null
+      }, hasRevision ? (zh ? '改后继续' : 'Revise') : paused || rtPaused ? (zh ? '继续' : 'Resume') : (zh ? '暂停' : 'Pause')) : null
       const waveBars = (active) => Array.from({ length: 9 }, (_, index) => h('i', {
         key: String(index),
         style: { animationDelay: (index * 0.09) + 's' },
@@ -1437,6 +1446,12 @@ window.__ModuleLoader__.load({
                   'aria-pressed': voiceMode === 'push-to-talk',
                   title: TEXT.pttStart,
                 }, voiceMode === 'push-to-talk' ? '●  ' + TEXT.pttRelease : voicePending ? '…  ' + TEXT.micStarting : '✋  ' + TEXT.pttStart)),
+              paused && state?.canRevise && state.transcript && !typed && !staleFollow ? h('button', {
+                type: 'button', className: 'dsh-dp-mainbtn', onClick: () => { editGoal(state.transcript); inputRef.current?.focus() },
+              }, zh ? '编辑原目标' : 'Edit previous goal') : null,
+              staleEdit && !staleFollow ? h('button', {
+                type: 'button', className: 'dsh-dp-mainbtn', onClick: () => editGoal(''),
+              }, zh ? '任务已变化，丢弃旧草稿' : 'Task changed · Discard draft') : null,
               staleFollow ? h('button', {
                 type: 'button', className: 'dsh-dp-mainbtn', onClick: () => { setFollowId(null); setTyped('') },
               }, zh ? '原对话已变化，丢弃追问草稿' : 'Conversation changed · Discard draft') : null,
@@ -1471,7 +1486,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dsh-dp-row' },
                 h('textarea', {
                   ref: inputRef, className: 'dsh-dp-textarea', rows: textOnly ? 3 : 2, maxLength: 2000,
-                  value: typed, onChange: (event) => setTyped(event.target.value), onKeyDown: onTypedKeyDown,
+                  value: typed, onChange: (event) => editGoal(event.target.value), onKeyDown: onTypedKeyDown,
                   placeholder: commandHint, 'aria-label': commandHint, disabled: locked,
                 }),
                 h('button', {
