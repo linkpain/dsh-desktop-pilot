@@ -2140,3 +2140,26 @@ test('manual handoff requires new consent, compares the foreground and keeps not
     } finally { await e.dispose() }
   }
 })
+
+test('task archive returns an inert draft, strips content, and supports deletion', async () => {
+  const env = makeEnv({ scripts: ['{"action":"finish","summary":"PRIVATE-RESULT"}','{"action":"finish","summary":"PRIVATE-REPLY"}'] })
+  const e = env.engine
+  try {
+    const { runId } = e.startCommand('打开记事本')
+    assert.throws(() => e.taskHistory({ history: 'list' }), { statusCode: 409 })
+    await e.activeRun.promise
+    const rows = e.taskHistory({ history: 'list' })
+    assert.equal(rows.items.length, 1)
+    const id = rows.items[0].id
+    assert.equal(e.taskHistory({ history: 'draft', id }).draft, '打开记事本')
+    assert.equal(env.model.requests.length, 1)
+    e.followUp(runId, '打开记事本')
+    await e.activeRun.promise
+    const again = e.taskHistory({ history: 'list' })
+    assert.equal(again.items[0].goal, '')
+    assert.doesNotMatch(JSON.stringify(again), /PRIVATE/)
+    assert.equal(e.taskHistory({ history: 'remove', id }).total, 1)
+    assert.equal(e.taskHistory({ history: 'clear' }).total, 0)
+    assert.throws(() => e.taskHistory({ history: 'persistent', enabled: 'true' }), { statusCode: 400 })
+  } finally { await e.dispose() }
+})

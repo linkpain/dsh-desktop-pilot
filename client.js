@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.10'
+    const VERSION = '2.4.11'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -380,6 +380,12 @@ window.__ModuleLoader__.load({
 .dsh-dp-version{font-size:10.5px;color:var(--dsw-alias-label-secondary,#9aa5b5);flex:0 0 auto}
 .dsh-dp-iconbtn{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#9aa5b5);cursor:pointer;font-size:16px;line-height:1;flex:0 0 auto}
 .dsh-dp-iconbtn:hover{background:var(--dsw-alias-bg-layer-2,rgba(127,140,160,.18));color:var(--dsw-alias-label-primary,#eef1f5)}
+.dsh-dp-history-toggle{width:auto;padding:0 5px;font-size:11.5px;font-weight:600}
+.dsh-dp-history .dsh-dp-mainbtn{flex:1 1 0;width:auto;min-width:0;padding:6px 3px;font-size:11.5px}
+.dsh-dp-history-scroll{max-height:min(268px,38vh);overflow:auto;overscroll-behavior:contain}
+.dsh-dp-history details{padding:7px 0;border-top:1px solid var(--dsw-alias-border-l1,rgba(127,140,160,.24));overflow-wrap:anywhere}
+.dsh-dp-history summary{cursor:pointer;font-size:12.5px}
+.dsh-dp-history details[open]>*+*{margin-top:5px}
 .dsh-dp-body{padding:12px 14px 12px;display:flex;flex-direction:column;gap:10px}
 .dsh-dp-status{display:flex;align-items:flex-start;gap:8px;font-size:13px;overflow-wrap:anywhere}
 .dsh-dp-status .dsh-dp-dot{margin-top:6px}
@@ -704,6 +710,114 @@ window.__ModuleLoader__.load({
       } }
     }
 
+    // Separate from follow-up memory. Fetch only when the user opens history.
+    function useTaskHistory({ available, runId, canDraft, onDraft }) {
+      const [view, setView] = useState(null)
+      const seq = useRef(0)
+      const latest = useRef(null)
+      latest.current = { available, runId, canDraft, onDraft }
+      const close = () => { ++seq.current; setView(null) }
+      useEffect(() => {
+        setView(null)
+        return () => { ++seq.current }
+      }, [available, runId])
+
+      if (!available) return {}
+      const active = view?.runId === runId && view
+      const data = active?.data
+      const ask = active?.ask
+      const busy = Boolean(active?.busy)
+      const title = zh ? '任务历史' : 'Task history'
+      const request = async body => {
+        if (busy || (body.history === 'draft' && !canDraft)) return
+        const id = ++seq.current
+        const current = () => seq.current === id && latest.current.available && latest.current.runId === runId
+        setView({ runId, busy: true, data })
+        try {
+          const result = await postJson('/command', body, 10_000, TEXT.commandTimeout)
+          if (!current()) return
+          if (!result?.ok || !Array.isArray(result.items) || typeof result.persistent !== 'boolean') {
+            throw new Error(zh ? '请更新插件后台后重试。' : 'Update the host and try again.')
+          }
+          if (body.history === 'draft') {
+            const goal = result.items.find(item => item.id === body.id)?.goal
+            if (!latest.current.canDraft || !goal || result.draft !== goal) {
+              throw new Error(zh ? '草稿不可用，请刷新历史。' : 'Draft unavailable. Refresh history.')
+            }
+            close()
+            latest.current.onDraft(goal)
+            return
+          }
+          setView({ runId, data: result })
+        } catch (error) {
+          if (current()) setView({ runId, error: error.message || TEXT.busyServer })
+        }
+      }
+
+      const load = () => request({ history: 'list' })
+      const toggle = h('button', {
+        type: 'button', className: 'dsh-dp-iconbtn dsh-dp-history-toggle', 'aria-expanded': Boolean(active),
+        'aria-label': active ? (zh ? '返回任务' : 'Back to task') : title,
+        onClick: active ? close : load,
+      }, active ? (zh ? '返回' : 'Back') : (zh ? '历史' : 'History'))
+      if (!active) return { toggle }
+
+      const button = (label, onClick, disabled = false, danger = false) => h('button', {
+        type: 'button', className: 'dsh-dp-mainbtn' + (danger ? ' is-danger' : ''), disabled: busy || disabled, onClick,
+      }, label)
+      const confirmAction = (body, question) => () => setView({ runId, data, ask: { body, question } })
+      const row = (...children) => h('div', { className: 'dsh-dp-row' }, ...children)
+      const hint = message => h('div', { className: 'dsh-dp-sub' }, message)
+      const outcome = zh
+        ? { finish: '模型报告完成', ask_user: '待澄清', stopped: '已停止', limit: '达到上限', error: '失败', done: '已结束' }
+        : { finish: 'Reported done', ask_user: 'Question', stopped: 'Stopped', limit: 'Limit', error: 'Failed', done: 'Ended' }
+      const action = zh
+        ? { open_app: '打开应用', switch_app: '切换应用', click: '点击', double_click: '双击', right_click: '右键',
+          move: '移动', drag: '拖动', scroll: '滚动', type: '输入', key: '按键', wait: '等待', other: '其他' }
+        : { open_app: 'Open app', switch_app: 'Switch app', click: 'Click', double_click: 'Double click', right_click: 'Right click',
+          move: 'Move', drag: 'Drag', scroll: 'Scroll', type: 'Type', key: 'Key', wait: 'Wait', other: 'Other' }
+      const entry = item => h('details', { key: item.id },
+        h('summary', null,
+          item.goal || (zh ? '目标未保留' : 'Goal omitted'),
+          hint(new Date(item.finishedAt).toLocaleString() + ' · ' + (outcome[item.outcome] || outcome.done))),
+        hint(item.steps + (zh ? ' 步 · ' : ' steps · ') + item.requests + (zh ? ' 次请求 · ' : ' requests · ') +
+          item.reviews + (zh ? ' 次复核' : ' reviews')),
+        row(item.goal && button(zh ? '载入新草稿' : 'New draft', () => request({ history: 'draft', id: item.id }), !canDraft),
+          button(zh ? '删除' : 'Delete', confirmAction({ history: 'remove', id: item.id },
+            zh ? '删除这条历史记录？' : 'Delete this entry?'), false, true)),
+        item.timeline.map((event, index) => h('div', { key: index, className: 'dsh-dp-action' },
+          h('span', { className: 'dsh-dp-stepno' }, event.step),
+          event.at ? new Date(event.at).toLocaleTimeString() : '',
+          (event.guided ? '→ ' : event.ok ? '✓ ' : '× ') + (action[event.action] || action.other))))
+
+      const panel = h('div', { className: 'dsh-dp-body dsh-dp-history', 'aria-busy': busy },
+        h('strong', null, title, data ? ' · ' + data.total + '/' + data.limit : ''),
+        busy ? h('div', { role: 'status' }, zh ? '正在读取或更新历史…' : 'Updating history…') : null,
+        active.error || data?.warning ? h('div', { className: 'dsh-dp-alert', role: 'alert' },
+          active.error || (zh ? data.warning : 'Check local storage. Old records may remain on disk.')) : null,
+        ask ? h('div', { className: 'dsh-dp-confirm', role: 'alertdialog', 'aria-label': ask.question },
+          ask.question,
+          row(button(zh ? '取消' : 'Cancel', () => setView({ runId, data })),
+            button(zh ? '确认' : 'Confirm', () => request(ask.body), false, !ask.body.enabled))) : null,
+        !ask && !busy && button(zh ? '刷新历史' : 'Refresh history', load),
+        !ask && data ? h(React.Fragment, null,
+          hint(zh ? '同一 Windows 用户共享。默认仅限本次进程，开启保存后，新记录将以明文保存在本机。'
+            : 'Shared by this Windows user in this process. Saving stores future entries locally in plain text.'),
+          row(data.persistent
+            ? button(zh ? '关闭并清空' : 'Turn off & clear', confirmAction({ history: 'persistent', enabled: false },
+              zh ? '关闭本地保存并删除全部历史？此操作无法撤销。' : 'Turn off saving and delete all history? This cannot be undone.'), false, true)
+            : button(zh ? '开启本地保存' : 'Save locally', confirmAction({ history: 'persistent', enabled: true },
+              zh ? '允许在本机明文保存之后的任务记录？已有记录不会补存。' : 'Save future entries in plain text on this device? Existing entries stay in memory.')),
+          button(zh ? '清空全部' : 'Clear all', confirmAction({ history: 'clear' },
+            zh ? '清空全部任务历史？此操作无法撤销。' : 'Clear all task history? This cannot be undone.'), !data.total && !data.warning, true)),
+          data.items.length ? hint(canDraft
+            ? (zh ? '展开查看步骤。新草稿不带上文，需手动发送。' : 'Expand to review. Drafts need manual submission and omit prior context.')
+            : (zh ? '请先清空输入框再载入草稿。' : 'Clear the input before loading a draft.')) : null,
+          data.items.length ? h('div', { className: 'dsh-dp-history-scroll' }, data.items.map(entry))
+            : hint(zh ? '暂无任务历史' : 'No task history yet')) : null)
+      return { toggle, panel }
+    }
+
     function DesktopPilotHud() {
       const [status, setStatus] = useState(null)
       const [offlineError, setOfflineError] = useState('')
@@ -861,12 +975,28 @@ window.__ModuleLoader__.load({
       const voiceAvailable = Boolean(voiceInfo?.available)
       const voiceReady = voiceAvailable && wsConnected
       const textOnly = !voiceReady && !voiceMode && !voicePending
+      const historyCenter = useTaskHistory({
+        available: open && !running && !paused && !voicePending && !voiceMode && !confirm && !status?.realtime?.active,
+        runId: state?.runId, canDraft: !typed && !locked,
+        onDraft: text => {
+          ++previewSeq.current
+          setPreview(null)
+          setFollowId(null)
+          setEditId(null)
+          setAppendId(null)
+          setHandoffId(null)
+          setStaged(false)
+          setClientError('')
+          focusText.current = true
+          setTyped(text)
+        },
+      })
       useEffect(() => {
         if (open && focusText.current && !locked && !confirm) {
           inputRef.current?.focus({ preventScroll: true })
           focusText.current = false
         }
-      }, [open, locked, confirm, voicePending, voiceMode])
+      }, [open, locked, confirm, voicePending, voiceMode, Boolean(historyCenter.panel)])
 
       const refresh = useCallback(async () => {
         try {
@@ -1303,6 +1433,10 @@ window.__ModuleLoader__.load({
       }
 
       const togglePause = async () => {
+        if (handoff && !hasRevision) {
+          setClientError(zh ? '请填写手动操作说明，或取消交接。' : 'Describe your changes or deselect handoff.')
+          return
+        }
         if (hasRevision) return submitText(typed)
         setClientError('')
         try {
@@ -1400,11 +1534,12 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dsh-dp-dot ' + dotClass, 'aria-hidden': true }),
               h('div', { className: 'dsh-dp-title' }, TEXT.name),
               h('span', { className: 'dsh-dp-version' }, 'v' + (status?.version || VERSION)),
+              historyCenter.toggle,
               h('button', {
                 type: 'button', className: 'dsh-dp-iconbtn', onClick: () => setOpen(false),
                 'aria-label': TEXT.close, title: TEXT.close,
               }, '×')),
-            h('div', { className: 'dsh-dp-body' },
+            historyCenter.panel ?? h('div', { className: 'dsh-dp-body' },
               h('div', { className: 'dsh-dp-status' + (phase === 'error' ? ' is-error' : ''), role: 'status', 'aria-live': 'polite' },
                 h('span', { className: 'dsh-dp-dot ' + dotClass, 'aria-hidden': true }),
                 h('span', { className: 'dsh-dp-status-text' }, stateMessage),

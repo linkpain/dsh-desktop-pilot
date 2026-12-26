@@ -638,3 +638,115 @@ test('paused goal can be edited and the live bar always sends the current revisi
   assert.deepEqual(requests, [['resume', { runId: 'current', replacement: 'only count files' }]])
   assert.equal(byClass(render(), 'dsh-dp-textarea').props.value, '')
 })
+
+function historyHudFixture(intercept) {
+  const requests = []
+  const status = { ok: true, state: { phase: 'done', runId: 'task-1', memoryCount: 1 } }
+  const item = { id: 'entry-1', goal: '打开记事本', outcome: 'finish', steps: 1, reviews: 2, requests: 3,
+    finishedAt: 1800000000000, timeline: [{ step: 1, action: 'open_app', at: 1799999999000, ok: true }] }
+  let items = [item]
+  let persistent = false
+  const render = hudRenderer(null, async (url, options) => {
+    if (!options.body) return { ok: true, json: async () => status }
+    assert.equal(url, '/api/dsh-desktop-pilot/command')
+    const body = JSON.parse(options.body)
+    requests.push(body)
+    const override = await intercept?.(body, item)
+    if (override) return { ok: true, json: async () => override }
+    if (body.history === 'remove') items = items.filter(row => row.id !== body.id)
+    if (body.history === 'clear') items = []
+    if (body.history === 'persistent') {
+      persistent = body.enabled
+      if (!persistent) items = []
+    }
+    const draft = body.history === 'draft' ? items.find(row => row.id === body.id)?.goal : undefined
+    return { ok: true, json: async () => ({ ok: true, items, limit: 30, total: items.length, persistent, draft }) }
+  }, status)
+  byClass(render(), 'dsh-dp-launcher').props.onClick({ detail: 0 })
+  const button = text => findButtons(render()).find(b => textOf(b) === text)?.props
+  const click = text => {
+    const target = button(text)
+    assert.ok(target, 'Expected button ' + text)
+    assert.ok(!target.disabled, 'Enabled button ' + text)
+    return target.onClick()
+  }
+  return { render, click, button, requests, status, item }
+}
+
+test('HUD loads history on demand, then requires explicit submission of a new, context-free draft', async () => {
+  const { render, click, requests } = historyHudFixture()
+  findButtons(render()).find(b => textOf(b).includes('追问')).props.onClick()
+  assert.deepEqual(requests, [])
+  const pending = click('历史')
+  assert.match(textOf(byClass(render(), 'dsh-dp-history')), /正在读取/)
+  await pending
+  const panel = textOf(byClass(render(), 'dsh-dp-history'))
+  assert.match(panel, /同一 Windows 用户共享.*本次进程.*明文/)
+  assert.match(panel, /打开记事本.*模型报告完成.*打开应用/)
+  assert.equal(byClass(render(), 'dsh-dp-send'), undefined)
+  await click('载入新草稿')
+  assert.deepEqual(requests, [{ history: 'list' }, { history: 'draft', id: 'entry-1' }])
+  assert.equal(byClass(render(), 'dsh-dp-textarea').props.value, '打开记事本')
+  byClass(render(), 'dsh-dp-send').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(requests.at(-1), { text: '打开记事本' })
+})
+
+test('HUD task history requires confirmation to persist, delete, clear or turn off saving', async () => {
+  for (const label of ['删除', '清空全部', '关闭并清空']) {
+    const { render, click, requests } = historyHudFixture()
+    await click('历史')
+    if (label === '关闭并清空') {
+      click('开启本地保存')
+      assert.equal(requests.length, 1)
+      assert.match(textOf(byClass(render(), 'dsh-dp-confirm')), /明文/)
+      await click('确认')
+      assert.deepEqual(requests.at(-1), { history: 'persistent', enabled: true })
+    }
+    const before = requests.length
+    click(label)
+    click('取消')
+    assert.equal(requests.length, before)
+    click(label)
+    await click('确认')
+    assert.deepEqual(requests.at(-1), label === '删除' ? { history: 'remove', id: 'entry-1' }
+      : label === '清空全部' ? { history: 'clear' } : { history: 'persistent', enabled: false })
+    assert.match(textOf(byClass(render(), 'dsh-dp-history')), /暂无任务历史/)
+  }
+})
+
+test('HUD history handles errors, hides unavailable drafts and preserves typed text', async () => {
+  let fail = true
+  const { render, click, button, item } = historyHudFixture(() => {
+    if (fail) return { ok: false, error: '历史暂不可用' }
+  })
+  byClass(render(), 'dsh-dp-textarea').props.onChange({ target: { value: '保留草稿' } })
+  await click('历史')
+  assert.match(textOf(byClass(render(), 'dsh-dp-alert')), /历史暂不可用/)
+  fail = false
+  await click('刷新历史')
+  assert.equal(button('载入新草稿').disabled, true)
+  item.goal = ''
+  await click('刷新历史')
+  assert.equal(button('载入新草稿'), undefined)
+  click('返回')
+  assert.equal(byClass(render(), 'dsh-dp-textarea').props.value, '保留草稿')
+})
+
+test('closing history or changing tasks ignores late draft responses', async () => {
+  for (const changeTask of [false, true]) {
+    let release
+    const wait = new Promise(resolve => { release = resolve })
+    const { render, click, requests, status } = historyHudFixture(body => body.history === 'draft' ? wait : null)
+    await click('历史')
+    const pending = click('载入新草稿')
+    if (changeTask) {
+      status.state = { phase: 'paused', runId: 'other', canRevise: true }
+      assert.equal(byClass(render(), 'dsh-dp-history-toggle'), undefined)
+    } else click('返回')
+    release()
+    await pending
+    assert.equal(byClass(render(), 'dsh-dp-textarea').props.value, '')
+    assert.equal(requests.length, 2)
+  }
+})
