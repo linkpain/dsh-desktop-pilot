@@ -352,7 +352,8 @@ sealed class Pilot {
                 if(paused && Flag(m,"canRevise"))lastGoal=Value(m,"pausedGoal");
                 B("EditPrevious").IsEnabled=!String.IsNullOrEmpty(lastGoal) && String.IsNullOrEmpty(TBox("Revision").Text);
                 Find<StackPanel>("ReviseBox").Visibility=paused && Flag(m,"canRevise")?Visibility.Visible:Visibility.Collapsed;
-                if(!paused){TBox("Revision").Clear();Find<CheckBox>("AppendGoal").IsChecked=false;}
+                Find<CheckBox>("Handoff").Visibility=Flag(m,"canHandoff")?Visibility.Visible:Visibility.Collapsed;
+                if(!paused){Find<CheckBox>("Handoff").IsChecked=false;TBox("Revision").Clear();Find<CheckBox>("AppendGoal").IsChecked=false;}
                 B("Pause").Content=paused?"继续":"暂停";
                 B("Pause").IsEnabled=questionId==null && (paused || Value(m,"phase")!="starting");
                 if(Flag(m,"ended")&&!paused){
@@ -367,7 +368,7 @@ sealed class Pilot {
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.9  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.10  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -391,10 +392,13 @@ sealed class Pilot {
         Find<CheckBox>("Staged").Checked+=delegate{Find<CheckBox>("Follow").IsChecked=false;};
         Find<CheckBox>("Follow").Checked+=delegate{Find<CheckBox>("Staged").IsChecked=false;B("Run").Content=awaitingReply?"回答问题    →":"发送追问    →"; TBox("Goal").Focus();};
         Find<CheckBox>("Follow").Unchecked+=delegate{B("Run").Content="开始任务    →";};
+        Find<CheckBox>("Handoff").Checked+=delegate{Find<CheckBox>("AppendGoal").IsChecked=false;};
+        Find<CheckBox>("AppendGoal").Checked+=delegate{Find<CheckBox>("Handoff").IsChecked=false;};
         B("EditPrevious").Click+=delegate {
             if(!paused || String.IsNullOrEmpty(lastGoal))return;
             var input=TBox("Revision");
             Find<CheckBox>("AppendGoal").IsChecked=false;
+            Find<CheckBox>("Handoff").IsChecked=false;
             input.Text=lastGoal;input.Focus();input.SelectAll();
         };
         TBox("Revision").TextChanged+=delegate {
@@ -405,7 +409,7 @@ sealed class Pilot {
             B("Pause").IsEnabled=false;
             string replacement=TBox("Revision").Text.Trim();
             if(paused && replacement.Length>0 && Find<StackPanel>("ReviseBox").Visibility==Visibility.Visible)
-                Send(new {type="resume",runId=taskId,replacement=replacement,revision=Find<CheckBox>("AppendGoal").IsChecked==true?"append":"replace"});
+                Send(new {type="resume",runId=taskId,replacement=replacement,revision=Find<CheckBox>("Handoff").IsChecked==true?"handoff":Find<CheckBox>("AppendGoal").IsChecked==true?"append":"replace"});
             else Send(new {type=paused?"resume":"pause",runId=taskId});
         };
         TBox("Goal").TextChanged+=delegate {

@@ -2088,3 +2088,34 @@ test('an app named in a prior stage grants no app launch permission in the next 
     assert.equal(env.engine.snapshot().canResume, false)
   } finally { await env.engine.dispose() }
 })
+
+test('manual handoff requires new consent, compares the foreground and keeps notes outside the goal', async () => {
+  for (const change of ['same', 'picture', 'window']) {
+    const frames = [makeFrame(1), { ...makeFrame(2, change === 'picture' ? [9] : undefined),
+      ...(change === 'window' ? { foregroundHwnd: 555 } : {}) }]
+    const env = makeEnv({ frames,
+      helperHandler(cmd) { if (cmd === 'window.current') return { ok: true, hwnd: 555 } },
+      scripts: [{ hang: true }, '{"action":"finish","summary":"已复核"}'] })
+    const e = env.engine
+    try {
+      const { runId } = e.startCommand('检查预览')
+      const first = e.activeRun
+      await waitFor(() => env.model.requests.length === 1)
+      e.pause(runId)
+      await first.promise
+      frames.shift() // start() reads the first available frame on each capture session.
+      assert.ok(e.snapshot().canHandoff)
+      assert.throws(() => e.resume(runId, 'x'.repeat(361), 'handoff'), { statusCode: 400 })
+      const next = e.resume(runId, '我已经切换到记事本', 'handoff')
+      const active = e.activeRun
+      await waitFor(() => env.events.some(ev => ev.type === 'confirm.request'))
+      assert.equal(env.model.requests.length, 1)
+      e.confirmAnswer(env.events.find(ev => ev.type === 'confirm.request').data.id, true)
+      await active.promise
+      assert.match(turnPrompt(env, 1), /我已经切换到记事本/)
+      assert.match(turnPrompt(env, 1), change === 'window' ? /前台窗口已切换/ : change === 'same' ? /画面未变化/ : /当前窗口画面已变化/)
+      assert.equal(e.inspectMemory(next.runId).turns[0].goal, '检查预览')
+      assert.equal(e.snapshot().transcript, '检查预览')
+    } finally { await e.dispose() }
+  }
+})

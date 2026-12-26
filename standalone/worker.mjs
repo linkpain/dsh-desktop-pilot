@@ -43,7 +43,7 @@ export function makeSession(send, options = {}) {
     else if (type === 'task.updated') {
       const s = data.state
       const plan = s.plan
-      emit({ type: 'status', runId: s.runId, memoryCount: s.memoryCount, awaitingReply: s.awaitingReply, retryFollowUp: s.retryFollowUp, canRevise: s.canRevise, phase: s.phase, message: s.error || s.message,
+      emit({ type: 'status', runId: s.runId, memoryCount: s.memoryCount, awaitingReply: s.awaitingReply, retryFollowUp: s.retryFollowUp, canRevise: s.canRevise, canHandoff: s.canHandoff, phase: s.phase, message: s.error || s.message,
         stageLabel: s.stage ? '阶段 ' + s.stage.current + '/' + s.stage.total + ' · 限 ' + s.maxTurns + ' 轮 ' + s.maxSteps + ' 步 · ' : '',
         progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
         ...(s.canRevise ? { pausedGoal: s.transcript } : {}),

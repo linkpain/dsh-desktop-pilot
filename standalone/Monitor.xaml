@@ -38,6 +38,7 @@
      <Button Name="EditPrevious" DockPanel.Dock="Right" FontSize="12" Padding="9,5" Content="编辑原目标"/>
      <CheckBox Name="AppendGoal" Content="补充要求（保留原目标）" VerticalAlignment="Center" Foreground="White"/>
     </DockPanel>
+    <CheckBox Name="Handoff" Content="交接 · 说明手动操作，重新授权后复核" Foreground="White" Margin="0,6,0,0"/>
     <TextBox Name="Revision" MaxLength="2000" AcceptsReturn="True" Height="64" Padding="8"
              VerticalScrollBarVisibility="Auto" Background="#223D62" Foreground="White" CaretBrush="White"
              TextWrapping="Wrap" BorderBrush="#6081AE" Margin="0,6" AutomationProperties.Name="完整新目标"/>
