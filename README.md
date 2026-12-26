@@ -1,3 +1,11 @@
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/15dba4bd-09f7-4431-8a3d-8ee101220ffe"><img src="https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/standalone/docs/images/desktop-pilot-2.5.2-video.png" alt="播放 Desktop Pilot 2.5.2 中文宣传片，时长 48 秒" width="800"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/15dba4bd-09f7-4431-8a3d-8ee101220ffe"><strong>▶ 播放宣传片 · 48 秒 · 中文配音及字幕</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/v2.5.2/Desktop-Pilot-2.5.2-CN.mp4">下载 1080p 原片</a>
+</p>
+
 <h1 align="center">Desktop Pilot for Windows</h1>
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
