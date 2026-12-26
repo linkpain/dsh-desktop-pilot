@@ -264,7 +264,7 @@ test('display discovery returns only screen options and switching resets consent
   const calls = []
   const helper = { async request(cmd) {
     calls.push(cmd)
-    return { ok: true, screens: [{ width: 2560, height: 1440, dpi: 144, x: -100, device: 'private' }] }
+    return { ok: true, screens: [{ width: 2560, height: 1440, dpi: 144, x: -100, device: 'private', displayKey: 'local-key' }] }
   } }
   apply(host.ctx, { engine: { helper }, settingsPath: join(dir, 'settings.json'), usagePath: join(dir, 'usage.json'),
     env: {}, logger: { warn() {} }, realtimeConfig: { backend: 'off', available: false } })

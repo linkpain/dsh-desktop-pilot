@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.3'
+    const VERSION = '2.4.4'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -203,7 +203,7 @@ window.__ModuleLoader__.load({
       securityTitle: '隐私与安全',
       securityHint: '密码框会遮罩；高风险动作（L3）始终需要你确认。',
       streamingConsent: '已授权读取并发送屏幕画面',
-      streamingConsentHint: '适用于 DSH 和实时会话。自定义接口在每次任务开始前单独询问。',
+      streamingConsentHint: '本次运行有效。切换模型、执行模式或屏幕后重新授权。自定义接口每次任务单独询问。',
       redactPasswords: '遮罩密码框和敏感窗口',
       redactPasswordsHint: '这是硬性保护，不能关闭。',
       sensitiveApps: '额外敏感应用（每行一个关键字）',
@@ -292,7 +292,7 @@ window.__ModuleLoader__.load({
       securityTitle: 'Privacy and safety',
       securityHint: 'Password fields are masked; high-risk (L3) actions always need your confirmation.',
       streamingConsent: 'Screen capture/send authorized',
-      streamingConsentHint: 'Applies to DSH and Realtime. Custom endpoints ask for each task.',
+      streamingConsentHint: 'This session only. Model, mode or display changes require consent again. Custom endpoints ask per task.',
       redactPasswords: 'Mask password fields and sensitive windows',
       redactPasswordsHint: 'A hard guarantee that cannot be turned off.',
       sensitiveApps: 'Extra sensitive apps (one keyword per line)',

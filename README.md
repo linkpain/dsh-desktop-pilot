@@ -3,13 +3,13 @@
 <p align="center"><strong>让你选的视觉模型看懂 Windows 桌面。它可以指给你看，也可以在你监督下操作。</strong></p>
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-desktop-pilot"><img alt="npm 版本" src="https://img.shields.io/npm/v/dsh-desktop-pilot?color=235bc7&amp;label=npm"></a>
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.3"><img alt="Windows x64 独立版" src="https://img.shields.io/badge/Windows_x64-2.4.3-176b60"></a>
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.4"><img alt="Windows x64 独立版" src="https://img.shields.io/badge/Windows_x64-2.4.4-176b60"></a>
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-344763"></a>
 </p>
 <p align="center">
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.3">DSH 插件</a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.3/DesktopPilot-2.4.3-win-x64.exe">下载 Windows EXE</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.4">DSH 插件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.4/DesktopPilot-2.4.4-win-x64.exe">下载 Windows EXE</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/issues">反馈问题</a>
 </p>
 
@@ -17,9 +17,9 @@
 
 > **试试这条指令**　选择到店自提，开启取书提醒，打开订单预览后停下。
 
-![本地练习页与 DSH 的只指引模式。右侧面板正在指导用户勾选取书提醒。](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.4.3/docs/images/guide.png)
+![本地练习页与 DSH 的只指引模式。右侧面板正在指导用户勾选取书提醒。](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.4.4/docs/images/guide.png)
 
-*图为 2.3.1 插件界面与模拟任务。你可以用同一张[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.4.3/docs/demo.html)试自己的模型。*
+*图为 2.3.1 插件界面与模拟任务。你可以用同一张[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.4.4/docs/demo.html)试自己的模型。*
 
 ## 先选一个版本
 
@@ -28,7 +28,7 @@
 | 适合你，如果 | 已用 DeepSeek Harness，想复用现有模型 | 想直接运行 EXE，自己配置模型接口 |
 | 模型来源 | DSH 默认模型、已注册的服务商与模型、自定义接口 | 自定义接口或本机模型服务 |
 | 输入方式 | 文字，也可接入语音服务 | 文字 |
-| 获取方式 | [npm 包](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.3) · [插件源码 ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.4.3.zip) | [EXE 与 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.3) · [独立版指南](https://github.com/linkpain/dsh-desktop-pilot/tree/standalone) |
+| 获取方式 | [npm 包](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.4) · [插件源码 ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.4.4.zip) | [EXE 与 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.4) · [独立版指南](https://github.com/linkpain/dsh-desktop-pilot/tree/standalone) |
 
 两个版本共用桌面控制引擎。独立版是未签名的 Windows x64 便携程序，无需安装 DSH 或 Node.js。模型服务可能计费。
 
@@ -37,7 +37,7 @@
 1. **启用插件。** 在 Windows 版 DSH 的插件管理中安装并启用 `dsh-desktop-pilot`。也可以解压上面的源码 ZIP，选择含 `package.json` 和 `cordis.patch.yml` 的目录作为本地插件加载。更新后重载插件并刷新 DSH 界面。
 2. **选模型。** 打开「设置 → Desktop Pilot」，在「模型与密钥 → DSH 规划模型」按名称、ID 或服务商搜索。点击「测试 DSH 模型看图能力」。测试只发送随机色块图，可能消耗积分。
 3. **选屏幕和模式。** 第一次建议把「语音决策路径」设为 Planner，「默认执行模式」设为「只指引」。选择要共享的显示器并保存设置。先关闭敏感窗口。
-4. **试一遍。** 下载并打开[练习页 HTML](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.4.3/docs/demo.html)，让它在所选屏幕上可见。在 DSH 点击可拖动的「开始」，输入上面的指令，确认共享范围。
+4. **试一遍。** 下载并打开[练习页 HTML](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.4.4/docs/demo.html)，让它在所选屏幕上可见。在 DSH 点击可拖动的「开始」，输入上面的指令，确认共享范围。
 5. **检查结果。** 每完成一步，点击「我已操作，复查」。最终的订单预览应显示 **到店自提 · 取书提醒已开启**。练习页只在浏览器中更改示例数据，不会创建订单或发送提醒。
 
 > [!IMPORTANT]
@@ -54,23 +54,20 @@
 
 插件默认使用后台模式。后台输入可能替换整个输入框，快捷键仍可能送到前台窗口。打开物理键鼠接管后，手动操作会让任务暂停。
 
-## 2.4.3 · 继续聊，也能改目标
-
-**暂停后编辑目标与重新定位**　暂停后点「编辑原目标」可直接修改原文，也可以另写完整目标。输入新目标后，浮窗和面板都按「改后继续」执行。后台输入框的旧引用会在暂停后失效，程序需要重新定位再输入。已执行动作仍保留防重复检查。
-
-**任务记忆预览与清除**　在追问前点「查看摘要」，逐轮检查将发送的目标和回答。最多保留三轮，每段最多 360 个字符，省略部分会显示省略号。未写入记忆的敏感内容或失败记录，也可以用「清除本次结果」清掉。清除只影响本地会话。
-
-**连续追问与澄清**　模型提问后，点「回答问题」或在独立版勾选「回答上轮问题」补充细节。明确追问可以回顾旧答案，仍须用当前画面核实新操作。追问在执行动作前遇到接口问题或未获共享授权时，可在原对话基础上重试。过期的追问草稿不会覆盖其他任务。
+## 2.4.4 · 继续聊，也能改目标
 
 | 想做什么 | 操作 |
 | --- | --- |
-| 追问刚才的结果 | 任务结束或模型提问后，选择「追问」，再输入问题。例如「上一个编号是什么？」 |
-| 改变正在做的事 | 先点「暂停」，写完整的新目标，再选「改后继续」。例如「只选中文件，别打开」。直接点「继续」沿用原目标。 |
-| 换一件事 | 默认发送新任务，不附带上文。「清除记忆」会清除本次对话及当前结果。 |
+| 回答模型的提问 | 选择「回答问题」，或在独立版勾选「回答上轮问题」，再补充细节。 |
+| 追问刚才的结果 | 先查看将附带的摘要，选择「追问」，再输入问题，例如「上一个编号是什么？」。 |
+| 修改正在执行的任务 | 点「暂停」→「编辑原目标」，改好后点「改后继续」。也可以直接输入完整新目标。留空点「继续」会沿用原目标。 |
+| 换一件事 | 默认发送新任务，不带上文。点「清除记忆」可清空当前对话。没有存入记忆的结果也能清除。 |
 
-追问只带最近三轮的目标和模型回答或问题，每段最多 360 个字符。它们只保存在当前进程内。追问会把这部分文字发送给原来的模型。切换模型、操作模式或显示器后请新建任务。应用需要在新目标里重新点名。常见密码和密钥字段会被过滤，仍请避免输入敏感内容。清除记忆不会删除模型服务商的记录或 DSH 附件。
+**追问会发送什么**　只有主动追问才会将最近三轮目标和回复摘要随新请求发送给同一模型。每段最多 360 个字符。摘要只保存在当前进程中。常见敏感字段会被过滤，仍请避免输入隐私信息。清除不会删除服务商的记录或 DSH 附件。
 
-修改目标会丢弃旧计划，重新看屏。已经执行的操作不会撤销，步数不会归零。正在确认或只能复核上一步时，请先处理提示。此功能适用于 Planner 文字任务。
+**改目标后会发生什么**　Planner 会丢弃旧计划、重新看屏，在输入前重新选定控件。已经执行的操作不会撤销，步数不会归零。若新目标需要打开应用，请重新点名。正在确认或只读复核时，请先处理提示。
+
+**什么时候需要重新开始**　切换模型来源、执行模式或显示器后，即使切回原配置，也要新建任务。DSH 当前任务使用启动时的模型。宿主重启、默认模型或屏幕布局变化后，下一次共享需要重新授权。独立版更换接口密钥后，无法追问上个账号的对话。
 
 ## 跨应用操作
 

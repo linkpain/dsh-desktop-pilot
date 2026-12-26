@@ -2,11 +2,11 @@
 
 **Pick a vision model and get step-by-step guidance on your Windows desktop.** Follow the highlights yourself or let Desktop Pilot act under your supervision.
 
-[简体中文](README.md) · [DSH plugin on npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.3) · [Windows x64 download and checksum](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.3) · [Report a problem](https://github.com/linkpain/dsh-desktop-pilot/issues)
+[简体中文](README.md) · [DSH plugin on npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.4) · [Windows x64 download and checksum](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.4) · [Report a problem](https://github.com/linkpain/dsh-desktop-pilot/issues)
 
 I built Desktop Pilot as an independent, open-source Windows assistant inspired by Skydive. Ask “Where do I click next?” and it can highlight a control on the screen you share. You choose the vision model and can stop a task with F9.
 
-![Desktop Pilot in Guide mode with a sample book order](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.4.3/docs/images/guide.png)
+![Desktop Pilot in Guide mode with a sample book order](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.4.4/docs/images/guide.png)
 
 *The plugin UI above shows a simulated task on the included practice page.*
 
@@ -14,21 +14,16 @@ I built Desktop Pilot as an independent, open-source Windows assistant inspired 
 
 | | DeepSeek Harness plugin | Standalone Windows app |
 | --- | --- | --- |
-| Get started | Enable `dsh-desktop-pilot` in DSH. For a local bundle, extract the [plugin ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.4.3.zip) and load the directory containing `cordis.patch.yml`. | Download the unsigned x64 EXE and its SHA-256 file. Verify the checksum before launching. Requires Windows 10 or 11, .NET Framework 4.8 and Windows PowerShell 5.1. |
+| Get started | Enable `dsh-desktop-pilot` in DSH. For a local bundle, extract the [plugin ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.4.4.zip) and load the directory containing `cordis.patch.yml`. | Download the unsigned x64 EXE and its SHA-256 file. Verify the checksum before launching. Requires Windows 10 or 11, .NET Framework 4.8 and Windows PowerShell 5.1. |
 | Models | Use your DSH providers or configure a compatible endpoint. | Supply an endpoint and model. DSH and Node.js are not required at runtime. |
 | Input | Text and optional voice services | Text |
 
-## What's new in 2.4.3
+## Continuing a task in 2.4.4
 
-Pause and edit the original goal. Resume with the revised text from either the panel or the floating bar. A lost background text target must be selected again, while completed writes keep their replay protection.
-
-Review the three most recent goal and answer pairs before sending them. Truncated text ends with an ellipsis. You can also clear a failed or sensitive result that was never added to memory.
-
-Reply to a clarification or ask about an earlier answer. If a follow-up fails before acting, you can retry against the last successful context. A stale draft cannot replace another task.
-
-- Select **Follow up** after an answer or a clarification request. A new task starts without prior context by default. **Forget** clears the current conversation and result.
-- To change direction, pause the task, enter the complete replacement goal, then select **Revise**. Steps already performed stay in effect. An outstanding approval or read-only verification must finish first.
-- The text planner holds up to three goal and reply pairs in memory, capped at 360 characters per field. An explicit follow-up sends those excerpts to the same model. Name target apps again. Switching models, displays or modes requires a new task. Forgetting cannot remove existing provider records or DSH attachments.
+- Choose **Reply** to clarify a question, or **Follow up** to ask about an earlier answer. A new task starts without history by default. Review the excerpts before you send them.
+- To change direction, pause and choose **Edit previous goal**. Enter the complete replacement and select **Revise**. Existing actions stay in effect. The planner must select the input again before typing.
+- The text planner keeps up to three goal and reply pairs in memory, capped at 360 characters per field. **Forget** clears local context and results. It cannot remove provider records or DSH attachments.
+- Changing the model route, mode or display invalidates prior context and paused tasks. A running task keeps its original DSH model. Restarting DSH or changing the default model or screen layout requires fresh consent. Standalone accounts cannot share follow-up history across API keys.
 
 ## Cross-app tasks
 
@@ -40,7 +35,7 @@ Reply to a clarification or ask about an earlier answer. If a follow-up fails be
 
 1. Pick a vision model and run the image test. It sends a synthetic image and may consume credits. A model appearing in a catalog does not guarantee image support.
 2. Choose **Planner** in the plugin, select **Guide** and pick a display. Close sensitive windows before sharing the screen.
-3. Download and open the [local bookshop exercise](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.4.3/docs/demo.html). Enter this instruction in Desktop Pilot.
+3. Download and open the [local bookshop exercise](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.4.4/docs/demo.html). Enter this instruction in Desktop Pilot.
 
    > Select in-store pickup (到店自提), turn on the pickup reminder (开启取书提醒), then stop at the order preview (预览订单).
 
