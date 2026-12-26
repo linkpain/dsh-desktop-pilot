@@ -941,7 +941,7 @@ export function apply(ctx, options = {}) {
           return
         }
         if (realtime.status().active) throw httpError(409, '请先结束实时会话')
-        sendJson(res, 200, { ok: true, ...engine.resume(body?.runId, body?.replacement) })
+        sendJson(res, 200, { ok: true, ...engine.resume(body?.runId, body?.replacement, body?.revision) })
       },
     },
     {
