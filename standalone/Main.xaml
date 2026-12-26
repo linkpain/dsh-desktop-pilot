@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Desktop Pilot  ·  2.4.7" Width="880" Height="658" MinWidth="820" MinHeight="550" WindowStartupLocation="CenterScreen"
+ Title="Desktop Pilot  ·  2.4.8" Width="880" Height="658" MinWidth="820" MinHeight="550" WindowStartupLocation="CenterScreen"
  FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14" Foreground="#152845" Background="#F4F7FC" UseLayoutRounding="True">
  <Window.Resources>
   <Style TargetType="Button">
@@ -45,7 +45,7 @@
       </Border>
       <TextBlock Text="Desktop Pilot" FontFamily="Segoe UI" FontSize="17" FontWeight="SemiBold" Foreground="White" Margin="9,0,0,0" VerticalAlignment="Center"/>
      </StackPanel>
-     <TextBlock Text="独立版   /   2.4.7" Foreground="#A3B7D6" Margin="4,4,0,32" FontSize="12"/>
+     <TextBlock Text="独立版   /   2.4.8" Foreground="#A3B7D6" Margin="4,4,0,32" FontSize="12"/>
      <Button Name="Tasks" HorizontalContentAlignment="Left" Content="桌面任务" Background="#28446F" Foreground="White"/>
      <Button Name="Models" HorizontalContentAlignment="Left" Margin="0,6,0,0" Content="模型设置" Background="Transparent" Foreground="#D5E1F5"/>
     </StackPanel>
