@@ -2,7 +2,7 @@
 # Run with Windows PowerShell x64 after building the EXE. Audio stays in RAM.
 # Optional -BuildPath must point to a trusted local build of Desktop Pilot.
 [CmdletBinding()]
-param([Alias('Exe')][string]$BuildPath)
+param([Alias('Exe')][string]$BuildPath, [switch]$Extra)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -16,7 +16,8 @@ $assembly = [Reflection.Assembly]::LoadFile((Resolve-Path -LiteralPath $BuildPat
 $type = $assembly.GetType('PilotSpeech', $true)
 $loader = $type.GetMethod('LoadGrammars', [Reflection.BindingFlags]'Static, NonPublic')
 $filter = $type.GetMethod('DispatchConfidence', [Reflection.BindingFlags]'Static, NonPublic')
-if (-not $loader -or -not $filter) { throw 'Build the current Desktop Pilot version first.' }
+$hint = $type.GetMethod('ReviewHint', [Reflection.BindingFlags]'Static, NonPublic')
+if (-not $loader -or -not $filter -or -not $hint) { throw 'Build the current Desktop Pilot version first.' }
 
 # Check the expected control, edit prefix or absence of a control. The text of a
 # dictated edit still needs human review even if the prefix is right.
@@ -34,9 +35,16 @@ $cases = @{
                   'stop by the store','continue reading','the task is not done','why did you stop','cancel the selection','pass','cause')
     }
 }
+# Preserve the original 58-case benchmark. Optionally add controls embedded in
+# ordinary phrases and similar-sounding words to check for accidental triggers.
+if ($Extra) {
+    $cases['zh-CN'].other += @('停止播放音乐','不要暂停任务','这个任务不能停止','停止按钮在哪里','继续播放音乐','打开任务管理器')
+    $cases['en-US'].other += @('do not stop task','stop task manager','stop talking','stop asking','never stop this task','the stop button')
+}
 $controls = '^(?:请[ ,]*|please[, ]+)?(?:暂停(?:一下|任务|当前任务)?|等一下|先等等|急停|紧急停止|继续(?:执行|任务)?|恢复执行|(?:停止|终止|停下|不做了|算了|取消)(?:(?:当前|这个|本次)?任务)?|hold on|stop now|(?:pause|resume|continue|stop|cancel)(?: (?:the |this )?task)?)$'
 $tested = 0
 $falseControls = 0
+$reviewable = 0
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $tts = New-Object System.Speech.Synthesis.SpeechSynthesizer
 try {
@@ -54,6 +62,11 @@ try {
                 $parameters = New-Object 'object[]' 1
                 $parameters[0] = $rec.PSObject.BaseObject
                 $loader.Invoke($null, $parameters)
+                $rejection = @{ result = $null }
+                $rec.add_SpeechRecognitionRejected({
+                    param($sender, $eventArgs)
+                    $rejection.result = $eventArgs.Result
+                })
                 $rec.InitialSilenceTimeout = [TimeSpan]::Zero
                 $rec.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(350)
                 $rec.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromMilliseconds(600)
@@ -69,6 +82,7 @@ try {
                             $tts.SetOutputToNull()
                             $memory.Position = 0
                             $rec.SetInputToWaveStream($memory)
+                            $rejection.result = $null
                             $result = $rec.Recognize([TimeSpan]::FromSeconds(4))
                             $score = 0.0
                             if ($result) {
@@ -88,6 +102,15 @@ try {
                             if ($ok) { $pass++ } else {
                                 if ($kind -eq 'other') { $falseControls++ }
                                 Write-Output ("  Miss: {0} -> {1} ({2:N2})" -f $phrase, $result.Text, $score)
+                                # A rejected hypothesis is a hint. It must never count as a match.
+                                if (!$result -and $rejection.result) {
+                                    $parameters[0] = $rejection.result.PSObject.BaseObject
+                                    $candidate = $hint.Invoke($null, $parameters)
+                                    if ($candidate) {
+                                        Write-Output ("    Review only: {0}" -f $candidate)
+                                        $reviewable++
+                                    }
+                                }
                             }
                             Write-Verbose ("{0} -> {1} ({2:N2})" -f $phrase, $result.Text, $score)
                         } finally {
@@ -102,5 +125,6 @@ try {
     }
 } finally { $tts.Dispose() }
 Write-Output ("{0} synthetic phrases in {1:N1}s, {2} false controls" -f $tested, $timer.Elapsed.TotalSeconds, $falseControls)
+Write-Output ("{0} missed phrases with a review hint, excluded from passes" -f $reviewable)
 if (-not $tested) { throw 'No matching system speech packs for this test.' }
 if ($falseControls) { throw 'An unrelated phrase was recognized as a control.' }

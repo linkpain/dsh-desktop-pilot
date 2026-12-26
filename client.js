@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.5.1'
+    const VERSION = '2.5.2'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -407,6 +407,8 @@ window.__ModuleLoader__.load({
 .dsh-dp-mainbtn.is-recording{background:rgba(224,85,85,.15);border-color:rgba(224,85,85,.5);color:var(--dsw-alias-state-error-primary,#ef7777)}
 .dsh-dp-mainbtn.is-danger{border-color:rgba(224,85,85,.5);color:var(--dsw-alias-state-error-primary,#e05555);background:rgba(224,85,85,.08)}
 .dsh-dp-review{display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer}
+.dsh-dp-speech-language{border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:7px;padding:4px 6px;color:inherit;background:var(--dsw-alias-bg-layer-2,#293140);font:inherit}
+.dsh-dp-speech-language:disabled{opacity:.65}
 .dsh-dp-review input{accent-color:#2865d8;margin:0}
 .dsh-dp-review small{margin-left:auto;color:var(--dsw-alias-label-secondary,#9aa5b5)}
 .dsh-dp-speech-draft{border:1px solid var(--dsw-alias-border-l2,rgba(127,140,160,.4));border-radius:10px;padding:9px 10px;display:grid;gap:7px;background:rgba(62,136,239,.07);font-size:12px;overflow-wrap:anywhere}
@@ -617,6 +619,7 @@ window.__ModuleLoader__.load({
       } finally { clearTimeout(timer) }
     }
 
+    const languageKey = 'dsh-desktop-pilot.speechLanguage.v1'
     const reviewKey = 'dsh-desktop-pilot.reviewSpeech.v1'
     const positionKey = 'dsh-desktop-pilot.launcher.v1'
     const fraction = value => Math.min(1, Math.max(0, value))
@@ -820,6 +823,13 @@ window.__ModuleLoader__.load({
       const [adopted, setAdopted] = useState(null)
       const [reviewFirst, setReviewFirst] = useState(() => {
         try { return window.localStorage.getItem(reviewKey) === '1' } catch { return false }
+      })
+      const [speechLanguage, setSpeechLanguage] = useState(() => {
+        try {
+          const value = window.localStorage.getItem(languageKey)
+          if (value === 'zh' || value === 'en') return value
+        } catch { /* this window only */ }
+        return 'ui'
       })
       const speechSeq = useRef(null)
       const statusRevision = useRef(0)
@@ -1071,6 +1081,11 @@ window.__ModuleLoader__.load({
           } else if (event.type === 'error') {
             if (typeof event.data?.message !== 'string' || !aliveRef.current) return
             setClientError(event.data.message)
+          } else if (event.type === 'voice.interrupted') {
+            const voice = voiceRef.current
+            if (!voice || voice.sessionSeq !== event.data?.sessionSeq) return
+            voice.interrupting = false
+            if (!event.data.accepted) setClientError(zh ? '当前无法打断，请检查确认请求或连接状态。' : 'Check the pending confirmation or connection.')
           } else if (event.type === 'voice.bargein') {
             stopRealtimeAudio()
             setRealtimeOutput('')
@@ -1133,10 +1148,11 @@ window.__ModuleLoader__.load({
             if (!event.data || !aliveRef.current) return
             setStatus(prev => prev ? { ...prev, realtime: { ...(prev.realtime || {}), ...event.data } } : prev)
           } else if (event.type === 'realtime.output') {
+            if (voiceRef.current?.interrupting) return
             if (typeof event.data?.text !== 'string' || !aliveRef.current) return
             setRealtimeOutput(event.data.text)
           } else if (event.type === 'realtime.audio') {
-            if (!aliveRef.current || !voiceRef.current) return
+            if (!aliveRef.current || !voiceRef.current || voiceRef.current.interrupting) return
             playRealtimeAudio(event.data)
           } else if (event.type === 'realtime.stopped' || event.type === 'voice.stopped') {
             if (!aliveRef.current) return
@@ -1338,7 +1354,9 @@ window.__ModuleLoader__.load({
             return
           }
           source = context.createMediaStreamSource(stream)
-          processor = context.createScriptProcessor(4096, 1, 1)
+          // Aim for ~20 ms of input per callback (1024 samples at 48 kHz).
+          const size = Math.max(256, Math.min(4096, 2 ** Math.round(Math.log2(context.sampleRate / 48))))
+          processor = context.createScriptProcessor(size, 1, 1)
           sink = context.createGain()
           sink.gain.value = 0
           source.connect(processor)
@@ -1387,7 +1405,7 @@ window.__ModuleLoader__.load({
           }
           socket.send(JSON.stringify({
             type: 'voice.start',
-            data: { mode, sampleRate: VOICE_SAMPLE_RATE, channels: 1, language: zh ? 'zh' : 'en', sessionSeq, reviewFirst },
+            data: { mode, sampleRate: VOICE_SAMPLE_RATE, channels: 1, language: speechLanguage === 'ui' ? (zh ? 'zh' : 'en') : speechLanguage, sessionSeq, reviewFirst },
           }))
           stream = null
           context = null
@@ -1412,7 +1430,7 @@ window.__ModuleLoader__.load({
             setVoicePending(false)
           }
         }
-      }, [voiceAvailable, reviewFirst, reviewSupported, openText])
+      }, [voiceAvailable, reviewFirst, reviewSupported, speechLanguage, openText])
 
       const cancelCapture = () => {
         // A pending transcription still belongs to the previous preference.
@@ -1493,6 +1511,23 @@ window.__ModuleLoader__.load({
         setSpoken(null)
         void stopRun()
       }, [stopRun])
+
+      const interruptReply = () => {
+        const voice = voiceRef.current
+        if (!voice || voice.interrupting || !wsReadyRef.current || confirm) return
+        // Stop buffered audio locally before waiting for the same-origin host.
+        // Drop packets already in transit until the ordered acknowledgement.
+        voice.interrupting = true
+        stopRealtimeAudio()
+        setRealtimeOutput('')
+        try {
+          wsRef.current.send(JSON.stringify({ type: 'voice.interrupt', data: { sessionSeq: voice.sessionSeq } }))
+        } catch {
+          wsRef.current?.close()
+          releaseVoice()
+          setClientError(TEXT.micNeedsConnection)
+        }
+      }
 
       const toggleMute = () => {
         const voice = voiceRef.current
@@ -1582,6 +1617,10 @@ window.__ModuleLoader__.load({
           type: 'button', className: 'dsh-dp-livebar-btn', onClick: toggleMute, 'aria-pressed': muted,
           title: zh ? '仅切换麦克风，不停止任务或屏幕共享' : 'Toggle microphone only. Tasks and screen sharing continue.',
         }, muted ? (zh ? '取消静音' : 'Unmute') : (zh ? '静音' : 'Mute')),
+        voiceMode === 'continuous' && rtControl && !confirm && voiceInfo?.supportsInterrupt ? h('button', {
+          type: 'button', className: 'dsh-dp-livebar-btn', onClick: interruptReply,
+          title: zh ? '打断当前回复，保持麦克风、屏幕共享和暂停状态。' : 'Interrupt this reply. Microphone, screen sharing and pause state stay unchanged.',
+        }, zh ? '打断回复' : 'Interrupt') : null,
         pauseControl,
         h('button', {
           type: 'button', className: 'dsh-dp-livebar-btn', onClick: () => setOpen(prev => !prev),
@@ -1675,7 +1714,7 @@ window.__ModuleLoader__.load({
                   disabled: !voiceReady || voicePending || voiceMode === 'push-to-talk',
                   'aria-pressed': voiceMode === 'continuous',
                 }, voiceMode === 'continuous' ? '■  ' + TEXT.micStop : voicePending ? '…  ' + TEXT.micStarting : '🎙  ' + TEXT.micStart),
-                h('button', {
+                !voiceInfo?.native && h('button', {
                   type: 'button',
                   className: 'dsh-dp-mainbtn ' + (voiceMode === 'push-to-talk' ? 'is-recording' : ''),
                   onPointerDown: startPtt,
@@ -1687,7 +1726,19 @@ window.__ModuleLoader__.load({
                   'aria-pressed': voiceMode === 'push-to-talk',
                   title: TEXT.pttStart,
                 }, voiceMode === 'push-to-talk' ? '●  ' + TEXT.pttRelease : voicePending ? '…  ' + TEXT.micStarting : '✋  ' + TEXT.pttStart)),
-              voiceReady && (reviewSupported || reviewFirst) && !confirm ? h('label', { className: 'dsh-dp-review' },
+              voiceReady && !voiceInfo?.native && !confirm ? h('label', { className: 'dsh-dp-review dsh-dp-language-row' },
+                zh ? '识别语言' : 'Speech language',
+                h('select', {
+                  className: 'dsh-dp-speech-language', value: speechLanguage, disabled: Boolean(voiceMode || voicePending || recognizing),
+                  onChange: event => {
+                    const value = event.target.value
+                    setSpeechLanguage(value)
+                    try { window.localStorage.setItem(languageKey, value) } catch { /* this window only */ }
+                  },
+                }, h('option', { value: 'ui' }, zh ? '跟随界面' : 'Interface language'),
+                h('option', { value: 'zh' }, '中文'), h('option', { value: 'en' }, 'English')),
+                voiceMode ? h('small', null, zh ? '关麦后可切换' : 'Stop mic to change') : null) : null,
+              voiceReady && (reviewSupported || reviewFirst) && !confirm ? h('label', { className: 'dsh-dp-review dsh-dp-review-toggle' },
                 h('input', { type: 'checkbox', checked: reviewFirst, onChange: toggleReview,
                   disabled: voicePending || voiceMode === 'push-to-talk' }),
                 h('span', null, zh ? '语音先看文字再执行' : 'Review voice commands first'),

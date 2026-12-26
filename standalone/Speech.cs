@@ -15,11 +15,14 @@ using System.Windows.Threading;
 sealed class PilotSpeech : IDisposable {
     public event Action Detected, Changed;
     public event Action<string> Recognized, Uncertain, Problem;
+    // A rejected hypothesis is a hint for manual review only. It never enters
+    // the draft or command callbacks, even if the suggested text is a control.
+    public event Action<string> RejectedCandidate;
     public bool Listening { get; private set; }
     public bool Speaking { get; private set; }
 
     interface IDevice : IDisposable {
-        void Listen(Func<bool> live, Action detected, Action<string,float> words, Action failed);
+        void Listen(Func<bool> live, Action detected, Action<string,float> words, Action<string> rejected, Action failed);
         void Speak(Func<bool> live, string text, Action<bool> finished);
     }
 
@@ -103,6 +106,11 @@ sealed class PilotSpeech : IDisposable {
                                 deliver(() => { if (Recognized != null) Recognized(value.Trim()); });
                             }
                         },
+                        hint => deliver(() => {
+                            if (!String.IsNullOrWhiteSpace(hint) && RejectedCandidate != null)
+                                RejectedCandidate(hint);
+                            else if (Uncertain != null) Uncertain("");
+                        }),
                         () => finish(true));
                 } else {
                     device.Speak(live, text, finish);
@@ -129,6 +137,11 @@ sealed class PilotSpeech : IDisposable {
             var choices = new SrgsOneOf();
             foreach (var command in commands) choices.Add(new SrgsItem(command));
             choices.Add(new SrgsItem(new SrgsToken("pause") { Pronunciation = "p aa s" }));
+            // Allow a reduced vowel in the second word of the two-word
+            // command. The complete phrase and action threshold still apply.
+            var stopTask = new SrgsItem("stop");
+            stopTask.Add(new SrgsToken("task") { Pronunciation = "t ah s k" });
+            choices.Add(stopTask);
             var grammar = new SrgsDocument(new SrgsRule("controls", choices)) {
                 Culture = recognizer.RecognizerInfo.Culture, PhoneticAlphabet = SrgsPhoneticAlphabet.Sapi
             };
@@ -193,6 +206,17 @@ sealed class PilotSpeech : IDisposable {
         }
     }
 
+    internal static string ReviewHint(RecognitionResult result) {
+        if (result == null || result.Alternates.Count == 0) return "";
+        var best = result.Alternates[0];
+        string grammar = best.Grammar == null ? "" : best.Grammar.Name;
+        if (grammar != "commands" && grammar != "edit") return "";
+        if (!(best.Confidence > 0f) || String.IsNullOrWhiteSpace(best.Text)) return "";
+        var text = best.Text.Trim();
+        if (text.Length <= 64) return text;
+        return text.Substring(0, Char.IsHighSurrogate(text[63]) ? 63 : 64) + "…";
+    }
+
     sealed class WindowsDevice : IDevice {
         SpeechRecognitionEngine input;
         SpeechSynthesizer output;
@@ -204,7 +228,7 @@ sealed class PilotSpeech : IDisposable {
             return info.Culture.TwoLetterISOLanguageName == "zh" ? 2 : 3;
         }
 
-        public void Listen(Func<bool> live, Action detected, Action<string,float> words, Action failed) {
+        public void Listen(Func<bool> live, Action detected, Action<string,float> words, Action<string> rejected, Action failed) {
             var installed = new List<RecognizerInfo>(SpeechRecognitionEngine.InstalledRecognizers());
             installed.Sort((a,b) => Priority(a).CompareTo(Priority(b)));
             foreach (var info in installed) {
@@ -223,7 +247,9 @@ sealed class PilotSpeech : IDisposable {
             input.EndSilenceTimeout = TimeSpan.FromMilliseconds(350);
             input.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(600);
             input.SpeechDetected += delegate { detected(); };
-            input.SpeechRecognitionRejected += delegate { if (live()) words("", 0f); };
+            input.SpeechRecognitionRejected += (sender, e) => {
+                if (live()) rejected(ReviewHint(e.Result));
+            };
             input.SpeechRecognized += (sender, e) => {
                 var result = e.Result;
                 if (live() && result != null)
@@ -265,11 +291,12 @@ sealed class PilotSpeech : IDisposable {
     sealed class FakeDevice : IDevice {
         public Action Detected, Failed;
         public Action<string,float> Words;
+        public Action<string> Rejected;
         public Action<bool> Finished;
         public bool Closed, Broken;
-        public void Listen(Func<bool> live, Action detect, Action<string,float> words, Action fail) {
+        public void Listen(Func<bool> live, Action detect, Action<string,float> words, Action<string> rejected, Action fail) {
             if (Broken) throw new InvalidOperationException();
-            Detected = detect; Words = words; Failed = fail;
+            Detected = detect; Words = words; Rejected = rejected; Failed = fail;
         }
         public void Speak(Func<bool> live, string text, Action<bool> finish) { Finished = finish; }
         public void Dispose() { Closed = true; }
@@ -304,7 +331,9 @@ sealed class PilotSpeech : IDisposable {
         });
         voice.Detected += () => onsets++;
         voice.Recognized += text => received += text;
-        voice.Uncertain += text => tentative += text;
+        int hints = 0, uncertainties = 0;
+        voice.RejectedCandidate += text => { if (text == "停止") hints++; };
+        voice.Uncertain += text => { tentative += text; uncertainties++; };
         voice.Problem += message => problems++;
         voice.Start(); voice.Stop(); drain();
         if (active != null || voice.Listening) return false;
@@ -313,6 +342,11 @@ sealed class PilotSpeech : IDisposable {
         mic.Detected(); mic.Words("noise", 0.1f); mic.Words("停止任务", 0.28f); mic.Words(" 一 ", 0.9f);
         mic.Detected(); mic.Words("二", 0.8f); drain();
         if (onsets != 2 || received != "一二" || tentative != "停止任务") return false;
+        mic.Rejected("停止"); drain();
+        if (hints != 1 || uncertainties != 2 || received != "一二") return false;
+        mic.Rejected(""); drain();
+        if (hints != 1 || uncertainties != 3 || received != "一二") return false;
+        mic.Rejected("停止");
         mic.Detected(); mic.Words("late", 1);
         voice.Speak("local"); drain();
         if (!mic.Closed || !voice.Speaking || voice.Listening) return false;
@@ -335,6 +369,6 @@ sealed class PilotSpeech : IDisposable {
         voice.Start(); drain(); active.Words("late", 1);
         voice.Dispose(); voice.Start(); drain();
         return !overlap && active.Closed && !voice.Listening && !voice.Speaking
-            && problems == 2 && onsets == 2 && received == "一二";
+            && hints == 1 && uncertainties == 3 && problems == 2 && onsets == 2 && received == "一二";
     }
 }

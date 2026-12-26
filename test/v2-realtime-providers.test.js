@@ -178,13 +178,111 @@ test('OpenAI ignores cancelled and out-of-order response payloads but still coun
   emit('response.output_audio_transcript.delta', { response_id: 'B', delta: 'new' })
   emit('response.output_audio.delta', { response_id: 'A', delta: 'YWJj' })
   emit('response.done', { response: { id: 'A', output: [call('old')], usage: { input_tokens: 5 } } })
-  emit('response.done', { response: { id: 'B', output: [call('fresh')] } })
+  emit('response.done', { response: { id: 'B', status: 'completed', output: [call('fresh')] } })
   emit('response.created', { response: { id: 'C' } })
   emit('response.done', { response: { id: 'C', status: 'cancelled', output: [call('cancelled')] } })
   assert.deepEqual(events.filter(e => e.type === 'tool-call').map(e => e.id), ['fresh'])
   assert.equal(events.filter(e => e.type === 'audio-output').length, 0)
   assert.equal(events.find(e => e.type === 'usage').usage.inputTokens, 5)
   assert.equal(events.find(e => e.type === 'output-transcript' && e.final).text, 'new')
+})
+
+test('OpenAI streams audio immediately but dispatches tools only from a successful final response', () => {
+  const provider = new OpenAIRealtimeProvider({ apiKey: 'test' })
+  const events = listen(provider)
+  const emit = message => provider._handleServerMessage(message)
+  for (const status of ['cancelled', 'incomplete', 'failed', 'completed']) {
+    const call = { type: 'function_call', status: 'completed', call_id: status, name: 'act', arguments: '{"action":"click"}' }
+    emit({ type: 'response.created', response: { id: status } })
+    emit({ type: 'response.output_audio.delta', response_id: status, delta: 'YWJj' })
+    assert.equal(events.at(-1).type, 'audio-output')
+    emit({ type: 'response.function_call_arguments.done', response_id: status, call_id: status, name: call.name, arguments: call.arguments })
+    emit({ type: 'response.output_item.done', response_id: status, item: call })
+    assert.equal(events.some(e => e.type === 'tool-call'), false)
+    emit({ type: 'response.done', response: { id: status, status, output: [call] } })
+  }
+  assert.deepEqual(events.filter(e => e.type === 'tool-call').map(e => e.id), ['completed'])
+})
+
+test('OpenAI deduplicates delayed speech events and ignores stale response starts after local barge-in', async () => {
+  const socket = new FakeSocket()
+  const provider = new OpenAIRealtimeProvider({ apiKey: 'test', createSocket: () => socket })
+  const events = listen(provider)
+  try {
+    const connecting = provider.connect()
+    await waitFor(() => socket.sent.length === 1)
+    socket.message({ type: 'session.updated' })
+    await connecting
+    const speech = item_id => socket.message({ type: 'input_audio_buffer.speech_started', item_id })
+    const begin = id => socket.message({ type: 'response.created', response: { id } })
+    const audio = response_id => socket.message({ type: 'response.output_audio.delta', response_id, delta: 'YWJj' })
+    begin('old')
+    provider.interruptResponse()
+    provider.interruptResponse()
+    audio('old')
+    assert.deepEqual(socket.sent.slice(1), [{ type: 'response.cancel', response_id: 'old' }])
+    speech('one')
+    const done = { type: 'response.done', response: { id: 'old', status: 'cancelled', usage: { input_tokens: 3 } } }
+    socket.message(done)
+    begin('current')
+    speech('one')
+    begin('old')
+    socket.message(done)
+    audio('old')
+    audio('current')
+    assert.deepEqual(events.filter(e => e.type === 'speech-start').length, 1)
+    assert.equal(events.filter(e => e.type === 'turn-start').length, 2)
+    assert.equal(events.filter(e => e.type === 'usage').length, 1)
+    assert.equal(events.at(-1).type, 'audio-output')
+    assert.equal(events.filter(e => e.type === 'audio-output').length, 1)
+  } finally { await provider.close() }
+})
+
+test('OpenAI drops missing and unconfirmed tool results after an idle timeout and accepts the next turn', async () => {
+  const socket = new FakeSocket()
+  const provider = new OpenAIRealtimeProvider({ apiKey: 'test', createSocket: () => socket, toolFinalTimeoutMs: 15 })
+  const events = listen(provider)
+  const item = { type: 'function_call', call_id: 'click', name: 'act', arguments: '{}' }
+  try {
+    const connecting = provider.connect()
+    await waitFor(() => socket.sent.length === 1)
+    socket.message({ type: 'session.updated' })
+    await connecting
+    socket.message({ type: 'response.output_item.done', item })
+    socket.message({ type: 'response.done', response: { status: 'completed', output: [item] } })
+    socket.message({ type: 'response.created', response: { id: 'unknown' } })
+    socket.message({ type: 'response.done', response: { id: 'unknown', output: [item] } })
+    socket.message({ type: 'response.created', response: { id: 'timeout' } })
+    socket.message({ type: 'response.output_item.done', response_id: 'timeout', item })
+    await waitFor(() => events.some(e => e.type === 'tool-timeout'))
+    assert.deepEqual(socket.sent.at(-1), { type: 'response.cancel', response_id: 'timeout' })
+    socket.message({ type: 'response.done', response: { id: 'timeout', status: 'completed', output: [item] } })
+    socket.message({ type: 'response.created', response: { id: 'fresh' } })
+    socket.message({ type: 'response.done', response: {
+      id: 'fresh', status: 'completed', output: [{ ...item, call_id: 'fresh' }] } })
+    assert.deepEqual(events.filter(e => e.type === 'tool-call').map(e => e.id), ['fresh'])
+  } finally { await provider.close() }
+})
+
+test('OpenAI partial transcriptions accumulate without stale or duplicate finals replacing a newer utterance', () => {
+  const provider = new OpenAIRealtimeProvider({ apiKey: 'test' })
+  const events = listen(provider)
+  const start = item_id => provider._handleServerMessage({ type: 'input_audio_buffer.speech_started', item_id })
+  const delta = (item_id, delta) => provider._handleServerMessage({
+    type: 'conversation.item.input_audio_transcription.delta', item_id, delta })
+  const end = (item_id, transcript) => provider._handleServerMessage({
+    type: 'conversation.item.input_audio_transcription.completed', item_id, transcript })
+  start('a')
+  delta('a', '先')
+  start('b')
+  delta('b', '暂停')
+  end('a', '先别点')
+  delta('b', '操作')
+  end('b', '暂停操作。')
+  end('b', '重复')
+  delta('b', '迟到')
+  assert.deepEqual(events.filter(e => e.type === 'input-transcript').map(e => e.text),
+    ['先', '暂停', '暂停操作', '暂停操作。'])
 })
 
 test('OpenAI Realtime provider builds session/audio/image/tool messages and normalizes events', async () => {
@@ -232,11 +330,13 @@ test('OpenAI Realtime provider builds session/audio/image/tool messages and norm
     fake.message({ type: 'input_audio_buffer.speech_started' })
     fake.message({ type: 'conversation.item.input_audio_transcription.delta', delta: '你' })
     fake.message({ type: 'conversation.item.input_audio_transcription.completed', transcript: '你好' })
-    fake.message({ type: 'response.output_text.delta', delta: '好' })
-    fake.message({ type: 'response.output_text.done', text: '好的' })
-    fake.message({ type: 'response.output_item.done', item: { type: 'function_call', call_id: 'call-dup', name: 'say', arguments: '{"text":"hello"}' } })
-    fake.message({ type: 'response.function_call_arguments.done', call_id: 'call-dup', name: 'say', arguments: '{"text":"hello"}' })
-    fake.message({ type: 'response.done', response: { output: [], usage: { input_tokens: 10, output_tokens: 4, input_token_details: { audio_tokens: 6, image_tokens: 2 }, output_token_details: { text_tokens: 4 } } } })
+    fake.message({ type: 'response.created', response: { id: 'r' } })
+    fake.message({ type: 'response.output_text.delta', response_id: 'r', delta: '好' })
+    fake.message({ type: 'response.output_text.done', response_id: 'r', text: '好的' })
+    const item = { type: 'function_call', call_id: 'call-dup', name: 'say', arguments: '{"text":"hello"}' }
+    fake.message({ type: 'response.output_item.done', response_id: 'r', item })
+    fake.message({ type: 'response.function_call_arguments.done', response_id: 'r', call_id: item.call_id, name: item.name, arguments: item.arguments })
+    fake.message({ type: 'response.done', response: { id: 'r', status: 'completed', output: [item], usage: { input_tokens: 10, output_tokens: 4, input_token_details: { audio_tokens: 6, image_tokens: 2 }, output_token_details: { text_tokens: 4 } } } })
     fake.message({ type: 'conversation.item.created', item: { id: 'img-1', content: [{ type: 'input_image' }] } })
     fake.message({ type: 'conversation.item.created', item: { id: 'img-2', content: [{ type: 'input_image' }] } })
     fake.message({ type: 'conversation.item.created', item: { id: 'img-3', content: [{ type: 'input_image' }] } })

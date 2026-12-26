@@ -679,6 +679,7 @@ export function apply(ctx, options = {}) {
           }))
           break
         case 'voice.start':
+        case 'voice.interrupt':
         case 'voice.mute':
         case 'voice.stop':
         case 'voice.cancel':

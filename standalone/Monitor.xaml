@@ -20,7 +20,11 @@
     <TextBlock FontWeight="Bold" FontSize="15" Text="Desktop Pilot"/>
    </DockPanel>
    <TextBlock Name="State" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,0" Foreground="#DCEAFF"/>
-   <TextBlock Name="Plan" TextWrapping="Wrap" LineHeight="20" Foreground="#90C3FF"/>
+   <TextBlock Name="Plan" TextWrapping="Wrap" LineHeight="20" Foreground="#90C3FF">
+    <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+     <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+    </Style.Triggers></Style></TextBlock.Style>
+   </TextBlock>
    <ScrollViewer Name="StageReviewBox" Visibility="Collapsed" MaxHeight="128" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
     <TextBlock Name="StageReview" TextWrapping="Wrap" Foreground="White" Background="#203B60" Padding="9"/>
    </ScrollViewer>
@@ -54,11 +58,13 @@
    </StackPanel>
    <StackPanel Name="TaskVoice" Margin="0,12,0,0">
     <DockPanel>
+     <Button Name="InterruptSpeech" DockPanel.Dock="Left" Margin="0,0,7,0" Background="#225BC5" Padding="9,6" Content="打断并听写" IsEnabled="False"
+             ToolTip="立即请求暂停，并开启本机听写。未听清时可重试，继续任务需要你手动确认。"/>
      <Button Name="TaskMic" DockPanel.Dock="Left" Padding="10,6" Content="开启麦克风" IsEnabled="False"
              ToolTip="本机检测到语音时请求暂停。识别内容只填入空草稿，请核对后手动继续。"/>
      <Button Name="TaskSpeak" DockPanel.Dock="Left" Margin="8,0,0,0" Padding="10,6" Content="朗读进度"
              ToolTip="使用本机语音朗读当前进度，开始朗读会关闭麦克风。"/>
-     <TextBlock Name="VoiceMode" Text="麦克风已关" Margin="10,0,0,0" FontSize="12" Foreground="#B3CBEE" VerticalAlignment="Center"/>
+     <TextBlock Name="VoiceMode" Text="麦克风已关" Margin="8,0,0,0" FontSize="12" Foreground="#B3CBEE" VerticalAlignment="Center"/>
     </DockPanel>
     <TextBlock Name="TaskSpeechHint" TextWrapping="Wrap" LineHeight="19" FontSize="12" Foreground="#C2D9FA" Margin="0,5,0,0">
      <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
