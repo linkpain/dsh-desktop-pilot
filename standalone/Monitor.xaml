@@ -42,10 +42,15 @@
      <CheckBox Name="AppendGoal" Content="补充要求（保留原目标）" VerticalAlignment="Center" Foreground="White"/>
     </DockPanel>
     <CheckBox Name="Handoff" Content="交接 · 说明手动操作，重新授权后复核" Foreground="White" Margin="0,6,0,0"/>
+    <DockPanel Margin="0,9,0,0">
+     <Button Name="UndoSpeech" DockPanel.Dock="Right" Padding="9,5" FontSize="12" Visibility="Collapsed"
+             Content="撤销听写" ToolTip="清空未修改的语音草稿，恢复听写前的修订方式。"/>
+     <TextBlock Name="DraftMode" Text="替换目标" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#9FD0FF"/>
+    </DockPanel>
     <TextBox Name="Revision" MaxLength="2000" AcceptsReturn="True" Height="64" Padding="8"
              VerticalScrollBarVisibility="Auto" Background="#223D62" Foreground="White" CaretBrush="White"
              TextWrapping="Wrap" BorderBrush="#6081AE" Margin="0,6" AutomationProperties.Name="完整新目标"/>
-    <TextBlock Text="默认替换目标，留空继续。已执行操作不会撤回。" FontSize="12" Foreground="#B3CBEE"/>
+    <TextBlock Name="DraftHint" TextWrapping="Wrap" FontSize="12" Foreground="#B3CBEE"/>
    </StackPanel>
    <StackPanel Name="TaskVoice" Margin="0,12,0,0">
     <DockPanel>

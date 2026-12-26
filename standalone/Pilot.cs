@@ -19,7 +19,11 @@ sealed class Pilot {
     readonly DispatcherTimer speechTimeout = new DispatcherTimer { Interval=TimeSpan.FromSeconds(25) };
     long speechSequence, speechSerial;
     string speechRun;
-    bool finalSent;
+    bool finalSent, pauseReady;
+    // Record text boundaries, never a second copy of a user's dictation.
+    readonly System.Collections.Generic.Stack<int> dictatedStarts = new System.Collections.Generic.Stack<int>();
+    bool changingGoal;
+    string priorRevisionMode;
     readonly Msg[] presets = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Msg[]>(Resources.Read("presets"));
     readonly System.Collections.Generic.Dictionary<string,int> catalog = new System.Collections.Generic.Dictionary<string,int>();
     const string TestHint = "测试只发送随机色块，不读取屏幕。服务商可能计费。";
@@ -72,6 +76,66 @@ sealed class Pilot {
     static Brush ColorOf(string s) { return (Brush)new BrushConverter().ConvertFromString(s); }
     static string Selected(ComboBox box) { return (string)((ComboBoxItem)box.SelectedItem).Tag; }
 
+    void ClearGoalUndo() {
+        dictatedStarts.Clear();
+        B("UndoHomeSpeech").Visibility=Visibility.Collapsed;
+    }
+    void UndoHomeSpeech() {
+        if(running || dictatedStarts.Count==0)return;
+        StopVoice();
+        var goal=TBox("Goal");
+        changingGoal=true;
+        try {
+            int start=dictatedStarts.Pop();
+            goal.Select(start,goal.Text.Length-start);
+            goal.SelectedText="";
+            goal.CaretIndex=start;
+        } finally { changingGoal=false; }
+        if(dictatedStarts.Count==0)ClearGoalUndo();
+        Label("HomeSpeechHint").Text="已撤销最近一句听写，麦克风已关。";
+    }
+    string RevisionMode {
+        get { return Find<CheckBox>("Handoff").IsChecked==true?"handoff":Find<CheckBox>("AppendGoal").IsChecked==true?"append":"replace"; }
+        set {
+            Find<CheckBox>("Handoff").IsChecked=value=="handoff";
+            Find<CheckBox>("AppendGoal").IsChecked=value=="append";
+        }
+    }
+    void RefreshDraft() {
+        var input=TBox("Revision");
+        bool hasText=!String.IsNullOrWhiteSpace(input.Text);
+        bool speechDraft=priorRevisionMode!=null;
+        string mode=RevisionMode;
+        string label=mode=="append"?"补充要求":mode=="handoff"?"交接说明":"替换目标";
+        Label("DraftMode").Text=(speechDraft?"语音草稿 · ":"")+label;
+        Label("DraftMode").Foreground=ColorOf(speechDraft?"#87E4CF":"#9FD0FF");
+        Label("DraftHint").Text=mode=="handoff"?"说明已完成的操作，最多 360 字。继续时重新授权。":
+            !hasText?"留空沿用原目标。已执行的操作不会撤回。":
+            mode=="append"?"保留原目标，追加以上要求。已执行的操作不会撤回。":
+            "以上文字将替换原目标。已执行的操作不会撤回。";
+        System.Windows.Automation.AutomationProperties.SetName(input,label);
+        B("UndoSpeech").Visibility=speechDraft?Visibility.Visible:Visibility.Collapsed;
+        B("EditPrevious").IsEnabled=paused && !String.IsNullOrEmpty(lastGoal) && input.Text.Length==0;
+        if(paused)B("Pause").Content=hasText?"改后继续":"继续";
+    }
+    void ResetRevision() {
+        priorRevisionMode=null;
+        RevisionMode="replace";
+        // Drop the text editor's native undo history at task boundaries.
+        var input=TBox("Revision");
+        input.IsUndoEnabled=false;
+        input.Clear();
+        input.IsUndoEnabled=true;
+        RefreshDraft();
+    }
+    void UndoSpeech() {
+        if(!paused || priorRevisionMode==null || questionId!=null)return;
+        StopVoice();
+        string mode=priorRevisionMode;
+        ResetRevision();
+        RevisionMode=mode;
+        Label("TaskSpeechHint").Text="已撤销语音草稿，任务仍暂停。";
+    }
     void ShowVoice() {
         bool live=speech.Listening, playing=speech.Speaking;
         B("HomeMic").Content=live?"停止听写":"开始听写";
@@ -85,11 +149,14 @@ sealed class Pilot {
         B("TaskMic").Background=ColorOf(live?"#B93448":"#354E75");
         B("TaskSpeak").Content=playing?"停止朗读":"朗读进度";
         Label("VoiceMode").Text=live?"正在聆听":playing?"正在朗读":"麦克风已关";
-        Label("TaskSpeechHint").Text=live?"开口会请求暂停。说「补充」「改为」或「交接」，核对草稿后手动继续。":"";
+        Label("TaskSpeechHint").Text=!live?"":paused?"说出新要求，或点「关闭麦克风」取消听写后继续。":
+            "开口会请求暂停。说「补充」「改为」或「交接」，核对草稿后手动继续。";
         EnableVoice();
     }
     void EnableVoice() {
         bool available=running && questionId==null && B("Stop").IsEnabled && !quitting;
+        // Do not let a click resume the old goal while recognition is pending.
+        B("Pause").IsEnabled=available && pauseReady && !(paused && speech.Listening);
         B("TaskSpeak").IsEnabled=available;
         B("TaskMic").IsEnabled=available && (speech.Listening || (B("Pause").IsEnabled && !String.IsNullOrEmpty(taskId)));
     }
@@ -153,7 +220,12 @@ sealed class Pilot {
             if(goal.Text.Length+separator.Length+text.Length>goal.MaxLength) {
                 VoiceProblem("内容超过 2000 字，已停止听写并保留原稿。");return;
             }
-            goal.AppendText(separator+text);
+            int start=goal.Text.Length;
+            changingGoal=true;
+            try { goal.AppendText(separator+text); }
+            finally { changingGoal=false; }
+            dictatedStarts.Push(start);
+            B("UndoHomeSpeech").Visibility=Visibility.Visible;
             goal.ScrollToEnd();
             return;
         }
@@ -180,10 +252,12 @@ sealed class Pilot {
            (revision=="handoff" && (Find<CheckBox>("Handoff").Visibility!=Visibility.Visible || text.Length>360))) {
             hint.Text="当前无法填入这条要求，请手动检查任务。";return;
         }
-        Find<CheckBox>("Handoff").IsChecked=revision=="handoff";
-        Find<CheckBox>("AppendGoal").IsChecked=revision=="append";
+        string previous=RevisionMode;
+        RevisionMode=revision;
         input.Text=text;
-        hint.Text="已填入语音草稿，请核对后点击「改后继续」。";
+        priorRevisionMode=previous;
+        RefreshDraft();
+        hint.Text="请核对听写内容，再点「改后继续」。";
     }
 
     [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h,uint flags);
@@ -228,6 +302,7 @@ sealed class Pilot {
     }
     void Navigate(bool settings) {
         StopVoice();
+        ClearGoalUndo();
         Find<StackPanel>("ArchivePage").Visibility=Visibility.Collapsed;
         B("Archive").Background=ColorOf("Transparent");
         Entries.Items.Clear();
@@ -396,13 +471,14 @@ sealed class Pilot {
                 return;
             }
         } catch { Label("Result").Text="无法确认当前显示器，请检查屏幕设置。";return; }
+        ClearGoalUndo();
         running=true;
         taskId=null;
         paused=false;
         Label("Count").Text=Label("History").Text=Label("Turns").Text=Label("Plan").Text="";
         Label("State").Text="正在准备本机组件…";
         Label("Kind").Text=modes[Combo("Mode").SelectedIndex];
-        B("Pause").Content="暂停"; B("Pause").IsEnabled=false;
+        B("Pause").Content="暂停"; pauseReady=false;
         B("Stop").IsEnabled=true;
         ResetQuestion();
         bar.Left=Math.Max(0,SystemParameters.WorkArea.Right-bar.Width-22);
@@ -412,14 +488,14 @@ sealed class Pilot {
         submittedGoal=lastGoal=TBox("Goal").Text.Trim();
         var request=Request("start",profile,key);
         Conversation(null,"0");
-        TBox("Revision").Clear();
+        ResetRevision();
         Find<StackPanel>("ReviseBox").Visibility=Visibility.Collapsed;
         Send(request);
     }
     void Stop() {
         if (!running) return;
         B("Stop").IsEnabled=false;
-        ResetQuestion(); B("Pause").IsEnabled=false;
+        pauseReady=false;ResetQuestion();
         StopVoice(true);
         if(!running)return;
         Label("State").Text="正在停止…"; Send(new {type="stop"});
@@ -437,7 +513,7 @@ sealed class Pilot {
     }
     void End(string text) {
         if (hotkey) { UnregisterHotKey(barHandle,91);hotkey=false; }
-        running=false;paused=false;StopVoice();ResetQuestion();
+        running=false;paused=false;pauseReady=false;StopVoice();ResetQuestion();ResetRevision();
         bar.Hide();main.Show();main.Activate();
         Label("Result").Text=text;
     }
@@ -491,10 +567,10 @@ sealed class Pilot {
                 break;
             case "problem":
                 if(!Flag(m,"busy"))Fail(message);
-                else { Label("State").Text=message;B("Pause").IsEnabled=questionId==null;EnableVoice(); }
+                else { Label("State").Text=message;pauseReady=questionId==null;EnableVoice(); }
                 break;
             case "ask":
-                if(!running || String.IsNullOrEmpty(Value(m,"id")))break;
+                if(!running || !B("Stop").IsEnabled || String.IsNullOrEmpty(Value(m,"id")))break;
                 string kind=Value(m,"kind");
                 questionId=Value(m,"id");
                 StopVoice();
@@ -503,7 +579,8 @@ sealed class Pilot {
                 Label("Question").Text=Value(m,"question");
                 B("Yes").Content=kind=="guide"?"我已操作，复查":kind=="consent"?"允许本次共享":"允许本步";
                 B("No").Content=kind=="guide"?"结束引导":"拒绝";
-                B("Pause").IsEnabled=false;
+                pauseReady=false;
+                Find<StackPanel>("ReviseBox").Visibility=Visibility.Collapsed;
                 Find<Border>("Approval").Visibility=Visibility.Visible;
                 break;
             case "answered":
@@ -515,7 +592,11 @@ sealed class Pilot {
             case "status":
                 if(Value(m,"phase")=="idle") { if(!running) Label("Result").Text=message;break; }
                 if(!running)break;
-                if(taskId!=null && taskId!=Value(m,"runId"))StopVoice();
+                if(taskId!=null && taskId!=Value(m,"runId")) {
+                    StopVoice();
+                    ResetRevision();
+                    lastGoal=null;
+                }
                 if(!running)break;
                 taskId=Value(m,"runId");
                 var reviews=Value(m,"reviews");
@@ -528,12 +609,13 @@ sealed class Pilot {
                 Label("State").Text=message;
                 paused=Flag(m,"paused");
                 if(paused && Flag(m,"canRevise"))lastGoal=Value(m,"pausedGoal");
-                B("EditPrevious").IsEnabled=!String.IsNullOrEmpty(lastGoal) && String.IsNullOrEmpty(TBox("Revision").Text);
-                Find<StackPanel>("ReviseBox").Visibility=paused && Flag(m,"canRevise")?Visibility.Visible:Visibility.Collapsed;
+                bool canRevise=paused && Flag(m,"canRevise");
+                Find<StackPanel>("ReviseBox").Visibility=canRevise && questionId==null?Visibility.Visible:Visibility.Collapsed;
                 Find<CheckBox>("Handoff").Visibility=Flag(m,"canHandoff")?Visibility.Visible:Visibility.Collapsed;
-                if(!paused){Find<CheckBox>("Handoff").IsChecked=false;TBox("Revision").Clear();Find<CheckBox>("AppendGoal").IsChecked=false;}
-                B("Pause").Content=paused?(String.IsNullOrWhiteSpace(TBox("Revision").Text)?"继续":"改后继续"):"暂停";
-                B("Pause").IsEnabled=B("Stop").IsEnabled && questionId==null && (paused || Value(m,"phase")!="starting");
+                if(canRevise)RefreshDraft();
+                else if(TBox("Revision").Text.Length>0 || RevisionMode!="replace")ResetRevision();
+                if(!paused)B("Pause").Content="暂停";
+                pauseReady=questionId==null && (paused || Value(m,"phase")!="starting");
                 EnableVoice();
                 if(Flag(m,"ended")&&!paused){
                     Conversation(taskId,Value(m,"memoryCount"),Flag(m,"awaitingReply"));
@@ -548,7 +630,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.1  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -596,9 +678,24 @@ sealed class Pilot {
         B("Yes").Click+=delegate{Answer(true);};B("No").Click+=delegate{Answer(false);};
         B("Forget").Click+=delegate {Forget();};
         B("ReviewMemory").Click+=delegate {
+            StopVoice();
             if(reviewing)Preview();
             else if(!running && memoryId!=null)Send(new {type="memory",runId=memoryId});
         };
+        B("UndoHomeSpeech").Click+=delegate{UndoHomeSpeech();};
+        B("UndoSpeech").Click+=delegate{UndoSpeech();};
+        // A pending utterance belongs to the task and editor mode in which it began.
+        foreach(string name in new[]{"Staged","Follow","AppendGoal","Handoff"}) {
+            string boxName=name;
+            RoutedEventHandler changed=delegate {
+                if(speech.Listening)StopVoice();
+                if(boxName=="Staged" || boxName=="Follow")ClearGoalUndo();
+                else RefreshDraft();
+            };
+            var box=Find<CheckBox>(name);
+            box.Checked+=changed;
+            box.Unchecked+=changed;
+        }
         Find<CheckBox>("Staged").Checked+=delegate{Find<CheckBox>("Follow").IsChecked=false;};
         Find<CheckBox>("Follow").Checked+=delegate{Find<CheckBox>("Staged").IsChecked=false;B("Run").Content=awaitingReply?"回答问题    →":"发送追问    →"; TBox("Goal").Focus();};
         Find<CheckBox>("Follow").Unchecked+=delegate{B("Run").Content="开始任务    →";};
@@ -612,22 +709,31 @@ sealed class Pilot {
             input.Text=lastGoal;input.Focus();input.SelectAll();
         };
         TBox("Revision").TextChanged+=delegate {
-            B("EditPrevious").IsEnabled=paused && TBox("Revision").Text.Length==0;
-            if(paused) B("Pause").Content=String.IsNullOrWhiteSpace(TBox("Revision").Text)?"继续":"改后继续";
+            if(speech.Listening && paused)StopVoice();
+            if(priorRevisionMode!=null) {
+                priorRevisionMode=null;
+                Label("TaskSpeechHint").Text="";
+            }
+            RefreshDraft();
         };
         B("Pause").Click+=delegate{
-            B("Pause").IsEnabled=false;
+            if(!B("Pause").IsEnabled)return;
+            pauseReady=false;
             StopVoice(paused);
             if(!running)return;
             string replacement=TBox("Revision").Text.Trim();
             if(paused && replacement.Length==0 && Find<CheckBox>("Handoff").IsChecked==true) {
-                Label("State").Text="请填写手动操作说明，或取消交接。";B("Pause").IsEnabled=true;EnableVoice();return;
+                Label("State").Text="请填写手动操作说明，或取消交接。";pauseReady=true;EnableVoice();return;
             }
             if(paused && replacement.Length>0 && Find<StackPanel>("ReviseBox").Visibility==Visibility.Visible)
-                Send(new {type="resume",runId=taskId,replacement=replacement,revision=Find<CheckBox>("Handoff").IsChecked==true?"handoff":Find<CheckBox>("AppendGoal").IsChecked==true?"append":"replace"});
+                Send(new {type="resume",runId=taskId,replacement=replacement,revision=RevisionMode});
             else Send(new {type=paused?"resume":"pause",runId=taskId});
         };
         TBox("Goal").TextChanged+=delegate {
+            if(!changingGoal) {
+                ClearGoalUndo();
+                if(!running && speech.Listening)StopVoice();
+            }
             ++intentSequence;
             if(!running && memoryId!=null) Send(new {type="suggest",runId=memoryId,text=TBox("Goal").Text,sequence=intentSequence});
             Label("Placeholder").Visibility=TBox("Goal").Text.Length==0?Visibility.Visible:Visibility.Collapsed;};
@@ -768,9 +874,10 @@ sealed class Pilot {
         Receive(new Msg{{"type","status"},{"runId","voice-example"},{"phase","paused"},{"paused",true},
             {"ended",true},{"canRevise",true},{"canHandoff",true},{"pausedGoal","检查窗口标题"},
             {"message","听到插话，已暂停。请检查屏幕后手动继续。"},{"turn",2},{"step",1}});
-        if(!speech.Listening || !paused || !running)throw new Exception("Lost pending voice interruption");
+        if(!speech.Listening || !paused || !running || B("Pause").IsEnabled)
+            throw new Exception("Interrupted task resumed before dictation arrived");
         ToggleMic();
-        if(Value(last(),"type")!="speech.cancel" || speechSerial!=0 || speech.Listening)
+        if(Value(last(),"type")!="speech.cancel" || speechSerial!=0 || speech.Listening || !B("Pause").IsEnabled)
             throw new Exception("Voice cancellation failed");
         ToggleMic();
         SpeechWords("补充，只读取标题，不点击。");
@@ -779,27 +886,50 @@ sealed class Pilot {
         Receive(stale);
         var wrong=reply();wrong["runId"]="old";Receive(wrong);
         if(!speech.Listening || TBox("Revision").Text!="")throw new Exception("Accepted stale dictation");
-        TBox("Revision").Text="手动输入";Receive(reply());
+        var delayed=reply();
+        TBox("Revision").Text="手动输入";Receive(delayed);
         if(TBox("Revision").Text!="手动输入" || speech.Listening)throw new Exception("Lost typed revision");
+        ToggleMic();
+        SpeechWords("补充，请查看单价");
+        Receive(reply());
+        if(TBox("Revision").Text!="手动输入" || priorRevisionMode!=null)throw new Exception("Draft collision");
         TBox("Revision").Clear();
+        Receive(delayed);
+        if(TBox("Revision").Text!="")throw new Exception("Delayed speech survived manual edit");
         ToggleMic();SpeechDetected();SpeechWords("暂停");
         var notice=reply();notice["type"]="speech.notice";notice["message"]="请手动继续。";Receive(notice);
         if(speech.Listening || Label("TaskSpeechHint").Text!="请手动继续。" || !paused)
             throw new Exception("Voice notice not handled");
         foreach(string revision in new[]{"replace","handoff"}) {
+            RevisionMode="append";
             ToggleMic();SpeechWords("只读取标题，不点击。");
             var edit=reply();edit["revision"]=revision;Receive(edit);
             if(TBox("Revision").Text=="" || Find<CheckBox>("AppendGoal").IsChecked==true ||
                Find<CheckBox>("Handoff").IsChecked!=(revision=="handoff") || !paused)
                 throw new Exception("Incorrect voice revision");
-            TBox("Revision").Clear();
+            if(Label("DraftMode").Text!="语音草稿 · "+(revision=="handoff"?"交接说明":"替换目标"))
+                throw new Exception("Incorrect voice draft label");
+            B("UndoSpeech").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!paused || RevisionMode!="append" || TBox("Revision").Text.Length!=0 || !B("Pause").IsEnabled ||
+               B("UndoSpeech").Visibility!=Visibility.Collapsed)throw new Exception("Failed to undo voice draft");
         }
+        RevisionMode="replace";
         ToggleMic();SpeechDetected();SpeechWords("补充，只读取标题，不点击。");
         Receive(reply());
         if(speech.Listening || !paused || Find<CheckBox>("AppendGoal").IsChecked!=true ||
            TBox("Revision").Text!="只读取标题，不点击。" || B("Pause").Content.ToString()!="改后继续")
             throw new Exception("Missing editable voice draft");
+        if(Label("DraftMode").Text!="语音草稿 · 补充要求" || B("UndoSpeech").Visibility!=Visibility.Visible)
+            throw new Exception("Missing voice draft controls");
         Render(bar,"voice-draft.png");
+        TBox("Revision").AppendText("手动修正");
+        UndoSpeech();
+        if(!TBox("Revision").Text.EndsWith("手动修正") || B("UndoSpeech").Visibility!=Visibility.Collapsed)
+            throw new Exception("Late undo overwrote revised text");
+        Receive(new Msg{{"type","status"},{"runId","different-task"},{"phase","paused"},{"paused",true},
+            {"canRevise",true},{"message","请检查当前窗口。"}});
+        if(TBox("Revision").Text.Length!=0 || TBox("Revision").CanUndo || RevisionMode!="replace")
+            throw new Exception("Revision leaked to new task");
         ToggleRead();
         if(!speech.Speaking || speech.Listening)throw new Exception("Invalid playback state");
         ToggleMic();
@@ -808,6 +938,14 @@ sealed class Pilot {
         Receive(new Msg{{"type","ask"},{"id","offline"},{"kind","guide"},{"question","请核实当前步骤。"}});
         if(speech.Listening || speechSerial!=0 || B("TaskMic").IsEnabled || Value(last(),"type")!="speech.cancel")
             throw new Exception("Microphone active during confirmation");
+        ToggleMic();ToggleRead();Receive(delayed);
+        if(speech.Listening || speech.Speaking || TBox("Revision").Text.Length!=0)
+            throw new Exception("Confirmation must reject voice controls");
+        ResetQuestion();
+        ToggleRead();
+        if(!speech.Speaking)throw new Exception("Cannot read status");
+        Receive(new Msg{{"type","ask"},{"id","offline-read"},{"kind","consent"},{"question","确认授权。"}});
+        if(speech.Speaking || B("TaskSpeak").IsEnabled)throw new Exception("Playback continued into prompt");
     }
     [STAThread] public static int Main(string[] args) {
         bool test=args.Length>0;
@@ -820,11 +958,31 @@ sealed class Pilot {
                 var json=new System.Web.Script.Serialization.JavaScriptSerializer();
                 var ui=new Pilot(PilotSpeech.ForRenderTest(),data=>sent.Add(json.Deserialize<Msg>(json.Serialize(data))));
                 Render(ui.main,"home.png");
-                ui.TBox("Goal").Text="原始草稿";
-                ui.ToggleMic();ui.TentativeSpeech("补充一");ui.SpeechWords("补充二");
-                if(ui.running || sent.Count!=0 || ui.TBox("Goal").Text!="原始草稿 补充一 补充二")
+                var goal=ui.TBox("Goal");
+                goal.Text="查看订单";
+                ui.ToggleMic();ui.TentativeSpeech("核对总价");ui.SpeechWords("不要付款");
+                if(ui.running || sent.Count!=0 || goal.Text!="查看订单 核对总价 不要付款")
                     throw new Exception("Home voice must only append text");
                 Render(ui.main,"dictation.png");
+                ui.B("UndoHomeSpeech").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(goal.Text!="查看订单 核对总价" || ui.speech.Listening)throw new Exception("Per-phrase undo failed");
+                ui.UndoHomeSpeech();
+                if(goal.Text!="查看订单" || ui.B("UndoHomeSpeech").Visibility!=Visibility.Collapsed)
+                    throw new Exception("Undo failed to preserve typed prefix");
+                ui.ToggleMic();
+                ui.Find<CheckBox>("Staged").IsChecked=true;
+                ui.SpeechWords("已过期");
+                if(goal.Text!="查看订单" || ui.speech.Listening)throw new Exception("Stale goal after mode switch");
+                ui.ToggleMic();ui.SpeechWords("核对总价");
+                if(goal.Text!="查看订单\r\n核对总价")throw new Exception("No stage separator");
+                ui.UndoHomeSpeech();
+                if(goal.Text!="查看订单")throw new Exception("Undo left an empty stage");
+                ui.Find<CheckBox>("Staged").IsChecked=false;
+                ui.ToggleMic();ui.SpeechWords("核对总价");
+                goal.AppendText("手写");ui.UndoHomeSpeech();
+                if(goal.Text!="查看订单 核对总价手写" || ui.speech.Listening)
+                    throw new Exception("Home voice undo overwrote a manual correction");
+                ui.ToggleMic();
                 ui.ShowArchive();
                 if(ui.speech.Listening)throw new Exception("Microphone still active outside tasks");
                 ui.TBox("Goal").Clear();

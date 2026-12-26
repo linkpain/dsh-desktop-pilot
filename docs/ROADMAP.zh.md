@@ -129,6 +129,12 @@ DSH 插件从本地开发版 2.2.0 升至 2.2.1，包含模型分组搜索和目
 
 [插件](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.5.0) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.5.0) · [Windows EXE 和 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.0)
 
+## 2.5.1 语音预览与撤销
+
+DSH Planner 支持在新任务执行前核对识别结果。草稿和转写仅回到发起识别的窗口。实时模型在被打断后仍要检查已派发操作的结果。独立版可以逐句撤销听写，核对语音修改方式，手动编辑或切换任务时清除旧的撤销记录。
+
+[插件](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.5.1) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.5.1) · [Windows EXE 和 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.1)
+
 ## 后续里程碑
 
 | 版本 | 共享目标 | 验收重点 |

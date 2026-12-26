@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Speech.Recognition;
+using System.Speech.Recognition.SrgsGrammar;
 using System.Speech.Synthesis;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
@@ -118,6 +121,53 @@ sealed class PilotSpeech : IDisposable {
         if (previous != null) previous.Dispose();
     }
 
+    // Constrained command-only grammars can turn "do not stop" into "stop".
+    // Retain free dictation, adding just a US vowel and devoiced final /z/
+    // variant of "pause". Keep the built-in pronunciation as the default.
+    static bool LoadUSCommands(SpeechRecognitionEngine recognizer, string[] commands) {
+        try {
+            var choices = new SrgsOneOf();
+            foreach (var command in commands) choices.Add(new SrgsItem(command));
+            choices.Add(new SrgsItem(new SrgsToken("pause") { Pronunciation = "p aa s" }));
+            var grammar = new SrgsDocument(new SrgsRule("controls", choices)) {
+                Culture = recognizer.RecognizerInfo.Culture, PhoneticAlphabet = SrgsPhoneticAlphabet.Sapi
+            };
+            recognizer.LoadGrammar(new Grammar(grammar) { Name = "commands", Priority = 1 });
+        } catch (NotSupportedException) { return false; }
+          catch (InvalidOperationException) { return false; }
+          catch (ArgumentException) { return false; }
+          catch (System.Runtime.InteropServices.COMException) { return false; }
+        // Let the recognizer report borderline CFG matches. DispatchConfidence
+        // retains the original action threshold. Only drafts and the reminder
+        // to manually click Resume may use a score in the 50-60 band.
+        try {
+            const string key = "CFGConfidenceRejectionThreshold";
+            if (Convert.ToInt32(recognizer.QueryRecognizerSetting(key)) == 60)
+                recognizer.UpdateRecognizerSetting(key, 50);
+        } catch (NotSupportedException) { }
+          catch (InvalidOperationException) { }
+          catch (ArgumentException) { }
+          catch (System.Runtime.InteropServices.COMException) { }
+        return true;
+    }
+
+    internal static float DispatchConfidence(string grammar, string text, float confidence) {
+        if (grammar == "commands" || grammar == "edit") {
+            float threshold = grammar == "edit" || text == "continue" ? 0.50f : 0.60f;
+            if (confidence < threshold) return 0f;
+        }
+        // Free dictation may contain controls too. Use a conservative
+        // substring check; only the worker decides whether a whole phrase
+        // is actually a stop. Preserve tentative text for the idle editor.
+        if (confidence < 0.60f && !String.IsNullOrEmpty(text)) {
+            string joined = Regex.Replace(text.Normalize(NormalizationForm.FormKC), @"\s+", "");
+            if (Regex.IsMatch(joined, "stop|cancel|停止|终止|停下|急停|算了|不做了|取消",
+                              RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                return Math.Min(confidence, 0.44f);
+        }
+        return confidence;
+    }
+
     // Keep general dictation available on recognizers that lack mixed grammars.
     internal static void LoadGrammars(SpeechRecognitionEngine recognizer) {
         recognizer.LoadGrammar(new DictationGrammar());
@@ -130,6 +180,7 @@ sealed class PilotSpeech : IDisposable {
         var edits = zh ? new[] { "补充", "改为", "交接" }
                        : new[] { "add requirement", "replace goal", "handoff" };
         foreach (bool edit in new[] { false, true }) {
+            if (!edit && culture.Name == "en-US" && LoadUSCommands(recognizer, commands)) continue;
             try {
                 var phrase = new GrammarBuilder { Culture = culture };
                 phrase.Append(new Choices(edit ? edits : commands));
@@ -174,7 +225,10 @@ sealed class PilotSpeech : IDisposable {
             input.SpeechDetected += delegate { detected(); };
             input.SpeechRecognitionRejected += delegate { if (live()) words("", 0f); };
             input.SpeechRecognized += (sender, e) => {
-                if (live() && e.Result != null) words(e.Result.Text, e.Result.Confidence);
+                var result = e.Result;
+                if (live() && result != null)
+                    words(result.Text, DispatchConfidence(result.Grammar == null ? "" : result.Grammar.Name,
+                        result.Text, result.Confidence));
             };
             // A continuous session should only end in response to Stop. An unexpected
             // device exit must visibly return control to the text UI.
@@ -226,6 +280,14 @@ sealed class PilotSpeech : IDisposable {
     }
 
     public static bool SelfTest() {
+        if (DispatchConfidence("", "Please, STOP now.", 0.59f) >= 0.45f ||
+            DispatchConfidence("", "请 停 止 任 务。", 0.59f) >= 0.45f ||
+            DispatchConfidence("", "Ｃａｎｃｅｌ", 0.59f) >= 0.45f ||
+            DispatchConfidence("", "检查任务", 0.52f) < 0.45f ||
+            DispatchConfidence("commands", "stop", 0.59f) != 0f ||
+            DispatchConfidence("commands", "continue", 0.53f) < 0.50f ||
+            DispatchConfidence("commands", "continue", 0.49f) != 0f ||
+            DispatchConfidence("edit", "replace goal", 0.49f) != 0f) return false;
         var ui = new Queue<Action>();
         var jobs = new Queue<Action>();
         Action drain = () => {

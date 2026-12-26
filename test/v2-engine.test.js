@@ -2307,3 +2307,43 @@ test('speech discards superseded, cancelled, stopped and reconfigured turns befo
     assert.equal(model.requests.length, 1)
   } finally { await engine.dispose() }
 })
+
+test('idle speech review never launches a model or drops the start of the dictated goal', async () => {
+  const { engine, model, perception, events } = makeEnv()
+  try {
+    const token = engine.beginSpeech({ reviewFirst: true })
+    assert.deepEqual(await engine.finishSpeech(token, '补充表格的备注栏'),
+      { kind: 'draft', runId: null, revision: 'new', text: '补充表格的备注栏' })
+    assert.deepEqual(await engine.finishSpeech(token, 'repeat'), { kind: 'ignored' })
+    for (const phrase of ['请暂停一下', 'yes', '确认', '不允许', '继续', '停止任务']) {
+      assert.equal((await engine.finishSpeech(engine.beginSpeech(), phrase)).kind, 'notice')
+    }
+    const stale = engine.beginSpeech()
+    const controller = new AbortController()
+    controller.abort()
+    assert.equal((await engine.finishSpeech(stale, '取消后不能重发', controller.signal)).kind, 'ignored')
+    assert.equal((await engine.finishSpeech(stale, '取消后不能重发')).kind, 'ignored')
+    assert.equal(engine.activeRun, null)
+    assert.equal(model.requests.length + perception.calls.length, 0)
+    assert.doesNotMatch(JSON.stringify(events), /备注栏|取消后不能重发/)
+  } finally { await engine.dispose() }
+})
+
+test('duplicate recognition cannot cancel an interrupted run while its first correction is pending', async () => {
+  const gate = deferred(), entered = deferred()
+  const { engine } = makeEnv({ scripts: [async function* () {
+    entered.resolve()
+    await gate.promise
+    yield { type: 'text-delta', text: '{"action":"finish","summary":"late"}' }
+  }] })
+  try {
+    const { runId } = engine.startCommand('查看标题')
+    await entered.promise
+    const ticket = engine.beginSpeech()
+    const accepted = engine.finishSpeech(ticket, '改为，核对折扣')
+    assert.deepEqual(await engine.finishSpeech(ticket, '停止任务'), { kind: 'ignored' })
+    gate.resolve()
+    assert.deepEqual(await accepted, { kind: 'draft', runId, revision: 'replace', text: '核对折扣' })
+    assert.equal(engine.snapshot().canResume, true)
+  } finally { gate.resolve(); await engine.dispose() }
+})

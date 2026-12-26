@@ -507,6 +507,7 @@ export function apply(ctx, options = {}) {
   })
   const voice = createVoiceBus({
     engine,
+    sendPrivate: (connection, type, data) => connection.sendJson(makeEvent(type, data)),
     stt: options.stt ?? resolveSttProvider(ctx),
     realtime,
     ...(options.voice ?? {}),

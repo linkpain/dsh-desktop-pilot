@@ -123,6 +123,7 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
   const port = server.address().port
   const client = new WebSocket(`ws://127.0.0.1:${port}/api/dsh-desktop-pilot/stream`)
   const events = []
+  let observer
   client.addEventListener('message', (message) => {
     try { events.push(JSON.parse(String(message.data))) } catch { /* ignore */ }
   })
@@ -135,6 +136,7 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
     await waitFor(() => events.some(event => event.type === 'session.created'), { message: 'session.created missing' })
     const created = events.find(event => event.type === 'session.created')
     assert.equal(created.data.voice.available, true)
+    assert.equal(created.data.voice.supportsReview, true)
     assert.equal(created.data.voice.provider, 'mock-streaming-stt')
 
     client.send(JSON.stringify({
@@ -165,6 +167,7 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
     client.send(JSON.stringify({ type: 'voice.stop', data: { finalize: true, sessionSeq: 124 } }))
     await waitFor(() => events.some(e => e.type === 'voice.draft'), { message: 'speech pause lost the STT draft' })
     const draft = events.find(e => e.type === 'voice.draft').data
+    assert.equal(draft.sessionSeq, 124)
     assert.equal(draft.revision, 'replace')
     assert.equal(draft.text, '只看标题')
     assert.equal(draft.runId, events.find(e => e.type === 'voice.bargein').data.runId)
@@ -180,6 +183,36 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
     assert.equal(events.filter(e => e.type === 'voice.state').at(-1).data.listening, false)
     assert.equal(model.requests.length, 2)
 
+    // A second HUD may see the shared listening status, but never an unsent
+    // transcript, even after the owner has released push-to-talk.
+    const other = []
+    observer = new WebSocket(client.url)
+    observer.addEventListener('message', message => other.push(JSON.parse(String(message.data))))
+    await waitFor(() => other.some(e => e.type === 'session.created'))
+    const before = helperCalls.length
+    for (const [sessionSeq, mode] of [[126, 'push-to-talk'], [127, 'continuous']]) {
+      transcript = '只在本机核对草稿' + sessionSeq
+      client.send(JSON.stringify({ type: 'voice.start', data: { mode, sessionSeq, reviewFirst: true } }))
+      for (const [i, payload] of [Buffer.alloc(3840, 32), Buffer.alloc(19200)].entries()) {
+        client.send(encodeMediaFrame({ kind: 2, sessionSeq, frameSeq: i, timestamp: i, payload }))
+      }
+      if (mode === 'push-to-talk') client.send(JSON.stringify({ type: 'voice.stop', data: { sessionSeq, finalize: true } }))
+      await waitFor(() => events.some(e => e.type === 'voice.draft' && e.data.sessionSeq === sessionSeq))
+      const draftIndex = events.findIndex(e => e.type === 'voice.draft' && e.data.sessionSeq === sessionSeq)
+      const proposed = events[draftIndex].data
+      const pending = events.slice(0, draftIndex).filter(e => e.type === 'voice.state').at(-1).data
+      assert.equal(pending.sessionSeq, sessionSeq)
+      assert.equal(pending.recognizing, true)
+      await waitFor(() => events.slice(draftIndex + 1).some(e => e.type === 'voice.state' && e.data.recognizing === false))
+      assert.deepEqual(proposed, { kind: 'draft', runId: null, revision: 'new', text: transcript, sessionSeq })
+    }
+    observer.send(JSON.stringify({ type: 'ping' }))
+    await waitFor(() => other.some(e => e.type === 'pong'))
+    assert.ok(other.some(e => e.type === 'voice.state' && e.data.sessionSeq === 127))
+    assert.equal(other.some(e => ['voice.draft', 'transcript.partial', 'transcript.final'].includes(e.type)), false)
+    assert.equal(model.requests.length, 2)
+    assert.equal(helperCalls.slice(before).some(call => call.cmd === 'ping'), false)
+
     client.send(JSON.stringify({ type: 'voice.start', data: { mode: 'continuous' } }))
     client.send(JSON.stringify({ type: 'stop' }))
     await waitFor(() => events.some(event => event.type === 'ack' && event.data.type === 'stop'))
@@ -187,6 +220,7 @@ test('voice events and binary audio flow through the real apply() WebSocket brid
     assert.equal(events.filter(event => event.type === 'voice.state').at(-1).data.listening, false)
   } finally {
     releaseLateAction()
+    try { observer?.close() } catch { /* ignore */ }
     try { client.close() } catch { /* ignore */ }
     await new Promise(resolve => server.close(resolve))
     for (const dispose of disposers.reverse()) await dispose()
