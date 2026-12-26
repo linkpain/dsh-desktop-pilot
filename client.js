@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.6'
+    const VERSION = '2.4.7'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -685,6 +685,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false)
       const [liveOpen, setLiveOpen] = useState(false)
       const [typed, setTyped] = useState('')
+      const [appendId, setAppendId] = useState(null)
       const [editId, setEditId] = useState(null)
       const [followId, setFollowId] = useState(null)
       const [preview, setPreview] = useState(null)
@@ -821,6 +822,7 @@ window.__ModuleLoader__.load({
       }, [open, hasMemory, state?.runId])
       const staleFollow = Boolean(followId && !following)
       const staleEdit = Boolean(typed && (paused ? editId !== state.runId : editId))
+      const appending = Boolean(paused && state.runId && appendId === state.runId)
       const hasRevision = paused && state?.canRevise && !staleEdit && !staleFollow && Boolean(typed.trim())
       const editGoal = value => {
         setEditId(paused && value ? state.runId : null)
@@ -1029,7 +1031,7 @@ window.__ModuleLoader__.load({
           } catch { /* fall through to the HTTP route */ }
         }
         try {
-          const body = paused ? { runId: state.runId, replacement: text }
+          const body = paused ? { runId: state.runId, replacement: text, ...(appending ? { revision: 'append' } : {}) }
             : following ? { text, followUpTo: followId } : { text }
           await postJson(paused ? '/resume' : '/command', body, 15_000, TEXT.commandTimeout)
           setFollowId(null)
@@ -1043,7 +1045,7 @@ window.__ModuleLoader__.load({
           setClientError(error.message || TEXT.busyServer)
           await refresh()
         }
-      }, [refresh, following, followId, staleFollow, staleEdit, paused, state?.runId])
+      }, [refresh, appending, following, followId, staleFollow, staleEdit, paused, state?.runId])
 
       const inspectMemory = async () => {
         const seq = ++previewSeq.current
@@ -1305,7 +1307,7 @@ window.__ModuleLoader__.load({
         : ''
       const modeLabel = state?.mode || status?.realtime?.mode || ''
       const voiceHint = voiceInfo?.streaming ? TEXT.micHint : TEXT.micBatchHint
-      const commandHint = paused ? (zh ? '输入完整新目标，替换原任务' : 'Replace the current goal')
+      const commandHint = appending ? (zh ? '仅填写新增约束或更正' : 'Add a requirement or correction') : paused ? (zh ? '输入完整新目标，替换原任务' : 'Replace the current goal')
         : following && state?.awaitingReply ? (zh ? '回答上轮问题，补充要求' : 'Answer the previous question')
         : following ? (zh ? '输入追问或补充说明' : 'Ask a follow-up')
         : textOnly ? TEXT.typeCommand : TEXT.placeholder
@@ -1439,7 +1441,11 @@ window.__ModuleLoader__.load({
                   'aria-pressed': voiceMode === 'push-to-talk',
                   title: TEXT.pttStart,
                 }, voiceMode === 'push-to-talk' ? '●  ' + TEXT.pttRelease : voicePending ? '…  ' + TEXT.micStarting : '✋  ' + TEXT.pttStart)),
-              paused && state?.canRevise && state.transcript && !typed && !staleFollow ? h('button', {
+              paused && state?.canRevise && !staleFollow ? h('button', {
+                type: 'button', className: 'dsh-dp-mainbtn', 'aria-pressed': appending,
+                onClick: () => setAppendId(appending ? null : state.runId),
+              }, appending ? (zh ? '✓ 补充要求 · 点此改为替换' : '✓ Append · Switch to replace') : (zh ? '补充要求' : 'Add a requirement')) : null,
+              paused && !appending && state?.canRevise && state.transcript && !typed && !staleFollow ? h('button', {
                 type: 'button', className: 'dsh-dp-mainbtn', onClick: () => { editGoal(state.transcript); inputRef.current?.focus() },
               }, zh ? '编辑原目标' : 'Edit previous goal') : null,
               staleEdit && !staleFollow ? h('button', {
@@ -1468,7 +1474,8 @@ window.__ModuleLoader__.load({
               }, zh ? '清除本次结果' : 'Clear result') : null,
               !locked && advice && (intent === 'cancel' || (hasMemory && !following)) ? h('div', { className: 'dsh-dp-hint', role: 'status' }, advice) : null,
               paused || hasMemory ? h('div', { className: 'dsh-dp-hint' }, paused
-                ? state?.canRevise ? (zh ? '发送替换目标并继续。已执行的操作不会撤回。' : 'Send to replace the goal and resume. Prior actions remain.')
+                ? appending ? (zh ? '保留原目标，冲突时以补充要求为准。操作不会撤回。' : 'Keep the goal. Corrections take priority. Prior actions remain.')
+                : state?.canRevise ? (zh ? '发送替换目标并继续。已执行的操作不会撤回。' : 'Send to replace the goal and resume. Prior actions remain.')
                   : (zh ? '仅可继续复核或停止' : 'Resume verification or stop')
                 : state?.retryFollowUp && !following ? (zh ? '上一轮仍可追问。本次失败的指令未记入对话。' : 'Previous context retained. Failed attempt excluded.')
                 : following ? (zh ? '追问会附带近期目标与回答摘要。' : 'Includes recent goals and replies.')

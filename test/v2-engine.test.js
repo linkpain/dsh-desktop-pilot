@@ -1878,3 +1878,25 @@ test('cancel command requires matching paused task and never reaches the model',
     assert.equal(env.model.requests.length, 1)
   } finally { await e.dispose() }
 })
+
+test('add a requirement at a checkpoint without replaying the completed action or losing the budget', async () => {
+  const env = makeEnv({ scripts: ['{"action":"move","x":12,"y":20,"plan":["过期步骤","旧复核"],"planStep":1}',
+    { hang: true }, '{"action":"finish","summary":"复查完成"}'] })
+  const e = env.engine
+  try {
+    const { runId } = e.startCommand('检查预览')
+    const run = e.activeRun
+    await waitFor(() => env.model.requests.length === 2)
+    e.pause(runId)
+    await run.promise
+    for (const [text, kind] of [['','append'], ['X'.repeat(2000),'append'], ['内容','merge']]) {
+      assert.throws(() => e.resume(runId, text, kind), { statusCode: 400 })
+      assert.ok(e.snapshot().canRevise)
+    }
+    e.resume(runId, '只看标题', 'append')
+    await e.activeRun.promise
+    assert.match(turnPrompt(env, 2), /检查预览[\s\S]+只看标题/)
+    assert.doesNotMatch(turnPrompt(env, 2), /过期步骤/)
+    assert.equal(e.snapshot().step, 1)
+  } finally { await e.dispose() }
+})

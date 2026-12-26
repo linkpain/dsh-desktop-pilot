@@ -36,12 +36,12 @@
    <StackPanel Name="ReviseBox" Visibility="Collapsed" Margin="0,12,0,0">
     <DockPanel>
      <Button Name="EditPrevious" DockPanel.Dock="Right" FontSize="12" Padding="9,5" Content="编辑原目标"/>
-     <TextBlock Text="修改目标后继续" VerticalAlignment="Center" FontWeight="SemiBold"/>
+     <CheckBox Name="AppendGoal" Content="补充要求（保留原目标）" VerticalAlignment="Center" Foreground="White"/>
     </DockPanel>
     <TextBox Name="Revision" MaxLength="2000" AcceptsReturn="True" Height="64" Padding="8"
              VerticalScrollBarVisibility="Auto" Background="#223D62" Foreground="White" CaretBrush="White"
              TextWrapping="Wrap" BorderBrush="#6081AE" Margin="0,6" AutomationProperties.Name="完整新目标"/>
-    <TextBlock Text="留空沿用原目标。已执行的操作不会撤回。" FontSize="12" Foreground="#B3CBEE"/>
+    <TextBlock Text="默认替换目标，留空继续。已执行操作不会撤回。" FontSize="12" Foreground="#B3CBEE"/>
    </StackPanel>
    <DockPanel Margin="0,14,0,0">
     <Button Name="Stop" DockPanel.Dock="Right" Background="#B93448" Content="停止  F9"/>

@@ -101,7 +101,7 @@ export function makeSession(send, options = {}) {
         }
         return
       case 'pause': engine.pause(input.runId); return
-      case 'resume': engine.resume(input.runId, input.replacement); return
+      case 'resume': engine.resume(input.runId, input.replacement, input.revision); return
       case 'suggest': {
         const s = engine.snapshot()
         if (s.memoryCount && input.runId === s.runId) emit({ type: 'intent', runId: input.runId, sequence: input.sequence,
