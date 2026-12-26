@@ -27,6 +27,11 @@ export function configuration(input) {
 }
 
 export function makeSession(send, options = {}) {
+  let speech, lastSerial = 0
+  function cancelSpeech() {
+    speech?.controller.abort()
+    speech = undefined
+  }
   let displayKey
   // Compare the credential used by the previous task without retaining its raw value.
   const sessionSalt = randomBytes(32)
@@ -50,7 +55,7 @@ export function makeSession(send, options = {}) {
         ...(s.canRevise ? { pausedGoal: s.transcript } : {}),
         step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         actions: s.actions.map(a => a.label).join('  →  ') })
-      if (s.finishedAt && !s.canResume) secret = ''
+      if (s.finishedAt && !s.canResume) { cancelSpeech(); secret = '' }
       if (s.phase === 'idle' || (s.finishedAt && !s.canResume && !s.memoryCount)) account = undefined
     }
   })
@@ -112,13 +117,39 @@ export function makeSession(send, options = {}) {
         account = fingerprint
         return
       }
+      case 'speech.begin': {
+        const { runId, serial } = input
+        const s = engine.snapshot()
+        if (probing || !runId || runId !== s.runId || !Number.isSafeInteger(serial) || serial <= lastSerial ||
+            (!engine.activeRun && !s.canResume) || engine.confirming) return
+        cancelSpeech()
+        lastSerial = serial
+        speech = { serial, runId, controller: new AbortController(), token: engine.beginSpeech() }
+        return
+      }
+      case 'speech.cancel':
+        if (speech && input.runId === speech.runId) cancelSpeech()
+        return
+      case 'speech.final': {
+        const item = speech
+        const { runId, serial, text } = input
+        if (!item || item.used || runId !== item.runId || serial !== item.serial ||
+            item.token.runId !== runId || engine.snapshot().runId !== runId) return
+        item.used = true
+        if (typeof text !== 'string' || !text.trim() || text.length > 2000) return
+        const result = await engine.finishSpeech(item.token, text, item.controller.signal)
+        if (speech !== item || result.runId !== runId || !engine.snapshot().canResume) return
+        if (result.kind === 'draft') emit({ type: 'dictation', runId, serial, text: result.text, revision: result.revision })
+        if (result.kind === 'notice') emit({ type: 'speech.notice', runId, serial, message: result.message })
+        return
+      }
       case 'answer':
         if (typeof input.approved !== 'boolean' || !engine.confirmAnswer(input.id, input.approved)) {
           throw Error('确认已失效，请检查当前任务')
         }
         return
       case 'pause': engine.pause(input.runId); return
-      case 'resume': engine.resume(input.runId, input.replacement, input.revision); return
+      case 'resume': cancelSpeech(); engine.resume(input.runId, input.replacement, input.revision); return
       case 'suggest': {
         const s = engine.snapshot()
         if (s.memoryCount && input.runId === s.runId) emit({ type: 'intent', runId: input.runId, sequence: input.sequence,
@@ -133,7 +164,7 @@ export function makeSession(send, options = {}) {
         return
       }
       case 'forget': engine.clearMemory(input.runId); return
-      case 'stop': engine.stop(); return
+      case 'stop': cancelSpeech(); engine.stop(); return
       default: throw Error('未知命令')
     }
   }
@@ -149,6 +180,7 @@ export function makeSession(send, options = {}) {
     async close() {
       if (ended) return
       ended = true
+      cancelSpeech()
       secret = ''
       await engine.dispose()
     },

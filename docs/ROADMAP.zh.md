@@ -84,7 +84,7 @@ DSH 插件从本地开发版 2.2.0 升至 2.2.1，包含模型分组搜索和目
 | 2.4.6 | 压缩摘要并保留任务线索 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.6) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.6) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.6/DesktopPilot-2.4.6-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.6/DesktopPilot-2.4.6-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.6) |
 | 2.4.5 | 识别对话意图 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.5) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.5) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.5/DesktopPilot-2.4.5-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.5/DesktopPilot-2.4.5-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.5) |
 
-独立版为未签名的便携程序。请核对同一行的 SHA-256 文件。各版本固定链接对应当时的代码，推荐使用 2.4.12。
+独立版为未签名的便携程序。请核对同一行的 SHA-256 文件。各版本固定链接对应当时的代码。
 
 ## 2.4.5 识别对话意图
 
@@ -120,10 +120,18 @@ DSH 插件从本地开发版 2.2.0 升至 2.2.1，包含模型分组搜索和目
 
 阶段间暂停会在界面中列出上一阶段的结果和下一阶段目标。时间线保留跨阶段动作类别与时间，后续阶段的模型请求不包含先前阶段的回答。后台点击按钮、菜单项、链接和列表项时再次检查控件身份，目标变更则放弃本次派发。
 
+## 2.5.0 语音打断和操作协同
+
+- DSH 插件在 Planner 模式可以用持续聆听或按住说话打断当前操作。先暂停，收到识别结果后再生成草稿。仅手动确认才能继续。
+- 插件的 Native Live 支持打断播报、丢弃上一轮迟到的动作和音频。实时会话的操作暂停与屏幕共享分开控制。
+- Windows 独立版新增可选的本机听写和朗读。按需启用麦克风，可口述补充、替换或交接。未安装语音包时可继续打字。
+- 两端共同核验任务身份、显示器和授权状态。外部服务中断复核时不再把未核实的结果记为完成。
+
+[插件](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.5.0) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.5.0) · [Windows EXE 和 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.0)
+
 ## 后续里程碑
 
 | 版本 | 共享目标 | 验收重点 |
 | --- | --- | --- |
-| 2.5.0 | 实时语音、打断和操作协同 | 插件已有语音路径纳入双端验收，验证中断速度和无语音回退 |
 | 2.6.0 | 模型组合、本地推理、成本和延迟 | 对同组任务比较成功率、成本和响应时间 |
 | 3.0.0 | 桌面协作和稳定性验收 | 覆盖多应用切换、连续任务、授权、急停与恢复 |

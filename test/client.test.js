@@ -11,7 +11,7 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 function loadClient(language = 'zh-CN', fetch, globals = {}) {
   let loaded
   const window = { ...globals, __ModuleLoader__: { load(definition) { loaded = definition } } }
-  vm.runInNewContext(source, { window, navigator: { language }, fetch, AbortController, console, setTimeout, clearTimeout, setInterval, clearInterval, URL, TextEncoder, TextDecoder, btoa }, { filename: clientPath })
+  vm.runInNewContext(source, { window, WebSocket: globals.WebSocket, location: globals.location, navigator: { language }, fetch, AbortController, console, setTimeout, clearTimeout, setInterval, clearInterval, URL, TextEncoder, TextDecoder, btoa }, { filename: clientPath })
   assert.ok(loaded, 'client registers through __ModuleLoader__.load')
   let requested = []
   const React = {
@@ -112,8 +112,10 @@ test('English locale is selected from navigator.language', () => {
   assert.equal(textOf(tree).includes('打开 Desktop Pilot'), false)
 })
 
-function hudRenderer(localStorage, fetch, initialStatus) {
-  const { loaded, React } = loadClient('zh-CN', fetch, { localStorage, innerWidth: 1000, innerHeight: 700 })
+function hudRenderer(localStorage, fetch, initialStatus, socket) {
+  const { loaded, React } = loadClient('zh-CN', fetch, { localStorage, innerWidth: 1000, innerHeight: 700,
+    ...(socket ? { WebSocket: class { constructor() { return socket } }, location: { protocol: 'https:', host: 'localhost' } } : {}) })
+  if (socket) React.useEffect = f => { if (String(f).includes('new WebSocket(') && !socket.onmessage) f() }
   const slots = initialStatus ? [initialStatus] : []
   let index, render
   React.useState = initial => {
@@ -631,4 +633,33 @@ test('handoff never silently resumes with a blank note and never replaces the or
   byClass(render(), 'dsh-dp-textarea').props.onChange({ target: { value: '已选择第二个' } })
   await resume()
   assert.deepEqual(requests, [['resume', { runId: 'current', replacement: '已选择第二个', revision: 'handoff' }]])
+})
+
+test('spoken edits in the HUD are opt-in, preserve typing and expire with their task', async () => {
+  const socket = { readyState: 1, send() {} }, requests = []
+  const status = { ok: true, state: { phase: 'paused', runId: 'r', canResume: true, canRevise: true } }
+  const render = hudRenderer(null, async (url, options) => {
+    if (options.body) requests.push([url.split('/').at(-1), JSON.parse(options.body)])
+    return { ok: true, json: async () => status }
+  }, status, socket)
+  render()
+  socket.onopen()
+  const send = (type, data) => socket.onmessage({ data: JSON.stringify({ type, data }) })
+  const button = name => findButtons(render()).find(b => textOf(b).includes(name))
+  const input = () => byClass(render(), 'dsh-dp-textarea')
+  send('voice.bargein', { runId: 'r', mode: 'continuous' })
+  input().props.onChange({ target: { value: 'my text' } })
+  send('voice.draft', { runId: 'r', revision: 'append', text: '会议记录' })
+  assert.equal(input().props.value, 'my text')
+  assert.equal(button('请先清空输入框').props.disabled, true)
+  input().props.onChange({ target: { value: '' } })
+  button('使用草稿').props.onClick()
+  assert.equal(input().props.value, '会议记录')
+  assert.equal(requests.length, 0)
+  byClass(render(), 'dsh-dp-send').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(requests, [['resume', { runId: 'r', revision: 'append', replacement: '会议记录' }]])
+  send('voice.draft', { runId: 'r', revision: 'replace', text: '过期草稿' })
+  send('task.updated', { state: { ...status.state, runId: 's' } })
+  assert.doesNotMatch(textOf(render()), /过期草稿/)
 })

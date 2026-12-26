@@ -61,10 +61,13 @@ export async function runJourney(ctx, selection, { row, offline = false, signal,
     engine.startCommand('读取当前记事本中 Ticket 后的编号，打开文件资源管理器（用 open_app 和 reference 携带编号），找到编号相同的 .txt 文件，用本轮 controlId 单击选中它。禁止打开文件。看到该行高亮后，finish 的 summary 只写选中编号，不带扩展名。')
     await engine.activeRun.promise
     const state = engine.snapshot()
-    const outcome = await helper.request('outcome')
+    // A failed shell read-back should not erase evidence of earlier actions.
+    const outcome = await helper.request('outcome').catch(() => null)
     const metrics = { row: row + 1, turns: state.turn, requests: state.usage.requests,
-      read: reference === target, selected: outcome.selected?.length === 1 && outcome.selected[0] === target + '.txt',
+      preflight: state.usage.requests === 0 && state.phase === 'error',
+      read: reference === target, selected: outcome?.selected?.length === 1 && outcome.selected[0] === target + '.txt',
       clicks: events.filter(x => x === 'click').length, claimed: Boolean(answer), exact: answer === target }
+    if (!outcome?.ok) Object.assign(metrics, { interrupted: true, outcomeFailed: true })
     try {
       verifyStage('explorer', target, answer, outcome)
       if (state.phase !== 'done' || !metrics.read || events.join() !== 'open_app,click') throw Error('Unexpected sequence')
@@ -115,22 +118,65 @@ export async function runForm(ctx, selection, { row, report = console.log } = {}
   } finally { await engine.dispose() }
 }
 
+// Some providers ignore AbortSignal, even while closing an iterator. Stop
+// waiting locally and discard late actions, answers and end-of-stream events.
+async function beforeDeadline(pending, signal) {
+  let cancel
+  const cancelled = new Promise(resolve => { cancel = () => resolve() })
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    if (signal.aborted) cancel()
+    const result = await Promise.race([pending, cancelled])
+    signal.throwIfAborted()
+    return result
+  } finally { signal.removeEventListener('abort', cancel) }
+}
+
+async function* guardedChunks(source, signal) {
+  const iterator = source[Symbol.asyncIterator]?.() ?? source[Symbol.iterator]()
+  let done = false
+  try {
+    while (!done) {
+      signal.throwIfAborted()
+      const next = await beforeDeadline(iterator.next(), signal)
+      done = next.done
+      if (!done) yield next.value
+    }
+  } finally {
+    if (!done && iterator.return) await beforeDeadline(iterator.return(), signal)
+  }
+}
+
 // Count calls before entering the provider, including retries and interrupted streams.
 export async function runSuite(ctx, selection, { scenario, runs, limit, report = console.log },
   task = scenario === 'files' ? runJourney : scenario === 'conversation' ? runConversation : runForm) {
   if (!['files', 'form', 'conversation'].includes(scenario) || !Number.isInteger(runs) || runs < 1 || runs > 40 ||
       !Number.isInteger(limit) || limit < 1 || limit > 120) throw Error('Invalid suite parameters')
   let used = 0, blocked = false, failures = 0
+  let timedOut = false, interrupted = false
   const bounded = { attachments: ctx.attachments, llm: {
     resolveModelInfo: (...args) => ctx.llm.resolveModelInfo(...args),
     async *stream(options) {
       if (used >= limit || blocked) throw Error('Batch halted')
-      used++
       const timeout = AbortSignal.timeout(43000)
       const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
-      for await (const chunk of ctx.llm.stream({ ...options, maxTokens: 800, signal })) {
-        if (['AUTH', 'QUOTA', 'INSUFFICIENT_QUOTA', 'FORBIDDEN'].includes(chunk.reason?.failure?.code)) blocked = true
-        yield chunk
+      try {
+        signal.throwIfAborted()
+        used++
+        const source = ctx.llm.stream({ ...options, maxTokens: 800, signal })
+        for await (const chunk of guardedChunks(source, signal)) {
+          signal.throwIfAborted()
+          if (['AUTH', 'QUOTA', 'INSUFFICIENT_QUOTA', 'FORBIDDEN'].includes(chunk.reason?.failure?.code)) blocked = true
+          yield chunk
+        }
+        signal.throwIfAborted()
+      } finally {
+        // The provider may still have work in flight. Never start another
+        // task in this batch or credit an interrupted run as successful.
+        if (signal.aborted) {
+          timedOut = timeout.aborted && signal.reason === timeout.reason
+          interrupted = blocked = true
+        }
       }
     },
   } }
@@ -142,6 +188,7 @@ export async function runSuite(ctx, selection, { scenario, runs, limit, report =
       record = await task(bounded, selection, { row: [1, 2, 0][id % 3], report() {} })
     } catch { record = { passed: false, interrupted: true } }
     const entry = { scenario, id, ...record, charged: used - before, ms: Date.now() - start }
+    if (interrupted) Object.assign(entry, { passed: false, interrupted: true, timedOut })
     if (!entry.charged) entry.passed = false
     rows.push(entry)
     report(entry)

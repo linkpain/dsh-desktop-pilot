@@ -1,0 +1,278 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Speech.Recognition;
+using System.Speech.Synthesis;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Threading;
+
+// UI-thread commands and callbacks, serialized device work off the dispatcher.
+// A change of owner invalidates both queued events and pending device opens.
+sealed class PilotSpeech : IDisposable {
+    public event Action Detected, Changed;
+    public event Action<string> Recognized, Uncertain, Problem;
+    public bool Listening { get; private set; }
+    public bool Speaking { get; private set; }
+
+    interface IDevice : IDisposable {
+        void Listen(Func<bool> live, Action detected, Action<string,float> words, Action failed);
+        void Speak(Func<bool> live, string text, Action<bool> finished);
+    }
+
+    readonly Action<Action> post, queue;
+    readonly Func<IDevice> create;
+    Task tail = Task.FromResult(0);
+    IDevice device;
+    int generation;
+    bool disposed;
+
+    public PilotSpeech() {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        post = callback => {
+            if (!dispatcher.HasShutdownStarted)
+                dispatcher.BeginInvoke(DispatcherPriority.Input, callback);
+        };
+        queue = work => {
+            tail = tail.ContinueWith(_ => work(), CancellationToken.None,
+                TaskContinuationOptions.None, TaskScheduler.Default);
+        };
+        // Delay touching System.Speech until an explicit voice command.
+        create = () => new WindowsDevice();
+    }
+
+    PilotSpeech(Action<Action> dispatch, Action<Action> schedule, Func<IDevice> factory) {
+        post = dispatch;
+        queue = schedule;
+        create = factory;
+    }
+
+    public void Start() {
+        if (!disposed && !Listening) Switch(true, null);
+    }
+    public void Speak(string text) {
+        if (disposed || String.IsNullOrWhiteSpace(text)) return;
+        text = text.Trim();
+        if (text.Length > 600) text = text.Substring(0, Char.IsHighSurrogate(text[599]) ? 599 : 600);
+        Switch(false, text);
+    }
+    public void Interrupt() { if (Speaking) Stop(); }
+    public void Stop() {
+        if (!disposed && (Speaking || Listening)) Switch(false, null);
+    }
+    public void Dispose() {
+        if (disposed) return;
+        disposed = true;
+        Switch(false, null);
+    }
+
+    void Switch(bool listen, string text) {
+        int ticket = Interlocked.Increment(ref generation);
+        Func<bool> live = () => ticket == Volatile.Read(ref generation);
+        Action<Action> deliver = callback => {
+            if (live()) post(() => { if (live()) callback(); });
+        };
+        Action<bool> finish = failed => deliver(() => {
+            Stop();
+            if (failed && !disposed && !Speaking && !Listening && Problem != null)
+                Problem(listen ? "本机语音识别不可用，已切回文字。请检查 Windows 语音包和麦克风权限。"
+                               : "本机朗读不可用，请查看文字结果。");
+        });
+        Listening = listen;
+        Speaking = text != null;
+        queue(() => {
+            if (!live()) return;
+            try {
+                // The previous device must be closed before opening the other direction.
+                // In particular, playback cannot feed commands back into the recognizer.
+                Release();
+                if (!live() || (!listen && text == null)) return;
+                device = create();
+                if (listen) {
+                    device.Listen(live,
+                        () => deliver(() => { if (Detected != null) Detected(); }),
+                        (value, confidence) => {
+                            if (!(confidence >= 0f && confidence <= 1f) || value == null || value.Length > 2000) return;
+                            if (confidence < 0.45f || String.IsNullOrWhiteSpace(value)) {
+                                // A tentative phrase may only be reviewed in the idle editor.
+                                deliver(() => { if (Uncertain != null) Uncertain(confidence >= 0.15f ? value.Trim() : ""); });
+                            } else {
+                                deliver(() => { if (Recognized != null) Recognized(value.Trim()); });
+                            }
+                        },
+                        () => finish(true));
+                } else {
+                    device.Speak(live, text, finish);
+                }
+            } catch {
+                try { Release(); } catch { }
+                finish(true);
+            }
+        });
+        if (!disposed && Changed != null) Changed();
+    }
+
+    void Release() {
+        var previous = device;
+        device = null;
+        if (previous != null) previous.Dispose();
+    }
+
+    // Keep general dictation available on recognizers that lack mixed grammars.
+    internal static void LoadGrammars(SpeechRecognitionEngine recognizer) {
+        recognizer.LoadGrammar(new DictationGrammar());
+        CultureInfo culture = recognizer.RecognizerInfo.Culture;
+        string lang = culture.TwoLetterISOLanguageName;
+        if (lang != "zh" && lang != "en") return;
+        bool zh = lang == "zh";
+        var commands = zh ? new[] { "暂停", "暂停一下", "停止任务", "停止", "急停", "继续" }
+                          : new[] { "pause", "stop", "stop task", "resume", "continue" };
+        var edits = zh ? new[] { "补充", "改为", "交接" }
+                       : new[] { "add requirement", "replace goal", "handoff" };
+        foreach (bool edit in new[] { false, true }) {
+            try {
+                var phrase = new GrammarBuilder { Culture = culture };
+                phrase.Append(new Choices(edit ? edits : commands));
+                if (edit) phrase.AppendDictation();
+                recognizer.LoadGrammar(new Grammar(phrase) { Name = edit ? "edit" : "commands", Priority = 1 });
+            } catch (NotSupportedException) { }
+              catch (InvalidOperationException) { }
+              catch (ArgumentException) { }
+              catch (System.Runtime.InteropServices.COMException) { }
+        }
+    }
+
+    sealed class WindowsDevice : IDevice {
+        SpeechRecognitionEngine input;
+        SpeechSynthesizer output;
+
+        static int Priority(RecognizerInfo info) {
+            var locale = CultureInfo.CurrentUICulture;
+            if (info.Culture.Name == locale.Name) return 0;
+            if (info.Culture.TwoLetterISOLanguageName == locale.TwoLetterISOLanguageName) return 1;
+            return info.Culture.TwoLetterISOLanguageName == "zh" ? 2 : 3;
+        }
+
+        public void Listen(Func<bool> live, Action detected, Action<string,float> words, Action failed) {
+            var installed = new List<RecognizerInfo>(SpeechRecognitionEngine.InstalledRecognizers());
+            installed.Sort((a,b) => Priority(a).CompareTo(Priority(b)));
+            foreach (var info in installed) {
+                if (!live()) return;
+                try {
+                    input = new SpeechRecognitionEngine(info);
+                    LoadGrammars(input);
+                    break;
+                } catch {
+                    if (input != null) input.Dispose();
+                    input = null;
+                }
+            }
+            if (input == null) throw new InvalidOperationException();
+            input.InitialSilenceTimeout = TimeSpan.Zero;
+            input.EndSilenceTimeout = TimeSpan.FromMilliseconds(350);
+            input.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(600);
+            input.SpeechDetected += delegate { detected(); };
+            input.SpeechRecognitionRejected += delegate { if (live()) words("", 0f); };
+            input.SpeechRecognized += (sender, e) => {
+                if (live() && e.Result != null) words(e.Result.Text, e.Result.Confidence);
+            };
+            // A continuous session should only end in response to Stop. An unexpected
+            // device exit must visibly return control to the text UI.
+            input.RecognizeCompleted += delegate { failed(); };
+            if (!live()) return;
+            input.SetInputToDefaultAudioDevice();
+            if (live()) input.RecognizeAsync(RecognizeMode.Multiple);
+        }
+
+        public void Speak(Func<bool> live, string text, Action<bool> finished) {
+            if (!live()) return;
+            output = new SpeechSynthesizer();
+            output.SpeakCompleted += (sender, e) => finished(e.Cancelled || e.Error != null);
+            if (!live()) return;
+            output.SetOutputToDefaultAudioDevice();
+            if (live()) output.SpeakAsync(text);
+        }
+
+        public void Dispose() {
+            if (input != null) {
+                try { input.RecognizeAsyncCancel(); } catch { }
+                try { input.SetInputToNull(); } catch { }
+                input.Dispose();
+            }
+            if (output != null) {
+                try { output.SpeakAsyncCancelAll(); } catch { }
+                try { output.SetOutputToNull(); } catch { }
+                output.Dispose();
+            }
+        }
+    }
+
+    // Offline exercise for the packaged --self-test. No audio endpoints are opened.
+    sealed class FakeDevice : IDevice {
+        public Action Detected, Failed;
+        public Action<string,float> Words;
+        public Action<bool> Finished;
+        public bool Closed, Broken;
+        public void Listen(Func<bool> live, Action detect, Action<string,float> words, Action fail) {
+            if (Broken) throw new InvalidOperationException();
+            Detected = detect; Words = words; Failed = fail;
+        }
+        public void Speak(Func<bool> live, string text, Action<bool> finish) { Finished = finish; }
+        public void Dispose() { Closed = true; }
+    }
+
+    public static PilotSpeech ForRenderTest() {
+        return new PilotSpeech(work => work(), work => work(), () => new FakeDevice());
+    }
+
+    public static bool SelfTest() {
+        var ui = new Queue<Action>();
+        var jobs = new Queue<Action>();
+        Action drain = () => {
+            while (jobs.Count > 0 || ui.Count > 0)
+                (jobs.Count > 0 ? jobs : ui).Dequeue()();
+        };
+        FakeDevice active = null;
+        bool broken = false, overlap = false;
+        int onsets = 0, problems = 0;
+        string received = "", tentative = "";
+        var voice = new PilotSpeech(ui.Enqueue, jobs.Enqueue, () => {
+            if (active != null && !active.Closed) overlap = true;
+            return active = new FakeDevice { Broken = broken };
+        });
+        voice.Detected += () => onsets++;
+        voice.Recognized += text => received += text;
+        voice.Uncertain += text => tentative += text;
+        voice.Problem += message => problems++;
+        voice.Start(); voice.Stop(); drain();
+        if (active != null || voice.Listening) return false;
+        voice.Start(); drain();
+        var mic = active;
+        mic.Detected(); mic.Words("noise", 0.1f); mic.Words("停止任务", 0.28f); mic.Words(" 一 ", 0.9f);
+        mic.Detected(); mic.Words("二", 0.8f); drain();
+        if (onsets != 2 || received != "一二" || tentative != "停止任务") return false;
+        mic.Detected(); mic.Words("late", 1);
+        voice.Speak("local"); drain();
+        if (!mic.Closed || !voice.Speaking || voice.Listening) return false;
+        var speaker = active;
+        mic.Failed(); mic.Words("echo", 1);
+        speaker.Finished(false);
+        voice.Start(); drain();
+        if (!speaker.Closed || voice.Speaking || !voice.Listening) return false;
+        active.Failed(); drain();
+        if (!active.Closed || voice.Listening || problems != 1) return false;
+        broken = true;
+        voice.Start(); drain();
+        if (!active.Closed || voice.Listening || problems != 2) return false;
+        voice.Speak("interrupt"); drain();
+        voice.Interrupt(); drain();
+        if (!active.Closed || voice.Speaking) return false;
+        voice.Speak("complete"); drain(); active.Finished(false); drain();
+        if (!active.Closed || voice.Speaking || voice.Listening) return false;
+        broken = false;
+        voice.Start(); drain(); active.Words("late", 1);
+        voice.Dispose(); voice.Start(); drain();
+        return !overlap && active.Closed && !voice.Listening && !voice.Speaking
+            && problems == 2 && onsets == 2 && received == "一二";
+    }
+}

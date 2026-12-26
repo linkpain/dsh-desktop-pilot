@@ -47,6 +47,20 @@
              TextWrapping="Wrap" BorderBrush="#6081AE" Margin="0,6" AutomationProperties.Name="完整新目标"/>
     <TextBlock Text="默认替换目标，留空继续。已执行操作不会撤回。" FontSize="12" Foreground="#B3CBEE"/>
    </StackPanel>
+   <StackPanel Name="TaskVoice" Margin="0,12,0,0">
+    <DockPanel>
+     <Button Name="TaskMic" DockPanel.Dock="Left" Padding="10,6" Content="开启麦克风" IsEnabled="False"
+             ToolTip="本机检测到语音时请求暂停。识别内容只填入空草稿，请核对后手动继续。"/>
+     <Button Name="TaskSpeak" DockPanel.Dock="Left" Margin="8,0,0,0" Padding="10,6" Content="朗读进度"
+             ToolTip="使用本机语音朗读当前进度，开始朗读会关闭麦克风。"/>
+     <TextBlock Name="VoiceMode" Text="麦克风已关" Margin="10,0,0,0" FontSize="12" Foreground="#B3CBEE" VerticalAlignment="Center"/>
+    </DockPanel>
+    <TextBlock Name="TaskSpeechHint" TextWrapping="Wrap" LineHeight="19" FontSize="12" Foreground="#C2D9FA" Margin="0,5,0,0">
+     <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+      <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+     </Style.Triggers></Style></TextBlock.Style>
+    </TextBlock>
+   </StackPanel>
    <DockPanel Margin="0,14,0,0">
     <Button Name="Stop" DockPanel.Dock="Right" Background="#B93448" Content="停止  F9"/>
     <Button Name="Pause" DockPanel.Dock="Right" Content="暂停" Margin="0,0,8,0"/>

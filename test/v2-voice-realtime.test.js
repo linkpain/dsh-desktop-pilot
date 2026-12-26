@@ -179,3 +179,55 @@ test('microphone mute is session-specific and stops audio forwarding without end
     assert.equal(voice.status().listening, true)
   } finally { await voice.dispose() }
 })
+
+test('Realtime detects local speech immediately, forwards the full stream and ignores old microphone owners', async () => {
+  let interrupts = 0
+  const realtime = createRealtime({ interruptForVoice() { interrupts++ } })
+  const { voice } = makeBus(realtime)
+  const old = {}, current = {}
+  const frame = (sessionSeq, frameSeq) => encodeMediaFrame({
+    kind: 2, sessionSeq, frameSeq, timestamp: frameSeq, payload: Buffer.alloc(16000 * 2 * 0.12, 32),
+  })
+  try {
+    await voice.handleClientEvent(old, { type: 'voice.start', data: { sessionSeq: 1 } })
+    await voice.handleClientEvent(current, { type: 'voice.start', data: { sessionSeq: 2 } })
+    voice.disconnect(old)
+    await voice.handleClientEvent(current, { type: 'voice.stop', data: { sessionSeq: 1 } })
+    await voice.handleClientEvent(current, { type: 'voice.cancel', data: { sessionSeq: 1 } })
+    voice.handleAudio(old, frame(1, 0))
+    voice.handleAudio(current, frame(1, 0))
+    voice.handleAudio(current, frame(2, 0))
+    voice.handleAudio(current, frame(2, 1))
+    assert.equal(voice.status().speech, true)
+    assert.equal(realtime.audio.length, 2)
+    assert.equal(interrupts, 1)
+    assert.equal(realtime.stopped, 1)
+    await voice.handleClientEvent(current, { type: 'voice.mute', data: { sessionSeq: 2, muted: true } })
+    assert.equal(voice.status().speech, false)
+    voice.handleAudio(current, frame(2, 2))
+    assert.equal(realtime.audio.length, 2)
+  } finally { await voice.dispose() }
+})
+
+test('Native Live refuses to overlap a running or paused Planner task and never redirects audio to STT', async () => {
+  const errors = []
+  const realtime = createRealtime()
+  let sttStarts = 0
+  const stt = { createSession() { sttStarts++ } }
+  const engine = {
+    activeRun: { id: 'busy' },
+    publish(type, data) { if (type === 'voice.error') errors.push(data) },
+  }
+  const voice = createVoiceBus({ engine, realtime, stt })
+  try {
+    const start = () => voice.handleClientEvent({}, { type: 'voice.start', data: { mode: 'push-to-talk' } })
+    await start()
+    engine.activeRun = null
+    engine.snapshot = () => ({ phase: 'paused' })
+    await start()
+    assert.equal(realtime.started, 0)
+    assert.equal(sttStarts, 0)
+    assert.equal(voice.status().listening, false)
+    assert.deepEqual(errors.map(e => e.code), ['VOICE_BUSY', 'VOICE_BUSY'])
+  } finally { await voice.dispose() }
+})

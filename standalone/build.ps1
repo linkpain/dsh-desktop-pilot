@@ -54,11 +54,11 @@ try {
 } finally { $writer.Dispose();$png.Dispose();$blue.Dispose();$g.Dispose();$img.Dispose() }
 $opts = @('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',"/out:$out",
   '/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Xaml.dll','/r:System.Security.dll','/r:System.IO.Compression.dll',
-  "/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\PresentationCore.dll",
+  "/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\System.Speech.dll",
   "/resource:$zip,payload","/resource:$notice,NODE_LICENSE",'/resource:LICENSE,MIT',
   '/resource:lib\v2\provider-presets.json,presets',
   '/resource:standalone\Main.xaml,Main.xaml','/resource:standalone\Monitor.xaml,Monitor.xaml')
-& $compiler @opts "/win32icon:$icon" standalone\Runtime.cs standalone\Pilot.cs native\DesktopPilotDisplay.cs
+& $compiler @opts "/win32icon:$icon" standalone\Runtime.cs standalone\Speech.cs standalone\Pilot.cs native\DesktopPilotDisplay.cs
 if ($LASTEXITCODE -ne 0) {throw 'Compilation failed'}
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $out).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$out.sha256" -Value "$hash  $([IO.Path]::GetFileName($out))" -Encoding ascii

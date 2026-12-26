@@ -600,7 +600,11 @@ export function apply(ctx, options = {}) {
   }
   const unsubscribe = engine.subscribe(event => {
     broadcast(event)
-    if (event.type === 'task.updated' && event.data.state.phase === 'paused' && !event.data.state.finishedAt) {
+    if (event.type === 'voice.shutdown') {
+      void voice.stopAll(event.data.reason).catch(() => logger.warn?.('[dsh-desktop-pilot] voice shutdown failed'))
+    }
+    if (event.type === 'task.updated' && event.data.state.phase === 'paused' &&
+        !event.data.state.speechPaused && !event.data.state.finishedAt) {
       void voice.stopAll('pause').catch(() => logger.warn?.('[dsh-desktop-pilot] pause: voice shutdown failed'))
     }
   })
