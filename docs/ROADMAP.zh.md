@@ -71,6 +71,21 @@ DSH 插件从本地开发版 2.2.0 升至 2.2.1，包含模型分组搜索和目
 
 切换模型来源、执行模式或显示器后，请新建任务。即使切回原配置，旧对话与暂停进度也不会恢复。DSH 默认模型在任务开始时锁定，下一项任务改用新默认模型时会重新询问看屏授权。独立版更换接口密钥后，不能再追问上个密钥下的对话。
 
+## 2.4.5 至 2.4.12 下载索引
+
+| 版本 | 更新 | DSH 插件 | Windows x64 |
+| --- | --- | --- | --- |
+| 2.4.12 | 多阶段与跨应用稳定性验收 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.12) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.12) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.12/DesktopPilot-2.4.12-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.12/DesktopPilot-2.4.12-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.12) |
+| 2.4.11 | 本机任务历史和时间线 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.11) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.11) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.11/DesktopPilot-2.4.11-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.11/DesktopPilot-2.4.11-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.11) |
+| 2.4.10 | 手动接管后协作继续 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.10) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.10) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.10/DesktopPilot-2.4.10-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.10/DesktopPilot-2.4.10-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.10) |
+| 2.4.9 | 分阶段执行长任务 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.9) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.9) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.9/DesktopPilot-2.4.9-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.9/DesktopPilot-2.4.9-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.9) |
+| 2.4.8 | 识别操作失败和重复循环 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.8) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.8) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.8/DesktopPilot-2.4.8-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.8/DesktopPilot-2.4.8-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.8) |
+| 2.4.7 | 暂停后补充要求 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.7) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.7) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.7/DesktopPilot-2.4.7-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.7/DesktopPilot-2.4.7-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.7) |
+| 2.4.6 | 压缩摘要并保留任务线索 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.6) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.6) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.6/DesktopPilot-2.4.6-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.6/DesktopPilot-2.4.6-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.6) |
+| 2.4.5 | 识别对话意图 | [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.5) · [npm](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.5) | [EXE](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.5/DesktopPilot-2.4.5-win-x64.exe) · [SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.5/DesktopPilot-2.4.5-win-x64.exe.sha256) · [发布说明](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.5) |
+
+独立版为未签名的便携程序。请核对同一行的 SHA-256 文件。各版本固定链接对应当时的代码，推荐使用 2.4.12。
+
 ## 2.4.5 识别对话意图
 
 输入时在本机识别追问、回答、补充要求或新任务。需要上文时请主动选择追问。暂停后输入「取消任务」可直接结束该任务。
@@ -98,6 +113,12 @@ DSH 插件从本地开发版 2.2.0 升至 2.2.1，包含模型分组搜索和目
 ## 2.4.11 本机任务历史和时间线
 
 在任务历史中回看最近 30 条记录的动作类别和用量。少量简单目标可以载入新草稿，需手动开始。历史默认只在内存里，选择明文保存后仅写入后续记录，关闭时清空。
+
+## 2.4.12 多阶段与跨应用稳定性验收
+
+新增可重复的五阶段视觉验收，逐段核对新画面、授权和剩余额度。两个分支统一检查任务边界，发布记录分别列出模型实测、离线回归与 EXE 自检。
+
+阶段间暂停会在界面中列出上一阶段的结果和下一阶段目标。时间线保留跨阶段动作类别与时间，后续阶段的模型请求不包含先前阶段的回答。后台点击按钮、菜单项、链接和列表项时再次检查控件身份，目标变更则放弃本次派发。
 
 ## 后续里程碑
 

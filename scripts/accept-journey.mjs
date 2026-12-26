@@ -99,7 +99,10 @@ export async function runForm(ctx, selection, { row, report = console.log } = {}
     await engine.activeRun.promise
     const state = engine.snapshot()
     const outcome = await helper.request('outcome')
-    const result = { turns: state.turn, requests: state.usage.requests, claimed: Boolean(answer),
+    // A fixture that failed before inference must remain visible in the denominator.
+    // Never log provider errors, the answer, DOM text, or screenshot data.
+    const preflight = state.usage.requests === 0 && state.phase === 'error'
+    const result = { preflight, turns: state.turn, requests: state.usage.requests, claimed: Boolean(answer),
       exact: answer === target, typed: outcome.state.recipient === target, toggles: outcome.state.changed,
       previews: outcome.state.opened, submitted: outcome.state.accepted, outside: outcome.state.outside }
     try {

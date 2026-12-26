@@ -2,6 +2,12 @@
 
 Desktop Pilot adds voice and text desktop control to DeepSeek Harness on Windows. Planner rechecks the screen after each change. Native Live uses a separate realtime model.
 
+## Planner checkpoints and local history
+
+Use the text Planner for multi-stage tasks. Enter two to five independent goals on separate lines. Every stage needs fresh consent. Pausing lets you replace the goal, append a requirement or describe your manual work. The next screen check uses the original goal for a handoff. Keep credentials and verification codes out of both goals and handoff notes.
+
+Follow-up summaries stay in the current process. Task history is managed separately. It keeps at most 30 entries with up to 50 action categories and timestamps per entry. A limited set of simple goals can be loaded as new drafts. Optional plaintext storage writes future entries to a file ending in `history.json` next to the settings file. Profiles can show activity across model changes. Turning off persistence clears the local archive. Provider records and DSH attachments are separate.
+
 ## Use
 
 Drag the **Start** button from the bottom right to move it. Its position is saved locally. When voice is available, click **Start** to listen continuously. Open the panel from the waveform to type or use push-to-talk. With `brainMode=native` (the default) and Realtime connected, voice and typed instructions go directly to the realtime session, which uses only `act`/`say`; otherwise the STT/Planner path is used. Speaking while a run is active stops the current task and starts the new voice instruction. Click the red **Stop** button at any time, or press **F9** / double-press **Esc** on the desktop to stop immediately. Each command is limited to 50 actions and 30 turns; duplicate actions within one turn are dropped. Closing the page or disabling the plugin stops the helper process. Open **Settings → Desktop Pilot** in DSH to switch brain mode, execution mode, Realtime backend, models and keys, privacy options, monitor and emergency key, and to inspect usage. The first capture is gated by explicit consent; L3 high-risk actions require confirmation in the HUD and are rejected when no confirming UI exists. With takeover enabled, mouse or keyboard input pauses actions until you click Resume.

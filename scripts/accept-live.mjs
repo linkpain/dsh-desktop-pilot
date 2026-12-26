@@ -63,10 +63,22 @@ export function fixture(dir, app) {
     async stop() {},
     async waitForChange() { await sleep(220) },
     async latest() {
-      view = await request('observe')
-      const bytes = await readFile(join(dir, app + '.png'))
+      // WebView2 can finish navigation before the first UIA layout settles.
+      // Only re-observe the initial local test frame. Never retry input or a model request.
+      const attempts = app === 'browser' && !generation ? 3 : 1
+      let bytes
+      for (let n = 0; n < attempts; n++) {
+        try {
+          view = await request('observe')
+          bytes = await readFile(join(dir, app + '.png'))
+          if (bytes.readUInt32BE(16) !== view.width || bytes.readUInt32BE(20) !== view.height) throw Error('Frame size mismatch')
+          break
+        } catch (error) {
+          if (n + 1 === attempts || !/Frame size mismatch|No test page|EBUSY|No browser frame/.test(error.message)) throw error
+          await sleep(300)
+        }
+      }
       const { width, height, hwnd, dialog } = view
-      if (bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height) throw Error('Frame size mismatch')
       return { bytes, mime: 'image/png', width, height, foregroundHwnd: hwnd, dialog, generation: ++generation }
     },
   }

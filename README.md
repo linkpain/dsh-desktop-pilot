@@ -3,13 +3,13 @@
 <p align="center"><strong>让你选的视觉模型看懂 Windows 桌面。它可以指给你看，也可以在你监督下操作。</strong></p>
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-desktop-pilot"><img alt="npm 版本" src="https://img.shields.io/npm/v/dsh-desktop-pilot?color=235bc7&amp;label=npm"></a>
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.11"><img alt="Windows x64 独立版" src="https://img.shields.io/badge/Windows_x64-2.4.11-176b60"></a>
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.12"><img alt="Windows x64 独立版" src="https://img.shields.io/badge/Windows_x64-2.4.12-176b60"></a>
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-344763"></a>
 </p>
 <p align="center">
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.11">DSH 插件</a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.11/DesktopPilot-2.4.11-win-x64.exe">下载 Windows EXE</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/v2.4.12">DSH 插件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.4.12/DesktopPilot-2.4.12-win-x64.exe">下载 Windows EXE</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/issues">反馈问题</a>
 </p>
 
@@ -17,9 +17,9 @@
 
 > **试试这条指令**　选择到店自提，开启取书提醒，打开订单预览后停下。
 
-![本地练习页与 DSH 的只指引模式。右侧面板正在指导用户勾选取书提醒。](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.4.11/docs/images/guide.png)
+![本地练习页与 DSH 的只指引模式。右侧面板正在指导用户勾选取书提醒。](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/v2.4.12/docs/images/guide.png)
 
-*图为 2.3.1 插件界面与模拟任务。你可以用同一张[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.4.11/docs/demo.html)试自己的模型。*
+*图为 2.3.1 插件界面与模拟任务。你可以用同一张[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/blob/v2.4.12/docs/demo.html)试自己的模型。*
 
 ## 先选一个版本
 
@@ -28,7 +28,7 @@
 | 适合你，如果 | 已用 DeepSeek Harness，想复用现有模型 | 想直接运行 EXE，自己配置模型接口 |
 | 模型来源 | DSH 默认模型、已注册的服务商与模型、自定义接口 | 自定义接口或本机模型服务 |
 | 输入方式 | 文字，也可接入语音服务 | 文字 |
-| 获取方式 | [npm 包](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.11) · [插件源码 ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.4.11.zip) | [EXE 与 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.11) · [独立版指南](https://github.com/linkpain/dsh-desktop-pilot/tree/standalone) |
+| 获取方式 | [npm 包](https://www.npmjs.com/package/dsh-desktop-pilot/v/2.4.12) · [插件源码 ZIP](https://github.com/linkpain/dsh-desktop-pilot/archive/refs/tags/v2.4.12.zip) | [EXE 与 SHA-256](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.4.12) · [独立版指南](https://github.com/linkpain/dsh-desktop-pilot/tree/standalone) |
 
 两个版本共用桌面控制引擎。独立版是未签名的 Windows x64 便携程序，无需安装 DSH 或 Node.js。模型服务可能计费。
 
@@ -37,7 +37,7 @@
 1. **启用插件。** 在 Windows 版 DSH 的插件管理中安装并启用 `dsh-desktop-pilot`。也可以解压上面的源码 ZIP，选择含 `package.json` 和 `cordis.patch.yml` 的目录作为本地插件加载。更新后重载插件并刷新 DSH 界面。
 2. **选模型。** 打开「设置 → Desktop Pilot」，在「模型与密钥 → DSH 规划模型」按名称、ID 或服务商搜索。点击「测试 DSH 模型看图能力」。测试只发送随机色块图，可能消耗积分。
 3. **选屏幕和模式。** 第一次建议把「语音决策路径」设为 Planner，「默认执行模式」设为「只指引」。选择要共享的显示器并保存设置。先关闭敏感窗口。
-4. **试一遍。** 下载并打开[练习页 HTML](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.4.11/docs/demo.html)，让它在所选屏幕上可见。在 DSH 点击可拖动的「开始」，输入上面的指令，确认共享范围。
+4. **试一遍。** 下载并打开[练习页 HTML](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/v2.4.12/docs/demo.html)，让它在所选屏幕上可见。在 DSH 点击可拖动的「开始」，输入上面的指令，确认共享范围。
 5. **检查结果。** 每完成一步，点击「我已操作，复查」。最终的订单预览应显示 **到店自提 · 取书提醒已开启**。练习页只在浏览器中更改示例数据，不会创建订单或发送提醒。
 
 > [!IMPORTANT]
@@ -54,30 +54,45 @@
 
 插件默认使用后台模式。后台输入可能替换整个输入框，快捷键仍可能送到前台窗口。打开物理键鼠接管后，手动操作会让任务暂停。
 
-## 2.4.11 · 继续聊，也能改目标
+## 2.4.12 · 连续任务与人工接管
 
-**2.4.11 本机任务历史和时间线**　在任务历史中回看最近 30 条记录的动作类别和用量。少量简单目标可以载入新草稿，需手动开始。历史默认只在内存里，选择明文保存后仅写入后续记录，关闭时清空。
+**本轮试跑**　全轮共发起 106 次 DSH 推理，完成并通过 26/32 组任务。其中 2.4.12 候选代码通过 16/21 组，共用 78 次推理。跨应用完整核验在插件引擎上为 0/4，在独立版引擎上为 4/4，建议手动复核文件操作。[查看按场景拆分的结果、失败样本与测试边界](https://github.com/linkpain/dsh-desktop-pilot/blob/main/VALIDATION.md)
 
-**2.4.10 手动接管后协作继续**　暂停时选择「交接」，说明你做了什么。确认共享后，助手会比对接管前后的画面和前台窗口，按原目标复核。交接说明不会追加到任务目标里。
+**试一次分阶段任务**　打开记事本，输入一行测试文字。选中「分阶段」，把下面两行作为同一个任务发送。插件里按 Shift + Enter 换行，独立版按 Enter 换行。
 
-**2.4.9 分阶段执行长任务**　选择分阶段任务，每行一个完整目标，共 2～5 行。每段完成后停下供你核实，继续时重新确认共享。阶段进度仅在当前进程保存，全程合计最多 30 轮、50 步。
+```text
+读取当前记事本的第一行，告诉我它写了什么。不要修改内容。
+查看记事本当前窗口的标题，只回答文档名，不保存文件。
+```
 
-**2.4.8 识别操作失败和重复循环**　对后台控件不支持操作、值不可写或滚动到边界，最多重新规划两次。遇到相同画面的重复操作会停止。已派发但结果不明的操作仍需人工核实。
+每次填写 2～5 个独立目标。第一段完成后，你可以核对结果、修改下一段目标或停止。点「继续」并再次确认共享后，下一段才会开始。所有阶段合计最多 30 轮推理、50 步操作。关闭进程会丢失暂停进度。
 
-**2.4.7 暂停后补充要求**　暂停时选择「补充要求」，只输入变化的部分。继续时按最新要求重新规划，保留已经执行的步骤和总预算。默认仍可替换整个目标。
+<details>
+<summary>查看独立版分阶段浮窗与任务历史（2.4.12 EXE，演示数据）</summary>
 
-**2.4.6 压缩摘要并保留任务线索**　最近三轮去重后按长度压缩，优先保留新一轮。长文中省略的短编号或文件名可在追问前检查，最多每轮两项。
+![暂停时核对上一段结果和下一段目标](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/standalone-v2.4.12/standalone/images/stages.png)
 
-**2.4.5 识别对话意图**　输入时在本机识别追问、回答、补充要求或新任务。需要上文时请主动选择追问。暂停后输入「取消任务」可直接结束该任务。
+![任务历史与本机保存设置](https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/standalone-v2.4.12/standalone/images/archive.png)
+
+</details>
 
 | 想做什么 | 操作 |
 | --- | --- |
 | 回答模型的提问 | 选择「回答问题」，或在独立版勾选「回答上轮问题」，再补充细节。 |
 | 追问刚才的结果 | 先查看将附带的摘要，选择「追问」，再输入问题，例如「上一个编号是什么？」。 |
 | 修改正在执行的任务 | 点「暂停」→「编辑原目标」，改好后点「改后继续」。也可以直接输入完整新目标。留空点「继续」会沿用原目标。 |
+| 只补充限制 | 暂停后选择「补充要求」，例如「只看标题，不打开文件」。原目标会保留。 |
+| 我已做了一部分 | 暂停后选择「交接」，写下手动操作。再次授权后，助手比较前台窗口与画面，按原目标复核。 |
+| 回看操作 | 打开「任务历史」查看动作时间线。能复用的简单目标可载入草稿，需手动启动。 |
 | 换一件事 | 默认发送新任务，不带上文。点「清除记忆」可清空当前对话。没有存入记忆的结果也能清除。 |
 
+**历史和记忆分开管理。** 历史保留最近 30 条，主要记录动作类别、时间和用量。默认只存在内存中。开启本地保存后，新记录以明文写入当前用户的配置目录，关闭时清除。时间线不保存截图、输入内容或模型回答。清除追问记忆不会删除单独保存的历史，反之亦然。
+
 **追问会发送什么**　只有主动追问才会将最近三轮目标和回复摘要随新请求发送给同一模型。每段最多 360 个字符。摘要只保存在当前进程中。常见敏感字段会被过滤，仍请避免输入隐私信息。清除不会删除服务商的记录或 DSH 附件。
+
+**遇到失败时**　对明确没有派发的三类后台控件错误，助手最多调整两次。如果同一画面重复失败或写入结果不确定，它会停下来让你核实。
+
+[查看逐版变更](https://github.com/linkpain/dsh-desktop-pilot/blob/main/docs/ROADMAP.zh.md) · [阅读实机验收记录和限制](https://github.com/linkpain/dsh-desktop-pilot/blob/main/VALIDATION.md)
 
 **改目标后会发生什么**　Planner 会丢弃旧计划、重新看屏，在输入前重新选定控件。已经执行的操作不会撤销，步数不会归零。若新目标需要打开应用，请重新点名。正在确认或只读复核时，请先处理提示。
 

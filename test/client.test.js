@@ -750,3 +750,20 @@ test('closing history or changing tasks ignores late draft responses', async () 
     assert.equal(requests.length, 2)
   }
 })
+
+test('handoff never silently resumes with a blank note and never replaces the original goal', async () => {
+  const requests = []
+  const state = { phase: 'paused', runId: 'current', canResume: true, canRevise: true, canHandoff: true, transcript: 'choose a file' }
+  const render = hudRenderer(null, async (url, options) => {
+    if (options.body) requests.push([url.split('/').at(-1), JSON.parse(options.body)])
+    return { ok: true, json: async () => ({ ok: true, state }) }
+  }, { state })
+  findButtons(render()).find(b => b.props['aria-expanded'] === false).props.onClick()
+  findButtons(render()).find(b => textOf(b).includes('我已手动操作')).props.onClick()
+  const resume = () => findButtons(render()).find(b => /继续$/.test(textOf(b)) && b.props.className.includes('livebar')).props.onClick()
+  await resume()
+  assert.deepEqual(requests, [])
+  byClass(render(), 'dsh-dp-textarea').props.onChange({ target: { value: '已选择第二个' } })
+  await resume()
+  assert.deepEqual(requests, [['resume', { runId: 'current', replacement: '已选择第二个', revision: 'handoff' }]])
+})
