@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.0'
+    const VERSION = '2.4.1'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -818,7 +818,8 @@ window.__ModuleLoader__.load({
       runningRef.current = running
       const hasMemory = Boolean(state?.memoryCount && state.runId && !status?.realtime?.active)
       const following = hasMemory && followId === state.runId
-      const locked = running || voicePending || (paused && !state?.canRevise)
+      const staleFollow = Boolean(followId && !following)
+      const locked = running || voicePending || staleFollow || (paused && !state?.canRevise)
       const voiceInfo = status?.voice || null
       const voiceAvailable = Boolean(voiceInfo?.available)
       const voiceReady = voiceAvailable && wsConnected
@@ -1008,6 +1009,7 @@ window.__ModuleLoader__.load({
 
       const submitText = useCallback(async (raw) => {
         const text = String(raw ?? '').trim()
+        if (staleFollow) return
         if (!text) { setClientError(TEXT.emptyCommand); return }
         setClientError('')
         setRealtimeOutput('')
@@ -1033,7 +1035,7 @@ window.__ModuleLoader__.load({
           setClientError(error.message || TEXT.busyServer)
           await refresh()
         }
-      }, [refresh, following, followId, paused, state?.runId])
+      }, [refresh, following, followId, staleFollow, paused, state?.runId])
 
       const forget = async () => {
         try {
@@ -1282,6 +1284,7 @@ window.__ModuleLoader__.load({
       const modeLabel = state?.mode || status?.realtime?.mode || ''
       const voiceHint = voiceInfo?.streaming ? TEXT.micHint : TEXT.micBatchHint
       const commandHint = paused ? (zh ? '输入完整新目标，替换原任务' : 'Replace the current goal')
+        : following && state?.awaitingReply ? (zh ? '回答上轮问题，补充要求' : 'Answer the previous question')
         : following ? (zh ? '输入追问或补充说明' : 'Ask a follow-up')
         : textOnly ? TEXT.typeCommand : TEXT.placeholder
       const liveActive = running || voicePending || voiceMode !== null
@@ -1414,18 +1417,23 @@ window.__ModuleLoader__.load({
                   'aria-pressed': voiceMode === 'push-to-talk',
                   title: TEXT.pttStart,
                 }, voiceMode === 'push-to-talk' ? '●  ' + TEXT.pttRelease : voicePending ? '…  ' + TEXT.micStarting : '✋  ' + TEXT.pttStart)),
-              hasMemory && !running && !paused ? h('div', { className: 'dsh-dp-voice-row' },
+              staleFollow ? h('button', {
+                type: 'button', className: 'dsh-dp-mainbtn', onClick: () => { setFollowId(null); setTyped('') },
+              }, zh ? '原对话已变化，丢弃追问草稿' : 'Conversation changed · Discard draft') : null,
+              hasMemory && !staleFollow && !running && !paused ? h('div', { className: 'dsh-dp-voice-row' },
                 h('button', { type: 'button', className: 'dsh-dp-mainbtn' + (following ? ' is-primary' : ''),
                   'aria-pressed': following, disabled: Boolean(voiceMode),
                   onClick: () => { setFollowId(following ? null : state.runId); inputRef.current?.focus() },
-                }, (following ? '✓ ' : '') + (zh ? '追问 · ' + state.memoryCount + ' 轮' : 'Follow up · ' + state.memoryCount)),
+                }, (following ? '✓ ' : '') + ((state.awaitingReply ? (zh ? '回答问题' : 'Reply') : (zh ? '追问' : 'Follow up')) + ' · ' + state.memoryCount + (zh ? ' 轮' : ''))),
                 h('button', { type: 'button', className: 'dsh-dp-mainbtn', onClick: forget },
                   zh ? '清除记忆' : 'Forget')) : null,
               paused || hasMemory ? h('div', { className: 'dsh-dp-hint' }, paused
                 ? state?.canRevise ? (zh ? '发送替换目标并继续。已执行的操作不会撤回。' : 'Send to replace the goal and resume. Prior actions remain.')
                   : (zh ? '仅可继续复核或停止' : 'Resume verification or stop')
+                : state?.retryFollowUp && !following ? (zh ? '上一轮仍可追问。本次失败的指令未记入对话。' : 'Previous context retained. Failed attempt excluded.')
                 : following ? (zh ? '追问会附带近期目标与回答摘要。' : 'Includes recent goals and replies.')
-                  : (zh ? '默认开始新任务，不带上文。' : 'New task without context.')) : null,
+                  : state?.awaitingReply ? (zh ? '点「回答问题」接着上轮说，或直接发送新任务。' : 'Choose Reply to clarify, or start a new task.')
+                : (zh ? '默认开始新任务，不带上文。' : 'New task without context.')) : null,
               h('div', { className: 'dsh-dp-hint' }, textOnly ? TEXT.textMode + ' · ' +
                 (zh ? 'Enter 执行，Shift + Enter 换行' : 'Enter to run, Shift + Enter for a new line') : voiceHint),
               voiceMode ? h('div', { className: 'dsh-dp-hint' }, voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening) : null,
@@ -1439,7 +1447,7 @@ window.__ModuleLoader__.load({
                 h('button', {
                   type: 'button', className: 'dsh-dp-send', disabled: locked || !typed.trim(),
                   onClick: () => { void submitText(typed) }, title: zh ? '执行（Enter）' : 'Run (Enter)',
-                }, paused ? (zh ? '改后继续' : 'Revise') : following ? (zh ? '追问' : 'Ask') : TEXT.send)),
+                }, paused ? (zh ? '改后继续' : 'Revise') : following ? (state?.awaitingReply ? (zh ? '回答' : 'Reply') : (zh ? '追问' : 'Ask')) : TEXT.send)),
 
               state?.reviews > 0 ? h('div', { className: 'dsh-dp-hint' },
                 zh ? '只读复核 ' + state.reviews + ' 轮' : 'Read-only reviews · ' + state.reviews) : null,
