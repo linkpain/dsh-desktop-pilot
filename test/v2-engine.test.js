@@ -2008,3 +2008,104 @@ test('unsupported control cannot be reported as successful on the same frame', a
     assert.equal(clicked(env).length, 1)
   } finally { await env.engine.dispose() }
 })
+
+test('staged commands stop between goals, require separate consent and share their total budget', async () => {
+  const env = makeEnv({ scripts: [
+    '{"action":"move","x":3,"y":4}\n{"action":"finish","summary":"PRIVATE-RESULT"}',
+    '{"action":"finish","summary":"final"}',
+  ] })
+  const consents = () => env.events.filter(e => e.type === 'confirm.request' && e.data.kind === 'consent')
+  try {
+    env.engine.startCommand('FIRST-GOAL\nSECOND-GOAL', { staged: true })
+    const first = env.engine.activeRun
+    await waitFor(() => consents().length === 1)
+    assert.equal(env.model.requests.length, 0)
+    env.engine.confirmAnswer(consents()[0].data.id, true)
+    await first.promise
+    const paused = env.engine.snapshot()
+    assert.equal(paused.phase, 'paused')
+    assert.equal(paused.canResume, true)
+    assert.deepEqual(paused.stage, { current: 2, total: 2 })
+    assert.equal(env.model.requests.length, 1)
+    assert.doesNotMatch(turnPrompt(env, 0), /SECOND-GOAL/)
+    assert.equal(paused.memoryCount, 0)
+    assert.throws(() => env.engine.resume(first.id, 'new\nextra'), /一行/)
+    env.engine.resume(first.id, 'REVISED-GOAL')
+    const second = env.engine.activeRun
+    await waitFor(() => consents().length === 2)
+    assert.equal(env.model.requests.length, 1)
+    assert.equal(second.step, 1)
+    assert.equal(second.turn, 1)
+    assert.deepEqual(second.history, [])
+    assert.deepEqual(second.context, [])
+    assert.equal(second.retarget, true)
+    env.engine.confirmAnswer(consents()[1].data.id, true)
+    await second.promise
+    assert.match(turnPrompt(env, 1), /REVISED-GOAL/)
+    assert.doesNotMatch(turnPrompt(env, 1), /FIRST-GOAL|SECOND-GOAL|PRIVATE-RESULT/)
+    assert.equal(env.engine.snapshot().summary, 'final')
+    assert.equal(env.engine.snapshot().turn, 2)
+    assert.equal(env.engine.snapshot().canResume, false)
+  } finally { await env.engine.dispose() }
+})
+
+test('staged tasks cannot create a fresh quota after the final allowed turn', async () => {
+  const env = makeEnv({ options: { maxTurns: 1 } })
+  try {
+    env.engine.startCommand('First\nSecond', { staged: true })
+    const run = env.engine.activeRun
+    await waitFor(() => env.events.some(e => e.type === 'confirm.request'))
+    const consent = env.events.find(e => e.type === 'confirm.request')
+    env.engine.confirmAnswer(consent.data.id, true)
+    await run.promise
+    assert.equal(env.engine.snapshot().canResume, false)
+    assert.equal(env.model.requests.length, 1)
+    assert.match(env.engine.snapshot().error, /总轮次或动作上限/)
+  } finally { await env.engine.dispose() }
+})
+
+test('a changed route, execution mode or display invalidates a staged handoff before the next model call', async () => {
+  for (const change of ['route', 'mode', 'layout']) {
+    const route = { provider: 'acme', model: 'v1' }
+    let layout = 'one'
+    const env = makeEnv({
+      options: { displayKey: () => layout },
+      overrides: { ctx: { agentDefaultModel: { currentSelection: () => route } } },
+    })
+    try {
+      env.engine.startCommand('first\nsecond', { staged: true })
+      const run = env.engine.activeRun
+      await waitFor(() => env.events.some(e => e.type === 'confirm.request'))
+      env.engine.confirmAnswer(env.events.find(e => e.type === 'confirm.request').data.id, true)
+      await run.promise
+      assert.equal(env.engine.snapshot().canResume, true)
+      if (change === 'mode') env.engine.applySettings({ mode: 'guide' })
+      if (change === 'route') route.model = 'v2'
+      if (change === 'layout') layout = 'two'
+      assert.throws(() => env.engine.resume(run.id), { statusCode: 409 })
+      assert.equal(env.engine.snapshot().canResume, false)
+      assert.equal(env.model.requests.length, 1)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('an app named in a prior stage grants no app launch permission in the next one', async () => {
+  const env = makeEnv({ scripts: [
+    '{"action":"finish","summary":"first done"}',
+    '{"action":"open_app","app":"notepad"}',
+  ] })
+  try {
+    const { runId } = env.engine.startCommand('查看记事本\n检查当前窗口', { staged: true })
+    for (let i = 0; i < 2; i++) {
+      if (i) env.engine.resume(runId)
+      const run = env.engine.activeRun
+      const consent = () => env.events.filter(e => e.type === 'confirm.request')[i]
+      await waitFor(consent)
+      env.engine.confirmAnswer(consent().data.id, true)
+      await run.promise
+    }
+    assert.match(env.engine.snapshot().error, /明确要打开或切换的应用/)
+    assert.equal(env.helper.calls.some(c => c.cmd === 'app.activate'), false)
+    assert.equal(env.engine.snapshot().canResume, false)
+  } finally { await env.engine.dispose() }
+})

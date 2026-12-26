@@ -915,7 +915,7 @@ export function apply(ctx, options = {}) {
         const result = body.inspectMemory === true ? engine.inspectMemory(body.runId)
           : body.clearMemory === true ? engine.clearMemory(body.runId)
           : body.followUpTo !== undefined ? engine.followUp(body.followUpTo, body.text)
-          : engine.startCommand(body.text)
+          : engine.startCommand(body.text, { staged: body.staged })
         sendJson(res, 200, { ok: true, ...result })
       },
     },

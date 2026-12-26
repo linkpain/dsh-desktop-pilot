@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.8'
+    const VERSION = '2.4.9'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -710,6 +710,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false)
       const [liveOpen, setLiveOpen] = useState(false)
       const [typed, setTyped] = useState('')
+      const [staged, setStaged] = useState(false)
       const [appendId, setAppendId] = useState(null)
       const [editId, setEditId] = useState(null)
       const [followId, setFollowId] = useState(null)
@@ -1048,7 +1049,7 @@ window.__ModuleLoader__.load({
         setClientError('')
         setRealtimeOutput('')
         const socket = wsRef.current
-        if (!following && !paused && wsReadyRef.current && socket && socket.readyState === 1) {
+        if (!following && !paused && !staged && wsReadyRef.current && socket && socket.readyState === 1) {
           try {
             socket.send(JSON.stringify({ type: 'input.text', data: { text } }))
             setTyped('')
@@ -1057,9 +1058,10 @@ window.__ModuleLoader__.load({
         }
         try {
           const body = paused ? { runId: state.runId, replacement: text, ...(appending ? { revision: 'append' } : {}) }
-            : following ? { text, followUpTo: followId } : { text }
+            : following ? { text, followUpTo: followId } : staged ? { text, staged: true } : { text }
           await postJson(paused ? '/resume' : '/command', body, 15_000, TEXT.commandTimeout)
           setFollowId(null)
+          setStaged(false)
           setEditId(null)
           setOverlay(null)
           if (!aliveRef.current) return
@@ -1070,7 +1072,7 @@ window.__ModuleLoader__.load({
           setClientError(error.message || TEXT.busyServer)
           await refresh()
         }
-      }, [refresh, appending, following, followId, staleFollow, staleEdit, paused, state?.runId])
+      }, [refresh, staged, appending, following, followId, staleFollow, staleEdit, paused, state?.runId])
 
       const inspectMemory = async () => {
         const seq = ++previewSeq.current
@@ -1332,7 +1334,7 @@ window.__ModuleLoader__.load({
         : ''
       const modeLabel = state?.mode || status?.realtime?.mode || ''
       const voiceHint = voiceInfo?.streaming ? TEXT.micHint : TEXT.micBatchHint
-      const commandHint = appending ? (zh ? '仅填写新增约束或更正' : 'Add a requirement or correction') : paused ? (zh ? '输入完整新目标，替换原任务' : 'Replace the current goal')
+      const commandHint = staged && !paused && !following ? (zh ? '每行一个完整目标，Shift + Enter 换行' : 'One goal per line · Shift + Enter') : appending ? (zh ? '仅填写新增约束或更正' : 'Add a requirement or correction') : paused ? (zh ? '输入完整新目标，替换原任务' : 'Replace the current goal')
         : following && state?.awaitingReply ? (zh ? '回答上轮问题，补充要求' : 'Answer the previous question')
         : following ? (zh ? '输入追问或补充说明' : 'Ask a follow-up')
         : textOnly ? TEXT.typeCommand : TEXT.placeholder
@@ -1466,6 +1468,13 @@ window.__ModuleLoader__.load({
                   'aria-pressed': voiceMode === 'push-to-talk',
                   title: TEXT.pttStart,
                 }, voiceMode === 'push-to-talk' ? '●  ' + TEXT.pttRelease : voicePending ? '…  ' + TEXT.micStarting : '✋  ' + TEXT.pttStart)),
+              !running && !paused && !voiceMode && !following && !staleFollow && !status?.realtime?.active ? h('button', {
+                type: 'button', className: 'dsh-dp-mainbtn', 'aria-pressed': staged, onClick: () => setStaged(!staged),
+              }, (staged ? '✓ ' : '') + (zh ? '分阶段 · 2～5 行，逐段确认' : 'Stages · 2–5 lines, confirm each')) : null,
+              state?.stage ? h('div', { className: 'dsh-dp-hint' },
+                (zh ? '阶段 ' : 'Stage ') + state.stage.current + '/' + state.stage.total +
+                (zh ? ' · 总轮次 ' : ' · Turns ') + state.turn + '/' + state.maxTurns +
+                (zh ? ' · 步数 ' : ' · Actions ') + state.step + '/' + state.maxSteps) : null,
               paused && state?.canRevise && !staleFollow ? h('button', {
                 type: 'button', className: 'dsh-dp-mainbtn', 'aria-pressed': appending,
                 onClick: () => setAppendId(appending ? null : state.runId),
@@ -1482,7 +1491,7 @@ window.__ModuleLoader__.load({
               hasMemory && !staleFollow && !running && !paused ? h('div', { className: 'dsh-dp-voice-row' },
                 h('button', { type: 'button', className: 'dsh-dp-mainbtn' + (following ? ' is-primary' : ''),
                   'aria-pressed': following, disabled: Boolean(voiceMode),
-                  onClick: () => { setFollowId(following ? null : state.runId); inputRef.current?.focus() },
+                  onClick: () => { setStaged(false); setFollowId(following ? null : state.runId); inputRef.current?.focus() },
                 }, (following ? '✓ ' : '') + ((state.awaitingReply ? (zh ? '回答问题' : 'Reply') : (zh ? '追问' : 'Follow up')) + ' · ' + state.memoryCount + (zh ? ' 轮' : ''))),
                 h('button', { type: 'button', className: 'dsh-dp-mainbtn', onClick: forget },
                   zh ? '清除记忆' : 'Forget')) : null,
