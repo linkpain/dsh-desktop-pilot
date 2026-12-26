@@ -1,3 +1,11 @@
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/15dba4bd-09f7-4431-8a3d-8ee101220ffe"><img src="https://raw.githubusercontent.com/linkpain/dsh-desktop-pilot/main/docs/images/desktop-pilot-2.5.2-video.png" alt="Play the 48-second Desktop Pilot 2.5.2 demo in Mandarin" width="800"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/15dba4bd-09f7-4431-8a3d-8ee101220ffe"><strong>▶ Watch the demo · 48s · Mandarin with Chinese subtitles</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/v2.5.2/Desktop-Pilot-2.5.2-CN.mp4">Download in 1080p</a>
+</p>
+
 # Desktop Pilot
 
 **Pick a vision model and get step-by-step guidance on your Windows desktop.** Follow the highlights yourself or let Desktop Pilot act under your supervision.
