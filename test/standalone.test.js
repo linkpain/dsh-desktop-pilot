@@ -187,3 +187,19 @@ test('worker requires consent again for linked text and rejects cleared task IDs
   assert.equal(f.events.at(-1).type, 'problem')
   assert.equal(f.bodies.length, 2)
 })
+
+test('changing an endpoint key blocks linked text before asking for consent or fetching', async t => {
+  const f = fixture(t, [{ action: 'finish', summary: 'first-account' }])
+  await f.send(task)
+  await f.answer('consent')
+  const first = await f.done()
+  assert.equal(first.memoryCount, 1)
+  f.events.length = 0
+  await f.send({ ...task, key: 'other-fake-test-key', followUpTo: first.runId })
+  assert.equal(f.events.at(-1).type, 'problem')
+  assert.equal(f.events.some(e => e.type === 'ask'), false)
+  assert.doesNotMatch(JSON.stringify(f.events), /other-fake-test-key|first-account/)
+  await f.send({ ...task, followUpTo: first.runId })
+  assert.equal(f.events.at(-1).type, 'problem')
+  assert.equal(f.bodies.length, 1)
+})

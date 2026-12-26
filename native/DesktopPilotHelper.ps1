@@ -1860,7 +1860,7 @@ while ($true) {
                     $screens += @{
                         x = $screen.Bounds.X; y = $screen.Bounds.Y;
                         width = $screen.Bounds.Width; height = $screen.Bounds.Height;
-                        primary = [bool]$screen.Primary; dpi = $screen.Dpi
+                        primary = [bool]$screen.Primary; dpi = $screen.Dpi; displayKey = $screen.Key
                     }
                 }
                 Write-Reply @{

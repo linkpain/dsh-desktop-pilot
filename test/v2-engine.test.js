@@ -1762,3 +1762,102 @@ test('a rejected revision leaves a post-action review available for verification
     assert.equal(clicked(env).length, 1)
   } finally { await e.dispose() }
 })
+
+test('changing mode, display or model routing permanently retires a checkpoint even after switching back', async () => {
+  for (const kind of ['mode', 'layout', 'route', 'default']) {
+    const route = { provider: 'acme', model: 'v1' }
+    let layout = 'screen-one'
+    const env = makeEnv({ scripts: [{ hang: true }], options: { settings: { streamingConsent: true }, displayKey: () => layout },
+      overrides: { ctx: { agentDefaultModel: { currentSelection: () => route } } } })
+    const e = env.engine
+    try {
+      const { runId } = e.startCommand('old-document')
+      await waitFor(() => env.model.requests.length === 1)
+      const run = e.activeRun
+      assert.throws(() => e.applySettings({ mode: 'drive' }), { statusCode: 409 })
+      await assert.rejects(e.updateSettings({ monitor: 1 }), { statusCode: 409 })
+      e.pause(runId)
+      await run.promise
+      if (kind === 'mode') e.applySettings({ mode: 'guide' })
+      if (kind === 'route') e.applySettings({ plannerFollowDefault: false, plannerProvider: 'acme', plannerModel: 'v1' })
+      if (kind === 'layout') layout = 'screen-two'
+      if (kind === 'default') route.model = 'v2'
+      assert.equal(e.status().state.canResume, false)
+      layout = 'screen-one'
+      route.model = 'v1'
+      e.applySettings({ mode: 'background', plannerFollowDefault: true })
+      assert.throws(() => e.resume(runId, 'replace'), { statusCode: 409 })
+      assert.equal(e.snapshot().canRevise, false)
+      assert.equal(e.snapshot().transcript, '')
+      assert.equal(e.getSettings().streamingConsent, false)
+      assert.equal(env.model.requests.length, 1)
+    } finally { await e.dispose() }
+  }
+})
+
+test('changing DSH default invalidates memory and asks permission before sending another frame', async () => {
+  const route = { provider: 'acme', model: 'first' }
+  const env = makeEnv({ overrides: { ctx: { agentDefaultModel: { currentSelection: () => route } } } })
+  const e = env.engine
+  try {
+    const { runId } = e.startCommand('old-context')
+    await e.activeRun.promise
+    route.model = 'second'
+    assert.throws(() => e.followUp(runId, 'reuse'), { statusCode: 409 })
+    assert.equal(e.snapshot().memoryCount, 0)
+    assert.equal(e.snapshot().transcript, '')
+    e.startCommand('fresh')
+    const next = e.activeRun
+    await waitFor(() => e.snapshot().confirm)
+    assert.match(e.snapshot().confirm.question, /second/)
+    assert.equal(env.images.length, 1)
+    e.confirmAnswer(e.snapshot().confirm.id, true)
+    await next.promise
+    assert.equal(env.model.requests[1].model, 'second')
+    assert.doesNotMatch(turnPrompt(env, 1), /old-context/)
+  } finally { await e.dispose() }
+})
+
+test('layout changes with the same screen index block follow-ups before capture and require new consent', async () => {
+  let key = 'layout-private-one'
+  const env = makeEnv({ helperHandler(cmd) {
+    if (cmd === 'ping') return { ok: true, screens: [{ width: 800, height: 600, displayKey: key }] }
+  } })
+  const e = env.engine
+  try {
+    const a = e.startCommand('first')
+    await e.activeRun.promise
+    key = 'layout-private-two'
+    e.followUp(a.runId, 'old')
+    await e.activeRun.promise
+    assert.match(e.snapshot().error, /屏幕布局/)
+    assert.equal(e.snapshot().memoryCount, 0)
+    assert.equal(env.perception.calls.filter(x => x.cmd === 'start').length, 1)
+    assert.doesNotMatch(JSON.stringify(e.status()), /layout-private/)
+    e.startCommand('fresh')
+    const run = e.activeRun
+    await waitFor(() => e.snapshot().confirm)
+    e.confirmAnswer(e.snapshot().confirm.id, false)
+    await run.promise
+    assert.equal(env.images.length, 1)
+  } finally { await e.dispose() }
+})
+
+test('credential changes block commands until the update completes and remove the old context', async () => {
+  const env = makeEnv()
+  const e = env.engine
+  const gate = deferred()
+  try {
+    const a = e.startCommand('previous')
+    await e.activeRun.promise
+    const saving = e.changeCredentials(() => gate.promise)
+    assert.throws(() => e.followUp(a.runId, 'stale'), { statusCode: 409 })
+    assert.throws(() => e.startCommand('during save'), { statusCode: 409 })
+    await assert.rejects(e.changeCredentials(() => {}), { statusCode: 409 })
+    gate.resolve()
+    await saving
+    assert.equal(e.snapshot().memoryCount, 0)
+    assert.throws(() => e.inspectMemory(a.runId), { statusCode: 409 })
+    assert.equal(env.images.length, 1)
+  } finally { gate.resolve(); await e.dispose() }
+})

@@ -1,4 +1,5 @@
 // Private stdin/stdout bridge. No local HTTP service, browser or DSH profile.
+import { createHmac, randomBytes } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,6 +27,9 @@ export function configuration(input) {
 
 export function makeSession(send, options = {}) {
   let displayKey
+  // Compare the credential used by the previous task without retaining its raw value.
+  const sessionSalt = randomBytes(32)
+  let account
   let secret = '', ref = '', probing = false, ended = false
   const ctx = { credentials: { resolve: name => name === ref ? secret : '' } }
   const engine = createV2Engine(ctx, { logger: { warn() {} }, ...options, displayKey: () => displayKey, hasUi: true, previewOnly: true })
@@ -44,6 +48,7 @@ export function makeSession(send, options = {}) {
         step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         actions: s.actions.map(a => a.label).join('  →  ') })
       if (s.finishedAt && !s.canResume) secret = ''
+      if (s.phase === 'idle' || (s.finishedAt && !s.canResume && !s.memoryCount)) account = undefined
     }
   })
   async function handle(input) {
@@ -64,8 +69,9 @@ export function makeSession(send, options = {}) {
           : { protocol: input.protocol, endpoint: endpointOf(input.endpoint, input.protocol) }
         if (!selection?.endpoint) throw Error('请检查接口配置')
         ref = credentialName(selection.endpoint, selection.protocol)
-        secret = String(input.key || '').trim()
+        const key = String(input.key || '').trim()
         if (type !== 'start') {
+          secret = key
           probing = true
           try {
             const inspect = type === 'models' ? listCompatibleModels : probeCompatible
@@ -75,8 +81,17 @@ export function makeSession(send, options = {}) {
         }
         displayKey = input.displayKey
         engine.applySettings(settings)
-        if (input.followUpTo !== undefined && input.followUpTo !== null) engine.followUp(input.followUpTo, input.command)
+        const linked = input.followUpTo !== undefined && input.followUpTo !== null
+        const fingerprint = createHmac('sha256', sessionSalt).update(key).digest('hex')
+        if (linked && account !== fingerprint) {
+          const s = engine.snapshot()
+          if (s.memoryCount && input.followUpTo === s.runId) engine.clearMemory(s.runId)
+          throw Error('凭据或会话已变化，请开始新任务')
+        }
+        secret = key
+        if (linked) engine.followUp(input.followUpTo, input.command)
         else engine.startCommand(input.command)
+        account = fingerprint
         return
       }
       case 'answer':

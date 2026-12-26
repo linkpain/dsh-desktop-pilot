@@ -488,7 +488,9 @@ export function apply(ctx, options = {}) {
   const engine = createV2Engine(ctx, {
     ...(options.engine ?? {}),
     logger,
-    settings: options.engine?.settings ?? settingsStore.get(),
+    // A persisted boolean has no binding to the current DSH account or physical
+    // display. Ask once per host session before sharing an actual screen.
+    settings: options.engine?.settings ?? { ...settingsStore.get(), streamingConsent: false },
     usage: options.engine?.usage ?? usageTracker,
     updateSettings: options.engine?.updateSettings ?? (async patch => settingsStore.update(patch)),
     hasUi: options.engine?.hasUi ?? (() => clients.size > 0),
@@ -572,7 +574,7 @@ export function apply(ctx, options = {}) {
   }
 
   async function settingsPayload() {
-    const current = settingsStore.get()
+    const current = engine.getSettings()
     return {
       ok: true,
       settings: current,
@@ -721,7 +723,8 @@ export function apply(ctx, options = {}) {
               throw httpError(400, 'API Key 请通过 /api/dsh-desktop-pilot/api-key 单独保存')
             }
           }
-          const previous = settingsStore.get()
+          if (engine.changingCredentials) throw httpError(409, '请等待密钥更新完成')
+          const previous = engine.getSettings()
           const proposed = normalizeSettings(patch, previous)
           for (const key of ['plannerProvider', 'plannerModel']) {
             if (key in patch && (typeof patch[key] !== 'string' || patch[key].trim().length > 256)) {
@@ -745,13 +748,15 @@ export function apply(ctx, options = {}) {
               proposed.streamingConsent !== previous.streamingConsent || proposed.physicalInputInterrupt !== previous.physicalInputInterrupt)) {
             throw httpError(409, '请先停止当前任务，再更改执行、安全或显示器设置')
           }
-          const modelChanged = proposed.plannerFollowDefault !== previous.plannerFollowDefault ||
+          const modelChanged = proposed.brainMode !== previous.brainMode ||
+            proposed.plannerStream !== previous.plannerStream ||
+            proposed.plannerFollowDefault !== previous.plannerFollowDefault ||
             proposed.plannerProtocol !== previous.plannerProtocol ||
             proposed.plannerCompatible !== previous.plannerCompatible || proposed.plannerEndpoint !== previous.plannerEndpoint ||
             (!proposed.plannerFollowDefault && (proposed.plannerProvider !== previous.plannerProvider ||
               proposed.plannerModel !== previous.plannerModel))
           if (modelChanged && (engine.confirming || engine.activeRun)) throw httpError(409, '请先处理当前任务，再切换模型')
-          if (modelChanged || proposed.monitor !== previous.monitor) proposed.streamingConsent = false
+          if (modelChanged || proposed.mode !== previous.mode || proposed.monitor !== previous.monitor) proposed.streamingConsent = false
           const next = settingsStore.update(proposed)
           engine.applySettings(next)
           await refreshRealtime()
@@ -848,16 +853,16 @@ export function apply(ctx, options = {}) {
         }
         const name = provider === 'compatible' ? credentialName(selection.endpoint, selection.protocol)
           : provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY'
-        try {
-          if (body.clear === true) await clearCredential(ctx, name)
-          else await setCredential(ctx, name, body.apiKey)
-        } catch (error) {
-          throw httpError(400, '无法更新 API Key，请检查 DSH 凭据服务和密钥内容')
+        const save = async () => {
+          try {
+            if (body.clear === true) await clearCredential(ctx, name)
+            else await setCredential(ctx, name, body.apiKey)
+          } catch (error) {
+            throw httpError(400, '无法更新 API Key，请检查 DSH 凭据服务和密钥内容')
+          }
         }
-        if (provider === 'compatible') {
-          const current = engine.snapshot()
-          if (current.memoryCount) engine.clearMemory(current.runId)
-        } else await refreshRealtime()
+        if (provider === 'compatible') await engine.changeCredentials(save)
+        else { await save(); await refreshRealtime() }
         sendJson(res, 200, { ok: true, credentials: await credentialsPayload(), realtime: realtime.status() })
       },
     },
