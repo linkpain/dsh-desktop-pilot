@@ -1604,3 +1604,48 @@ test('answer a clarification, retry an interrupted follow-up with a fresh ID and
     assert.equal(e.snapshot().memoryCount, 2)
   } finally { await e.dispose() }
 })
+
+test('memory inspection is an explicit read of three bounded text pairs and cannot mutate later prompts', async () => {
+  const answer = '文字'.repeat(130)
+  const env = makeEnv({ scripts: [JSON.stringify({ action: 'finish', summary: answer }), '{"action":"finish","summary":"ok"}'] })
+  const e = env.engine
+  try {
+    const a = e.startCommand('回忆' + 'x'.repeat(800))
+    await e.activeRun.promise
+    const view = e.inspectMemory(a.runId)
+    assert.equal(view.turns.length, 1)
+    assert.equal(view.turns[0].goal.length, 360)
+    assert.equal(view.turns[0].reply, answer)
+    assert.equal(view.turns[0].goal.at(-1), '…')
+    view.turns[0].reply = 'Tampered'
+    assert.throws(() => e.inspectMemory('stale'), { statusCode: 409 })
+    const b = e.followUp(a.runId, '继续')
+    assert.throws(() => e.clearMemory(a.runId), { statusCode: 409 })
+    await e.activeRun.promise
+    assert.doesNotMatch(turnPrompt(env, 1), /Tampered/)
+    assert.equal(e.inspectMemory(b.runId).turns.length, 2)
+    assert.doesNotMatch(JSON.stringify(e.status()), /文字文字/)
+    e.clearMemory(b.runId)
+    assert.throws(() => e.inspectMemory(b.runId), { statusCode: 409 })
+    assert.equal(e.snapshot().finishedAt, null)
+    assert.equal(e.snapshot().canClearResult, false)
+  } finally { await e.dispose() }
+})
+
+test('sensitive and failed results can be erased without first storing them as memory', async () => {
+  for (const response of ['{"action":"finish","summary":"验证码 123456"}', { finish: { kind: 'error', failure: { code: 'AUTH' } } }]) {
+    const env = makeEnv({ scripts: [response] })
+    try {
+      const e = env.engine
+      const a = e.startCommand('PIN 123456')
+      await e.activeRun.promise
+      assert.equal(e.snapshot().memoryCount, 0)
+      assert.equal(e.snapshot().canClearResult, true)
+      assert.throws(() => e.inspectMemory(a.runId), { statusCode: 409 })
+      e.clearMemory(a.runId)
+      assert.doesNotMatch(JSON.stringify(e.snapshot()), /123456|AUTH/)
+      assert.equal(e.snapshot().phase, 'idle')
+      assert.equal(e.snapshot().usage.requests, 0)
+    } finally { await env.engine.dispose() }
+  }
+})

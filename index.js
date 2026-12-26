@@ -880,7 +880,8 @@ export function apply(ctx, options = {}) {
       async handle(req, res) {
         const body = await readJsonBody(req)
         if (realtime.status().active) throw httpError(409, '请先结束实时会话，再启动 Planner')
-        const result = body.clearMemory === true ? engine.clearMemory(body.runId)
+        const result = body.inspectMemory === true ? engine.inspectMemory(body.runId)
+          : body.clearMemory === true ? engine.clearMemory(body.runId)
           : body.followUpTo !== undefined ? engine.followUp(body.followUpTo, body.text)
           : engine.startCommand(body.text)
         sendJson(res, 200, { ok: true, ...result })

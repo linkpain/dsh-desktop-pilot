@@ -22,19 +22,32 @@ sealed class Pilot {
     Profile profile;
     string key = "", questionId;
     bool loading, running, paused, quitting;
-    string taskId, memoryId;
+    string taskId, memoryId, resultId, lastGoal;
+    bool reviewing;
+    void Preview(string text=null) {
+        reviewing=!String.IsNullOrEmpty(text);
+        Find<ScrollViewer>("ContextPanel").Visibility=reviewing?Visibility.Visible:Visibility.Collapsed;
+        Label("ContextPreview").Text=text??"";
+        B("ReviewMemory").Content=reviewing?"收起摘要":"查看摘要";
+    }
     bool awaitingReply;
     void Conversation(string id, string count, bool reply=false) {
         awaitingReply=reply;
         bool visible=!String.IsNullOrEmpty(id) && !String.IsNullOrEmpty(count) && count!="0";
+        Preview();
+        resultId=id;
         memoryId=visible?id:null;
-        Find<DockPanel>("Conversation").Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+        Find<DockPanel>("Conversation").Visibility=String.IsNullOrEmpty(id)?Visibility.Collapsed:Visibility.Visible;
+        B("ReviewMemory").Visibility=Find<CheckBox>("Follow").Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+        B("Forget").Content=visible?"清除记忆":"清除本次结果";
         Find<CheckBox>("Follow").IsChecked=false;
         Find<CheckBox>("Follow").Content=(reply?"回答上轮问题":"追问上次任务")+"  ·  附带最近 "+count+" 轮摘要";
     }
     void Forget() {
-        if(running || memoryId==null)return;
-        string id=memoryId;
+        if(running || resultId==null)return;
+        string id=resultId;
+        if(Find<CheckBox>("Follow").IsChecked==true || TBox("Goal").Text.Trim()==lastGoal) TBox("Goal").Clear();
+        lastGoal=null;
         Conversation(null,"0");
         Send(new {type="forget",runId=id});
         Label("Result").Text=Label("History").Text=Label("Count").Text="";
@@ -237,6 +250,7 @@ sealed class Pilot {
         bar.Top=SystemParameters.WorkArea.Top+24;
         main.Hide();bar.Show();
         hotkey=RegisterHotKey(barHandle,91,0x4000,0x78);
+        lastGoal=TBox("Goal").Text.Trim();
         var request=Request("start",profile,key);
         Conversation(null,"0");
         TBox("Revision").Clear();
@@ -311,6 +325,9 @@ sealed class Pilot {
             case "answered":
                 if(Value(m,"id")==questionId)ResetQuestion();
                 break;
+            case "memory":
+                if(!running && memoryId!=null && Value(m,"runId")==memoryId)Preview(Value(m,"text"));
+                break;
             case "status":
                 if(Value(m,"phase")=="idle") { if(!running) Label("Result").Text=message;break; }
                 if(!running)break;
@@ -338,7 +355,7 @@ sealed class Pilot {
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.1  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.2  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -355,6 +372,10 @@ sealed class Pilot {
         B("Run").Click+=delegate{Start();};B("Stop").Click+=delegate{Stop();};
         B("Yes").Click+=delegate{Answer(true);};B("No").Click+=delegate{Answer(false);};
         B("Forget").Click+=delegate {Forget();};
+        B("ReviewMemory").Click+=delegate {
+            if(reviewing)Preview();
+            else if(!running && memoryId!=null)Send(new {type="memory",runId=memoryId});
+        };
         Find<CheckBox>("Follow").Checked+=delegate{B("Run").Content=awaitingReply?"回答问题    →":"发送追问    →"; TBox("Goal").Focus();};
         Find<CheckBox>("Follow").Unchecked+=delegate{B("Run").Content="开始任务    →";};
         TBox("Revision").TextChanged+=delegate {
@@ -495,6 +516,8 @@ sealed class Pilot {
                 ui.Conversation("example","2");
                 ui.Label("Result").Text="已找到编号 DP-2048 对应的文件。";
                 Render(ui.main,"conversation.png");
+                ui.Preview("1 · 当前文件的编号是什么？\n编号为 DP-2048。\n\n2 · 找到对应文件了吗？\n已找到编号 DP-2048 对应的文件。");
+                Render(ui.main,"memory.png");
                 ui.Receive(new Msg{{"type","status"},{"paused",true},{"canRevise",true},{"ended",true},
                     {"phase","paused"},{"message","已暂停。继续时会重新看屏并规划。"},{"step",1},{"turn",2}});
                 ui.TBox("Revision").Text="只选中编号为 DP-2048 的文件，不要打开。";

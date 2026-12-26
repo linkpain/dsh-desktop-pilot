@@ -85,6 +85,12 @@ export function makeSession(send, options = {}) {
         return
       case 'pause': engine.pause(input.runId); return
       case 'resume': engine.resume(input.runId, input.replacement); return
+      case 'memory': {
+        const { runId, turns } = engine.inspectMemory(input.runId)
+        emit({ type: 'memory', runId, text: turns.map((item, i) =>
+          (i + 1) + ' · ' + item.goal + '\n' + (item.question ? '待澄清 · ' : '') + item.reply).join('\n\n') })
+        return
+      }
       case 'forget': engine.clearMemory(input.runId); return
       case 'stop': engine.stop(); return
       default: throw Error('未知命令')
