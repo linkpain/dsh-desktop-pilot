@@ -248,6 +248,7 @@ test('custom endpoint validation, key isolation and stale requests at authentica
     assert.deepEqual([...host.secrets.values()], ['local-test-secret'])
     assert.doesNotMatch(readFileSync(settingsPath, 'utf8'), /local-test-secret/)
     await call('command', { text: 'stale', followUpTo: 'missing' }, 409)
+    await call('command', { inspectMemory: true, runId: 'missing' }, 409)
     await call('command', { clearMemory: true, runId: 'missing' }, 409)
     await call('pause', { runId: 'missing' }, 409)
     await call('resume', { runId: 'missing' }, 409)

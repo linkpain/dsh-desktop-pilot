@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.4.1'
+    const VERSION = '2.4.2'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -700,6 +700,8 @@ window.__ModuleLoader__.load({
       const [liveOpen, setLiveOpen] = useState(false)
       const [typed, setTyped] = useState('')
       const [followId, setFollowId] = useState(null)
+      const [preview, setPreview] = useState(null)
+      const previewSeq = useRef(0)
       const [clientError, setClientError] = useState('')
       const [voiceMode, setVoiceMode] = useState(null)
       const [muted, setMuted] = useState(false)
@@ -818,6 +820,11 @@ window.__ModuleLoader__.load({
       runningRef.current = running
       const hasMemory = Boolean(state?.memoryCount && state.runId && !status?.realtime?.active)
       const following = hasMemory && followId === state.runId
+      const expanded = Boolean(hasMemory && preview?.runId === state.runId)
+      useEffect(() => {
+        ++previewSeq.current
+        setPreview(null)
+      }, [open, hasMemory, state?.runId])
       const staleFollow = Boolean(followId && !following)
       const locked = running || voicePending || staleFollow || (paused && !state?.canRevise)
       const voiceInfo = status?.voice || null
@@ -1037,12 +1044,25 @@ window.__ModuleLoader__.load({
         }
       }, [refresh, following, followId, staleFollow, paused, state?.runId])
 
+      const inspectMemory = async () => {
+        const seq = ++previewSeq.current
+        if (expanded) { setPreview(null); return }
+        try {
+          const data = await postJson('/command', { inspectMemory: true, runId: state.runId }, 10_000, TEXT.commandTimeout)
+          if (seq === previewSeq.current && aliveRef.current && data.runId === state.runId) setPreview(data)
+        } catch (error) { setClientError(error.message || TEXT.busyServer); await refresh() }
+      }
+
       const forget = async () => {
+        ++previewSeq.current
+        setPreview(null)
         try {
           await postJson('/command', { clearMemory: true, runId: state.runId }, 10_000, TEXT.commandTimeout)
           setOverlay(null)
+          if (followId) setTyped('')
           setFollowId(null)
           setClientError('')
+          setRealtimeOutput('')
         } catch (error) { setClientError(error.message || TEXT.busyServer) }
         await refresh()
       }
@@ -1427,6 +1447,16 @@ window.__ModuleLoader__.load({
                 }, (following ? '✓ ' : '') + ((state.awaitingReply ? (zh ? '回答问题' : 'Reply') : (zh ? '追问' : 'Follow up')) + ' · ' + state.memoryCount + (zh ? ' 轮' : ''))),
                 h('button', { type: 'button', className: 'dsh-dp-mainbtn', onClick: forget },
                   zh ? '清除记忆' : 'Forget')) : null,
+              hasMemory && !staleFollow ? h('button', {
+                type: 'button', className: 'dsh-dp-mainbtn', 'aria-expanded': expanded, onClick: inspectMemory,
+              }, expanded ? (zh ? '收起摘要' : 'Hide history') : (zh ? '查看追问将附带的摘要' : 'View follow-up context')) : null,
+              expanded ? h('div', { className: 'dsh-dp-quote', style: { maxHeight: 172, overflow: 'auto', overflowWrap: 'anywhere' } },
+                preview.turns.map((turn, i) => h('div', { key: i, style: { marginBottom: 8 } },
+                  h('b', null, (i + 1) + ' · ' + turn.goal),
+                  h('div', null, (turn.question ? (zh ? '待澄清 · ' : 'Question · ') : '') + turn.reply)))) : null,
+              !hasMemory && state?.canClearResult && !status?.realtime?.active ? h('button', {
+                type: 'button', className: 'dsh-dp-mainbtn', onClick: forget,
+              }, zh ? '清除本次结果' : 'Clear result') : null,
               paused || hasMemory ? h('div', { className: 'dsh-dp-hint' }, paused
                 ? state?.canRevise ? (zh ? '发送替换目标并继续。已执行的操作不会撤回。' : 'Send to replace the goal and resume. Prior actions remain.')
                   : (zh ? '仅可继续复核或停止' : 'Resume verification or stop')
