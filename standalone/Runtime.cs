@@ -17,9 +17,9 @@ using Msg = System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyTitle("Desktop Pilot")]
 [assembly:AssemblyProduct("Desktop Pilot for Windows")]
 [assembly:AssemblyCompany("linkpain")]
-[assembly:AssemblyInformationalVersion("2.4.10")]
-[assembly:AssemblyVersion("2.4.10.0")]
-[assembly:AssemblyFileVersion("2.4.10.0")]
+[assembly:AssemblyInformationalVersion("2.4.11")]
+[assembly:AssemblyVersion("2.4.11.0")]
+[assembly:AssemblyFileVersion("2.4.11.0")]
 
 static class Resources {
     public static Stream Open(string key) {

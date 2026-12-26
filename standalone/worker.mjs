@@ -57,6 +57,21 @@ export function makeSession(send, options = {}) {
     if (ended) return
     const { type } = input
     switch (type) {
+      case 'history': {
+        if (probing) throw Error('请等待模型检测结束')
+        const data = engine.taskHistory(input)
+        const outcomes = { finish: '完成', error: '失败', limit: '达上限', stopped: '已停止', ask_user: '待澄清', done: '结束' }
+        const items = data.items.map(row => ({
+          id: row.id, reusable: Boolean(row.goal),
+          title: new Date(row.finishedAt).toLocaleString('zh-CN', { hour12: false }) + '  ·  ' +
+            outcomes[row.outcome] + '  ·  ' + (row.goal || '仅保留统计'),
+          replay: row.turns + ' 轮  ·  ' + row.steps + ' 步  ·  ' + row.requests + ' 次请求  ·  ' + row.retries + ' 次重试  ·  ' + row.reviews +
+            ' 次复核\n\n' + (row.timeline.map(a => new Date(a.at).toLocaleTimeString('zh-CN', { hour12: false }) +
+              '    第 ' + a.step + ' 步    ' + a.action + (a.guided ? ' · 引导' : '')).join('\n') || '没有记录动作'),
+        }))
+        emit({ type: 'history', persistent: data.persistent, warning: data.warning, draft: data.draft, items })
+        return
+      }
       case 'check':
         if (engine.activeRun || probing) throw Error('请先结束当前任务')
         if (!(await engine.helper.request('ping')).ok) throw Error('Windows 原生助手未启动')
@@ -141,7 +156,9 @@ export function makeSession(send, options = {}) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const send = obj => process.stdout.write(JSON.stringify(obj) + '\n')
-  const session = makeSession(send)
+  const session = makeSession(send, {
+    historyPath: process.env.LOCALAPPDATA ? resolve(process.env.LOCALAPPDATA, 'DesktopPilot', 'profile.json') : undefined,
+  })
   const reader = createInterface({ input: process.stdin })
   reader.on('line', line => {
     try { void session.receive(JSON.parse(line)) }

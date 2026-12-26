@@ -486,6 +486,7 @@ export function apply(ctx, options = {}) {
   })
   const clients = new Set()
   const engine = createV2Engine(ctx, {
+    historyPath: settingsStore.filePath,
     ...(options.engine ?? {}),
     logger,
     // A persisted boolean has no binding to the current DSH account or physical
@@ -885,7 +886,8 @@ export function apply(ctx, options = {}) {
       async handle(req, res) {
         const body = await readJsonBody(req)
         if (realtime.status().active) throw httpError(409, '请先结束实时会话，再启动 Planner')
-        const result = body.inspectMemory === true ? engine.inspectMemory(body.runId)
+        const result = body.history !== undefined ? engine.taskHistory(body)
+          : body.inspectMemory === true ? engine.inspectMemory(body.runId)
           : body.clearMemory === true ? engine.clearMemory(body.runId)
           : body.followUpTo !== undefined ? engine.followUp(body.followUpTo, body.text)
           : engine.startCommand(body.text, { staged: body.staged })

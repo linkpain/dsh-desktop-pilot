@@ -22,7 +22,7 @@ sealed class Pilot {
     Profile profile;
     string key = "", questionId;
     bool loading, running, paused, quitting;
-    string taskId, memoryId, resultId, lastGoal;
+    string taskId, memoryId, resultId, lastGoal, submittedGoal;
     bool reviewing;
     void Preview(string text=null) {
         reviewing=!String.IsNullOrEmpty(text);
@@ -47,7 +47,8 @@ sealed class Pilot {
     void Forget() {
         if(running || resultId==null)return;
         string id=resultId;
-        if(Find<CheckBox>("Follow").IsChecked==true || TBox("Goal").Text.Trim()==lastGoal) TBox("Goal").Clear();
+        if(Find<CheckBox>("Follow").IsChecked==true || TBox("Goal").Text.Trim()==submittedGoal) { TBox("Goal").Clear();Find<CheckBox>("Staged").IsChecked=false; }
+        submittedGoal=null;
         lastGoal=null;
         Conversation(null,"0");
         Send(new {type="forget",runId=id});
@@ -76,7 +77,39 @@ sealed class Pilot {
         return IntPtr.Zero;
     }
 
+    bool savedLog;
+    ListBox Entries { get { return Find<ListBox>("LogList"); } }
+    Msg Entry { get { var row=Entries.SelectedItem as ListBoxItem; return row==null?null:row.Tag as Msg; } }
+    void FillLog(Msg m) {
+        savedLog=Flag(m,"persistent");
+        Entries.Items.Clear();
+        foreach(Msg item in (System.Collections.IEnumerable)m["items"]) Entries.Items.Add(new ListBoxItem { Content=Value(item,"title"), Tag=item, Padding=new Thickness(8,5,8,5) });
+        Entries.SelectedIndex=Entries.Items.Count>0?0:-1;
+        B("ClearLog").IsEnabled=Entries.Items.Count>0;
+        B("SaveLog").Content=savedLog?"关闭并清空":"开启本地保存";
+        Label("LogCount").Text=Entries.Items.Count+" / 30 条";
+        Label("LogInfo").Text=(savedLog?"已开启明文保存，本机用户可见。关闭保存会清空历史。":"仅保留在本次运行中。开启后，新记录会以明文保存到本机。")+Value(m,"warning");
+        ShowEntry();
+    }
+    void ShowEntry(){
+        B("LoadLog").IsEnabled=Entry!=null && Flag(Entry,"reusable");
+        B("RemoveLog").IsEnabled=Entry!=null;
+        TBox("LogDetail").Text=Entry==null?"暂无可显示的记录。":Value(Entry,"replay");
+    }
+    void ShowArchive(){
+        Navigate(false);
+        Find<StackPanel>("Home").Visibility=Visibility.Collapsed;
+        Find<StackPanel>("ArchivePage").Visibility=Visibility.Visible;
+        B("Tasks").Background=ColorOf("Transparent");
+        B("Archive").Background=ColorOf("#28446F");
+        Label("LogInfo").Text="正在加载…";
+        ShowEntry();
+    }
     void Navigate(bool settings) {
+        Find<StackPanel>("ArchivePage").Visibility=Visibility.Collapsed;
+        B("Archive").Background=ColorOf("Transparent");
+        Entries.Items.Clear();
+        TBox("LogDetail").Clear();
         Find<StackPanel>("Home").Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
         Find<StackPanel>("Settings").Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
         B("Tasks").Background = ColorOf(settings ? "Transparent" : "#28446F");
@@ -252,9 +285,8 @@ sealed class Pilot {
         bar.Top=SystemParameters.WorkArea.Top+24;
         main.Hide();bar.Show();
         hotkey=RegisterHotKey(barHandle,91,0x4000,0x78);
-        lastGoal=TBox("Goal").Text.Trim();
+        submittedGoal=lastGoal=TBox("Goal").Text.Trim();
         var request=Request("start",profile,key);
-        Find<CheckBox>("Staged").IsChecked=false;
         Conversation(null,"0");
         TBox("Revision").Clear();
         Find<StackPanel>("ReviseBox").Visibility=Visibility.Collapsed;
@@ -299,6 +331,17 @@ sealed class Pilot {
     void Receive(Msg m) {
         string message=Value(m,"message");
         switch(Value(m,"type")) {
+            case "history":
+                if(running || Find<StackPanel>("ArchivePage").Visibility!=Visibility.Visible)break;
+                if(!String.IsNullOrEmpty(Value(m,"draft"))) {
+                    Find<CheckBox>("Staged").IsChecked=false;
+                    Find<CheckBox>("Follow").IsChecked=false;
+                    Preview();
+                    Navigate(false);
+                    TBox("Goal").Text=Value(m,"draft");
+                    TBox("Goal").Focus();
+                } else FillLog(m);
+                break;
             case "intent":
                 if(!running && memoryId!=null && memoryId==Value(m,"runId") && Value(m,"sequence")==intentSequence.ToString()) {
                     string hint=Value(m,"intent");
@@ -361,14 +404,14 @@ sealed class Pilot {
                     if(Flag(m,"retryFollowUp")){
                         message+="  上轮对话已保留，检查要求后可重新追问。";
                         Find<CheckBox>("Follow").IsChecked=true;
-                    } else if(memoryId!=null)TBox("Goal").Clear();
+                    } else if(memoryId!=null){TBox("Goal").Clear();Find<CheckBox>("Staged").IsChecked=false;}
                     End(message);
                 }
                 break;
         }
     }
     void ShowLicenses() {
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.10  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.4.11  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -377,6 +420,25 @@ sealed class Pilot {
         try { ReloadDisplays(DesktopPilot.Display.All()); }
         catch { Label("Result").Text="暂时无法读取显示器，请检查显示设置。"; }
         runtime.Received=Receive;
+        B("Archive").Click+=delegate{ShowArchive();Send(new {type="history",history="list"});};
+        Entries.SelectionChanged+=delegate{ShowEntry();};
+        B("LoadLog").Click+=delegate{
+            if(Entry==null)return;
+            if(TBox("Goal").Text.Length>0 && MessageBox.Show(main,"用历史目标替换当前输入？","载入新草稿",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+            Send(new {type="history",history="draft",id=Value(Entry,"id")});
+        };
+        B("RemoveLog").Click+=delegate{
+            if(Entry!=null && MessageBox.Show(main,"删除所选历史记录？","任务历史",MessageBoxButton.YesNo)==MessageBoxResult.Yes)
+                Send(new {type="history",history="remove",id=Value(Entry,"id")});
+        };
+        B("ClearLog").Click+=delegate{
+            if(MessageBox.Show(main,"确定清空全部历史记录？","任务历史",MessageBoxButton.YesNo)==MessageBoxResult.Yes)
+                Send(new {type="history",history="clear"});
+        };
+        B("SaveLog").Click+=delegate{
+            if(MessageBox.Show(main,savedLog?"关闭保存并清空全部历史记录？":"以明文保存之后的记录，当前 Windows 用户可以读取。确定开启？","任务历史",MessageBoxButton.YesNo)==MessageBoxResult.Yes)
+                Send(new {type="history",history="persistent",enabled=!savedLog});
+        };
         B("Tasks").Click+=delegate{Navigate(false);};
         B("Models").Click+=delegate{Navigate(true);};
         B("Choose").Click+=delegate{Navigate(true);};
@@ -408,6 +470,9 @@ sealed class Pilot {
         B("Pause").Click+=delegate{
             B("Pause").IsEnabled=false;
             string replacement=TBox("Revision").Text.Trim();
+            if(paused && replacement.Length==0 && Find<CheckBox>("Handoff").IsChecked==true) {
+                Label("State").Text="请填写手动操作说明，或取消交接。";B("Pause").IsEnabled=true;return;
+            }
             if(paused && replacement.Length>0 && Find<StackPanel>("ReviseBox").Visibility==Visibility.Visible)
                 Send(new {type="resume",runId=taskId,replacement=replacement,revision=Find<CheckBox>("Handoff").IsChecked==true?"handoff":Find<CheckBox>("AppendGoal").IsChecked==true?"append":"replace"});
             else Send(new {type=paused?"resume":"pause",runId=taskId});
@@ -531,7 +596,11 @@ sealed class Pilot {
             var ui=new Pilot();
             if(test && args[0]=="--self-test")return ui.SelfTest();
             if(test && args[0]=="--render-test"){
-                Render(ui.main,"home.png");ui.Navigate(true);Render(ui.main,"models.png");
+                Render(ui.main,"home.png");
+                ui.ShowArchive();
+                ui.FillLog(new Msg{{"items",new Msg[]{new Msg{{"title","打开记事本 · 完成"},{"reusable",true},{"replay","2 轮 · 1 步 · 2 次请求\n\n第 1 步   open_app"}}}}});
+                Render(ui.main,"archive.png");
+                ui.Navigate(true);Render(ui.main,"models.png");
                 ui.running=true;
                 ui.Label("Kind").Text="引导模式";
                 ui.Label("State").Text="请确认本次任务的共享范围。";
@@ -546,7 +615,7 @@ sealed class Pilot {
                 ui.Preview("1 · 当前文件的编号是什么？\n编号为 DP-2048。\n\n2 · 找到对应文件了吗？\n已找到编号 DP-2048 对应的文件。");
                 Render(ui.main,"memory.png");
                 ui.Receive(new Msg{{"type","status"},{"paused",true},{"canRevise",true},{"ended",true},
-                    {"phase","paused"},{"pausedGoal","选中文件"},{"message","已暂停。继续时会重新看屏并规划。"},{"step",1},{"turn",2}});
+                    {"phase","paused"},{"canHandoff",true},{"pausedGoal","选中文件"},{"message","已暂停。继续时会重新看屏并规划。"},{"step",1},{"turn",2}});
                 ui.TBox("Revision").Text="只选中编号为 DP-2048 的文件，不要打开。";
                 Render(ui.bar,"revise.png");return 0;
             }
