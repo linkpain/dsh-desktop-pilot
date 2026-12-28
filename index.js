@@ -8,7 +8,7 @@ import { HelperClient } from './lib/helper-client.js'
 import { acceptWebSocketUpgrade } from './lib/v2/ws-server.js'
 import { createV2Engine } from './lib/v2/engine.js'
 import { currentModel, listProviders, listModels, listModelGroups, plannerModel, probeDsh } from './lib/v2/dsh-models.js'
-import { credentialName, endpointOf, probeCompatible } from './lib/v2/compatible.js'
+import { loopback, credentialName, endpointOf, probeCompatible } from './lib/v2/compatible.js'
 import { listCompatibleModels, providerPresets } from './lib/v2/model-catalog.js'
 import { PROTOCOLS, validGeminiModel } from './lib/v2/model-protocols.js'
 import { resolveSttProvider } from './lib/v2/stt.js'
@@ -751,6 +751,10 @@ export function apply(ctx, options = {}) {
             try { proposed.plannerEndpoint = endpointOf(patch.plannerEndpoint ?? proposed.plannerEndpoint, proposed.plannerProtocol) }
             catch (error) { throw httpError(400, error.message) }
           }
+          if (proposed.localOnly && (!custom || !loopback(proposed.plannerEndpoint) || proposed.brainMode !== 'planner'))
+            throw httpError(400, '本机模式需要 Planner 和本机自定义接口，例如 http://127.0.0.1:11434/v1')
+          if (proposed.localOnly !== previous.localOnly && (voice.status().listening || realtime.status().active))
+            throw httpError(409, '请先结束语音会话再切换本机模式')
           if (!proposed.plannerFollowDefault && ((!custom && !proposed.plannerProvider) || !proposed.plannerModel)) {
             throw httpError(400, '请填写服务商和模型 ID，或选择跟随 DSH 默认模型')
           }
@@ -763,6 +767,7 @@ export function apply(ctx, options = {}) {
             proposed.reviewModel !== previous.reviewModel ||
             proposed.fastModel !== previous.fastModel ||
             proposed.routeMode !== previous.routeMode ||
+            proposed.localOnly !== previous.localOnly ||
             proposed.plannerStream !== previous.plannerStream ||
             proposed.plannerFollowDefault !== previous.plannerFollowDefault ||
             proposed.plannerProtocol !== previous.plannerProtocol ||

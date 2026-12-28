@@ -163,3 +163,20 @@ test('native protocols reject mismatched URLs, model path injection and incomple
     fetchImpl: () => assert.fail('no request') })
   await assert.rejects(stream.next(), /模型 ID/)
 })
+
+test('local catalogs stay on the same loopback origin and never imply vision from a name', async () => {
+  const { listCompatibleModels } = await import('../lib/v2/model-catalog.js')
+  for (const [port, path] of [[11434, '/api/tags'], [1234, '/api/v0/models']]) {
+    const base = 'http://127.0.0.1:' + port
+    const calls = []
+    const result = await listCompatibleModels({}, { endpoint: base }, async (url, init) => {
+      calls.push(url)
+      assert.equal(init.redirect, 'error')
+      return calls.length === 1 ? new Response('', { status: 404 }) :
+        Response.json(port === 11434 ? { models: [{ name: 'vision:7b' }] } : { data: [{ id: 'vision:7b' }] })
+    })
+    assert.deepEqual(calls, [base + '/v1/models', base + path])
+    assert.equal(result.models[0].id, 'vision:7b')
+    assert.equal(result.models[0].image, null)
+  }
+})

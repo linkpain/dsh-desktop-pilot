@@ -2411,3 +2411,13 @@ test('fast routing distinguishes short queries from multi-step goals without cha
     } finally { await env.engine.dispose() }
   }
 })
+
+test('local lock rejects DSH before capture even with historical approval', async () => {
+  const env = makeEnv({ options: { settings: { localOnly: true, streamingConsent: true } } })
+  try {
+    env.engine.startCommand('read')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().phase, 'error')
+    assert.equal(env.model.requests.length + env.perception.calls.length, 0)
+  } finally { await env.engine.dispose() }
+})
