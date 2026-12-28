@@ -59,3 +59,12 @@ test('v2 prompt asks for JSON Lines and forbids operating the plugin HUD', () =>
   assert.match(prompt, /点击 \(10, 20\)/)
   assert.match(prompt, /JSON Lines/)
 })
+
+test('application hints follow only allowlisted foreground profiles', () => {
+  for (const [app, hint] of [['sheet', '公式栏'], ['editor', '工作区'], ['document', '修订模式'],
+    ['slides', '缩略图'], ['edge', '活动标签'], ['chrome', '活动标签'], ['private-name', '']]) {
+    const prompt = buildV2UserPrompt({ frame: { ...FRAME, app }, command: '检查', history: [] })
+    assert.ok(prompt.includes(hint))
+    assert.ok(!prompt.includes('private-name'))
+  }
+})
