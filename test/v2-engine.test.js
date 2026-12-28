@@ -2563,3 +2563,25 @@ test('partial speech can mark a screen region but cannot click or confirm', asyn
     assert.equal(env.model.requests.length, 0)
   } finally { await engine.dispose() }
 })
+
+test('a speech edit settles before an uncooperative gateway returns its next delta', { timeout: 3000 }, async () => {
+  const ready = deferred(), late = deferred(), closed = deferred()
+  const env = makeEnv({ scripts: [async function* () {
+    ready.resolve()
+    try {
+      await late.promise
+      yield { type: 'text-delta', text: '{"action":"click","x":33,"y":14}' }
+    } finally { closed.resolve() }
+  }] })
+  try {
+    const { runId } = env.engine.startCommand('查看页面')
+    await ready.promise
+    const token = env.engine.beginSpeech()
+    const edit = await env.engine.finishSpeech(token, '先停一下，把任务改成核对金额')
+    assert.deepEqual(edit, { kind: 'draft', revision: 'replace', text: '核对金额', runId })
+    assert.equal(env.engine.snapshot().canResume, true)
+    late.resolve()
+    await closed.promise
+    assert.equal(clicked(env).length, 0)
+  } finally { late.resolve(); await env.engine.dispose() }
+})
