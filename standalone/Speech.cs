@@ -39,6 +39,9 @@ sealed class PilotSpeech : IDisposable {
     Task tail = Task.FromResult(0);
     IDevice device;
     int generation;
+    // Accessed only on the serialized audio worker.
+    long quietUntil;
+    bool outputDevice;
     bool disposed;
 
     public PilotSpeech() {
@@ -100,8 +103,15 @@ sealed class PilotSpeech : IDisposable {
                 // The previous device must be closed before opening the other direction.
                 // In particular, playback cannot feed commands back into the recognizer.
                 Release();
+                // Let the loudspeaker tail drain off the UI thread. A cancelled
+                // transition must not reopen capture after this delay.
+                if (listen) {
+                    long delay=quietUntil-System.Diagnostics.Stopwatch.GetTimestamp();
+                    if(delay>0) Thread.Sleep((int)Math.Ceiling(delay*1000.0/System.Diagnostics.Stopwatch.Frequency));
+                }
                 if (!live() || (!listen && text == null)) return;
                 device = create();
+                outputDevice = !listen;
                 if (listen) {
                     device.Listen(live,
                         () => deliver(() => { if (Detected != null) Detected(); }),
@@ -135,7 +145,10 @@ sealed class PilotSpeech : IDisposable {
     void Release() {
         var previous = device;
         device = null;
-        if (previous != null) previous.Dispose();
+        if (previous != null) {
+            previous.Dispose();
+            if (outputDevice) quietUntil=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency*15/100;
+        }
     }
 
     // Constrained command-only grammars can turn "do not stop" into "stop".

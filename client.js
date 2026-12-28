@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.5.3'
+    const VERSION = '2.5.4'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -556,6 +556,41 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // Reject only a near-copy of recent playback. Keep mixed speech for barge-in.
+    function playbackEcho(input, rate, player) {
+      if (!player?.reference?.length || input.length < 128) return false
+      const now = player.context.currentTime
+      const duration = input.length / rate
+      const start = now - duration - 0.22
+      while (player.reference.length && player.reference[0].end < start) player.reference.shift()
+      const hz = 12000
+      const ref = new Float32Array(Math.ceil((duration + 0.22) * hz) + 1)
+      for (const part of player.reference) {
+        if (part.start > now) break
+        const offset = Math.round((part.start - start) * hz)
+        for (let j = Math.max(0, offset); j < Math.min(ref.length, offset + part.samples.length * hz / part.rate); j++)
+          ref[j] = part.samples[Math.floor((j - offset) * part.rate / hz)]
+      }
+      const signal = new Float32Array(96)
+      let energy = 0
+      for (let j = 0; j < signal.length; j++) {
+        const x = input[Math.floor(j * input.length / signal.length)]
+        signal[j] = x
+        energy += x * x
+      }
+      if (energy < 0.0001) return false
+      for (let k = 0; k <= 2640; k++) {
+        let xy = 0, yy = 0
+        for (let j = 0; j < signal.length; j++) {
+          const y = ref[k + Math.floor(j * duration * hz / signal.length)]
+          xy += signal[j] * y
+          yy += y * y
+        }
+        if (yy > 0.0001 && xy * xy > 0.94 * energy * yy) return true
+      }
+      return false
+    }
+
     /** One binary media frame: 13-byte header (kind=2 audio) + PCM16LE payload. */
     function makeAudioFrame(sessionSeq, frameSeq, pcm) {
       const frame = new Uint8Array(13 + pcm.length)
@@ -571,6 +606,7 @@ window.__ModuleLoader__.load({
     function cleanupVoiceCapture(voice) {
       if (!voice || voice.stopped) return
       voice.stopped = true
+      clearTimeout(voice.ackTimer)
       try { voice.processor.onaudioprocess = null } catch { /* ignore */ }
       try { voice.processor.disconnect() } catch { /* ignore */ }
       try { voice.source.disconnect() } catch { /* ignore */ }
@@ -868,6 +904,7 @@ window.__ModuleLoader__.load({
           try { source.stop?.() } catch { /* already ended */ }
         }
         player.sources.clear()
+        player.reference.length = 0
         player.nextTime = 0
       }
 
@@ -904,7 +941,7 @@ window.__ModuleLoader__.load({
         let player = audioRef.current
         if (!player) {
           try {
-            player = { context: new Ctor(), sources: new Set(), nextTime: 0 }
+            player = { context: new Ctor(), sources: new Set(), nextTime: 0, reference: [] }
             audioRef.current = player
           } catch { return }
         }
@@ -934,6 +971,8 @@ window.__ModuleLoader__.load({
         const startAt = Math.max(context.currentTime + 0.01, player.nextTime || 0)
         player.nextTime = startAt + buffer.duration
         player.sources.add(source)
+        player.reference.push({ start: startAt, end: player.nextTime, samples: channel.slice(), rate })
+        if (player.reference.length > 256) player.reference.shift()
         source.onended = () => player.sources.delete(source)
         try {
           if (context.state === 'suspended') void context.resume?.()
@@ -1090,6 +1129,7 @@ window.__ModuleLoader__.load({
           } else if (event.type === 'voice.interrupted') {
             const voice = voiceRef.current
             if (!voice || voice.sessionSeq !== event.data?.sessionSeq) return
+            clearTimeout(voice.ackTimer)
             voice.interrupting = false
             if (!event.data.accepted) setClientError(zh ? '当前无法打断，请检查确认请求或连接状态。' : 'Check the pending confirmation or connection.')
           } else if (event.type === 'voice.bargein') {
@@ -1399,7 +1439,8 @@ window.__ModuleLoader__.load({
                   : voice.quiet >= 4 ? (zh ? '输入很弱，请检查麦克风' : 'Check mic level') : '')
                 voice.peak = voice.sampleCount = 0
               }
-              const pcm = voice.downsample(input)
+              const echo = playbackEcho(input, voice.context.sampleRate, audioRef.current)
+              const pcm = voice.downsample(echo ? new Float32Array(input.length) : input)
               if (!pcm || pcm.length === 0) return
               const frame = makeAudioFrame(voice.sessionSeq, voice.frameSeq++, pcm)
               const socket = wsRef.current
@@ -1536,6 +1577,12 @@ window.__ModuleLoader__.load({
         // Stop buffered audio locally before waiting for the same-origin host.
         // Drop packets already in transit until the ordered acknowledgement.
         voice.interrupting = true
+        voice.ackTimer = setTimeout(() => {
+          if (voiceRef.current !== voice || !voice.interrupting) return
+          wsRef.current?.close()
+          releaseVoice()
+          setClientError(zh ? '打断超时，语音已断开，请重新连接。' : 'Interrupt timed out. Reconnect voice.')
+        }, 5000)
         stopRealtimeAudio()
         setRealtimeOutput('')
         try {
