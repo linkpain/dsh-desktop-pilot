@@ -2585,3 +2585,26 @@ test('a speech edit settles before an uncooperative gateway returns its next del
     assert.equal(clicked(env).length, 0)
   } finally { late.resolve(); await env.engine.dispose() }
 })
+
+test('a popup during enumeration discards the old screen and only the clipped row is targeted', async () => {
+  let scans = 0
+  const env = makeEnv({
+    options: { settings: { streamingConsent: true, controlHints: true } },
+    frames: [1, 2, 3].map(i => ({ ...makeFrame(i, [i]), foregroundHwnd: 81 })),
+    scripts: ['{"action":"click","controlId":"t2-1"}', '{"action":"finish","summary":"ok"}'],
+    helperHandler(cmd) {
+      if (cmd === 'uia.controls') return { ok: true, origin: { x: -800, y: -400 }, hwnd: 81,
+        dialog: ++scans === 1 ? { id: 'new' } : null,
+        controls: [{ ...demoControl, visibleBox: { x: -785, y: -395, width: 10, height: 8 } }] }
+      if (cmd === 'window.current') return { ok: true, hwnd: 81 }
+      if (cmd === 'uia.info') return demoControl
+    },
+  })
+  try {
+    env.engine.startCommand('检查表格')
+    await env.engine.activeRun.promise
+    assert.deepEqual(clicked(env).map(c => [c.args.x, c.args.y]), [[20, 9]])
+    assert.equal(env.images.length, 2)
+    assert.doesNotMatch(turnPrompt(env, 0), /PRIVATE-/)
+  } finally { await env.engine.dispose() }
+})
