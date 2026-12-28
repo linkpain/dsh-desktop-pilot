@@ -165,7 +165,7 @@ sealed class Pilot {
         Label("TaskSpeechHint").Text=finalSent?(paused?"任务已暂停，正在处理听写结果。":"已关麦，等待任务暂停。"):
             !live?"":paused?"任务已暂停。说出新要求，或关闭麦克风后手动继续。":
             speechSerial>0?"正在打断任务。请说出新要求，等待暂停确认。":
-            "开口会请求暂停。说「补充」「改为」或「交接」，核对草稿后手动继续。";
+            "开口会请求暂停。说「再帮我」「改成」或「交接」，核对草稿后手动继续。";
         EnableVoice();
     }
     void EnableVoice() {
@@ -689,7 +689,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.5  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.6  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

@@ -31,3 +31,16 @@ test('speech controls match whole utterances and leave ordinary work and names i
   assert.deepEqual(speechDirective('请交接，我已选择 ２ 号'), {
     kind: 'draft', revision: 'handoff', text: '我已选择 ２ 号' })
 })
+
+test('conversational changes produce reviewable edits, never authorize a step', () => {
+  for (const [input, revision, text] of [
+    ['等一下，改成查看 A_０1.txt', 'replace', '查看 A_０1.txt'],
+    ['请把目标改成：读标题', 'replace', '读标题'],
+    ['Actually, instead check ID-X', 'replace', 'check ID-X'],
+    ['再加一条，保留原文件', 'append', '保留原文件'],
+    ['我已手动完成：选择店铺', 'handoff', '选择店铺'],
+    ['不要改成删除', 'append', '不要改成删除'],
+    ['改成确认', 'replace', '确认'],
+    ['also, check B', 'append', 'check B'],
+  ]) assert.deepEqual(speechDirective(input), { kind: 'draft', revision, text })
+})

@@ -664,6 +664,11 @@ test('spoken edits in the HUD are opt-in, preserve typing and expire with their 
   byClass(render(), 'dsh-dp-send').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(requests, [['resume', { runId: 'r', revision: 'append', replacement: '会议记录' }]])
+  send('voice.draft', { runId: 'r', revision: 'replace', text: '只读标题' })
+  const apply = button('按此草稿继续').props.onClick
+  await Promise.all([apply(), apply()])
+  assert.equal(requests.length, 2)
+  assert.deepEqual(requests[1], ['resume', { runId: 'r', revision: 'replace', replacement: '只读标题' }])
   send('voice.draft', { runId: 'r', revision: 'replace', text: '过期草稿' })
   send('task.updated', { state: { ...status.state, runId: 's' } })
   assert.doesNotMatch(textOf(render()), /过期草稿/)
