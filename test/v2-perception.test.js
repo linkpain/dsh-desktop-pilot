@@ -233,3 +233,38 @@ test('a competing desktop owner does not get stopped or consume a watch hold', a
   await hub.dispose()
   assert.deepEqual(calls, ['watch.start'])
 })
+
+test('display faults latch across idle frames and FPS restarts until a new capture session', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pilot-layout-'))
+  try {
+    for (const monitor of [0, 1, 3]) for (const dpi of [96, 120, 144, 192]) for (const restart of [false, true]) {
+      const helper = createFrameHelper(dir)
+      const base = helper.request
+      const displayKey = monitor + '-' + dpi
+      let changed = false
+      helper.request = async (cmd, args) => ({
+        ...await base(cmd, args), monitor, displayKey: changed ? 'swapped' : displayKey,
+      })
+      const hub = new PerceptionHub({ helper, monitor, pollIntervalMs: 30000 })
+      try {
+        await hub.start({ displayKey })
+        assert.ok(hub.latestFrame)
+        changed = true
+        if (restart) await hub.setFps(4)
+        else await assert.rejects(hub.refresh(), /布局/)
+        assert.equal(hub.latestFrame, null)
+        changed = false
+        const count = helper.calls.length
+        await assert.rejects(hub.latest({ force: true }), /布局/)
+        await assert.rejects(hub.start({ displayKey }), /布局/)
+        await assert.rejects(hub.waitForChange(0), /布局/)
+        assert.equal(helper.calls.length, count)
+        await hub.stop()
+        helper.state.first = true
+        await hub.start({ displayKey })
+        assert.ok(hub.latestFrame)
+      } finally { await hub.dispose() }
+    }
+    assert.deepEqual(readdirSync(dir), [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
