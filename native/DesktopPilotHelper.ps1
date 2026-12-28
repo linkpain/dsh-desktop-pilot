@@ -516,6 +516,20 @@ public static class DesktopPilotWatcher
     static int generation;
     static int width;
     static int height;
+    // Keep the named handle alive across the watch session. The OS also
+    // releases it on helper exit. No thread-affine mutex ownership is used.
+    static Mutex sessionHandle;
+    static void ClaimDesktop()
+    {
+        bool created;
+        Mutex handle = new Mutex(false, @"Local\DesktopPilot.Watch.v3", out created);
+        if (!created) {
+            handle.Dispose();
+            throw new InvalidOperationException("PILOT_DESKTOP_BUSY");
+        }
+        sessionHandle = handle;
+    }
+
     static int targetFps = 8;
     static readonly AutoResetEvent refreshNow = new AutoResetEvent(false);
 
@@ -576,6 +590,7 @@ public static class DesktopPilotWatcher
             (running && (invalidLayout || layout != key))) throw new InvalidOperationException("DISPLAY_CHANGED");
         if (running && monitorIndex == monitor && targetFps == Math.Max(0, Math.Min(30, fps))) return;
         if (running) Stop();
+        ClaimDesktop();
         layout = key;
         invalidLayout = false;
         targetFps = Math.Max(0, Math.Min(30, fps));
@@ -585,7 +600,8 @@ public static class DesktopPilotWatcher
         worker = new Thread(Loop);
         worker.IsBackground = true;
         worker.Name = "DesktopPilotWatcher";
-        worker.Start();
+        try { worker.Start(); }
+        catch { Stop(); throw; }
     }
 
     public static void Stop()
@@ -604,6 +620,7 @@ public static class DesktopPilotWatcher
             generation = 0;
             lastHash = "";
         }
+        if (sessionHandle != null) { sessionHandle.Dispose(); sessionHandle = null; }
     }
 
     // A new capture can have the same content hash as the previous one.

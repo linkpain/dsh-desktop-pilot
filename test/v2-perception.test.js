@@ -220,3 +220,16 @@ test('adaptive capture survives a fixed-rate override and drops late frame bytes
     assert.deepEqual(readdirSync(dir), [])
   } finally { await hub.dispose(); rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('a competing desktop owner does not get stopped or consume a watch hold', async () => {
+  const calls = []
+  const hub = new PerceptionHub({ helper: { async request(cmd) {
+    calls.push(cmd)
+    return { ok: false, error: 'Start(): PILOT_DESKTOP_BUSY' }
+  } } })
+  await assert.rejects(hub.start(), /另一端正在使用桌面/)
+  assert.equal(hub.holds, 0)
+  assert.equal(hub.running, false)
+  await hub.dispose()
+  assert.deepEqual(calls, ['watch.start'])
+})
