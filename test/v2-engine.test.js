@@ -2546,3 +2546,27 @@ test('a transient error consumes the request budget before failover', async () =
     assert.match(env.engine.snapshot().message, /请求上限/)
   } finally { await env.engine.dispose() }
 })
+
+test('fast background typing pairs only a virtual edit with its exact current UIA identity', async () => {
+  for (const swapped of [false, true]) {
+    const env = makeEnv({
+      options: { settings: { streamingConsent: true, routeMode: 'fast', mode: 'background' } },
+      frames: [{ ...makeFrame(1), foregroundHwnd: 81 }, makeFrame(2, [5])],
+      scripts: ['{"action":"click","x":23,"y":10}\n{"action":"type","text":"demo"}\n{"action":"click","x":44,"y":12}', '{"action":"ask_user","question":"check"}'],
+      helperHandler(cmd, args) {
+        if (cmd === 'window.current') return { ok: true, hwnd: 81 }
+        if (cmd === 'uia.info') return { ...withControl({ role: 'ControlType.Edit', runtimeId: swapped && args.backgroundText ? 'other' : 'id' }), targetRef: args.backgroundText ? 'edit' : 'point' }
+        if (cmd === 'click') return { ok: true, background: true, method: 'text-target' }
+        if (cmd === 'type') return { ok: true, background: true, method: 'value', verified: 'text-matched' }
+      },
+    })
+    try {
+      env.engine.startCommand('填写 demo')
+      await env.engine.activeRun.promise
+      assert.equal(clicked(env).length, 1)
+      assert.deepEqual(env.helper.calls.filter(c => c.cmd === 'type').map(c => c.args.targetRef), swapped ? [] : ['edit'])
+      if (swapped) assert.match(env.engine.snapshot().error, /控件已变化/)
+      assert.equal(env.model.requests.length, swapped ? 1 : 2)
+    } finally { await env.engine.dispose() }
+  }
+})
