@@ -2717,3 +2717,25 @@ test('simulated takeover pauses a slow stream before any stale click', { timeout
   const percentile = n => samples[Math.ceil(n * count) - 1]
   t.diagnostic('Simulated input to pause in ms, n=' + count + ', p50=' + percentile(.5) + ', p95=' + percentile(.95))
 })
+
+test('voice and typing share guide handoff cues without authorizing input', async () => {
+  for (const voice of [true, false]) {
+    const env = makeEnv({ frames: [makeFrame(1), makeFrame(2, [8])],
+      scripts: ['{"action":"click","x":10,"y":20}\n'], options: { mode: 'guide' } })
+    const e = env.engine
+    try {
+      assert.equal(e.snapshot().nextCue, '')
+      if (voice) await e.finishSpeech(e.beginSpeech(), '标出按钮')
+      else e.startCommand('标出按钮')
+      await waitFor(() => e.snapshot().confirm?.kind === 'guide')
+      assert.match(e.snapshot().nextCue, /手动确认复查/)
+      const id = e.snapshot().confirm.id
+      await e.finishSpeech(e.beginSpeech(), '同意')
+      assert.equal(e.snapshot().confirm.id, id)
+      e.confirmAnswer(id, true)
+      await e.activeRun.promise
+      assert.equal(e.snapshot().nextCue, '')
+      assert.equal(env.helper.calls.some(c => c.cmd === 'click'), false)
+    } finally { await e.dispose() }
+  }
+})
