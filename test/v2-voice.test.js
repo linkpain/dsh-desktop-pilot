@@ -555,3 +555,22 @@ test('moderate room noise does not mask a quiet variable phrase', () => {
     assert.deepEqual(feed(Array(65).fill(210)), ['speech-end'])
   }
 })
+
+test('one simulated hour of noisy PCM has bounded carry and exactly one onset and end per phrase', () => {
+  const v = new EnergyVad({ adaptive: true, sampleRate: 16000 })
+  const second = Buffer.alloc(32000)
+  let seed = 41
+  for (let i = 0; i < 16000; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    const speech = i >= 4000 && i < 6000 ? Math.sin(i * 0.09) * (i < 4800 ? 1200 : 2400) : 0
+    second.writeInt16LE(Math.round(speech + (seed / 4294967296 - 0.5) * 280), i * 2)
+  }
+  for (let i = 0; i < 3600; i++) {
+    const cut = (i * 97) % second.length
+    const events = v.push(second.subarray(0, cut))
+    assert.ok((v.tail?.length ?? 0) < 320)
+    events.push(...v.push(second.subarray(cut)))
+    assert.deepEqual(events, ['speech-start', 'speech-end'])
+    assert.equal(v.tail, null)
+  }
+})

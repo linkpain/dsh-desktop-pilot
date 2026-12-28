@@ -10,13 +10,13 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.5.7/DesktopPilot-2.5.7-win-x64.exe"><strong>下载 2.5.7 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.7">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.5.8/DesktopPilot-2.5.8-win-x64.exe"><strong>下载 2.5.8 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.8">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v2.5.7 · 本机自动播报任务状态**　可选关麦时每三步播报检查进度，任务结束或出错时提示查看结果。默认关闭，只播报固定状态与步数，不朗读屏幕原文。插件需要宿主提供系统本地语音。
+**v2.5.8 · 跨应用语音任务与长时稳定性**　新增模拟语音转写入口，覆盖记事本、文件资源管理器和表单验收。可在独立版源码运行 `./scripts/check-speech.ps1 -Wav sample.wav`，用自备录音离线自测。自动播报默认关闭。
 
 **Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。按 F9 可以停止任务。
 
@@ -26,10 +26,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。2.5.7 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.7) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。2.5.8 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.5.8) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-2.5.7-win-x64.exe'
+$file = 'DesktopPilot-2.5.8-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -39,7 +39,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v2.5.7/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v2.5.8/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -63,7 +63,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | 后台操作 | 使用 Windows UI Automation 或窗口消息。部分控件无法操作，快捷键仍可能进入前台窗口。 |
 | 直接控制 | 使用真实鼠标和键盘，请全程监督。 |
 
-## 2.5.7 · 打断并听写
+## 2.5.8 · 打断并听写
 
 1. 任务执行中，在监控浮窗点「**打断并听写**」。应用立即请求暂停，并开启一次听写。
 2. 说「补充，先核对总价」或「改为，只看取书地点」。收到识别结果后自动关麦。等浮窗确认已暂停，再核对任务和草稿。
@@ -77,9 +77,25 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 
 ![语音候选没有被采用，任务仍暂停，可重试听写](standalone/images/voice-retry.png)
 
+### 连续补充与自动播报
+
+任务暂停后，可以再次点「开启麦克风」，说「再加一条，按时间排序」。文字会追加到未手动修改的补充或替换草稿。点「撤销末句」可以保留之前的内容，点「改后继续」才会执行。首页听写满 90 秒没有收到新句子时会自动关麦并保留文字。
+
+首页勾选「关麦时自动播报进度」后，每三步进入检查时、结束或出错时会听到简短提示。默认关闭，只读步数和状态。手动点「朗读结果」会读出结果正文。
+
+### 用自己的录音自测
+
+在独立版源码根目录打开 Windows PowerShell 5.1。先构建当前版本，或将同版 EXE 放入 `dist`，保留下载时的文件名。用自己的短录音替换 `sample.wav`，文件不超过 16 MB。此脚本只检查第一句，不开麦、不上传、不执行指令。
+
+```powershell
+.\scripts\check-speech.ps1 -Wav .\sample.wav -Language zh-CN
+```
+
+查看 `Transcript` 是否符合原意。若 `ReviewOnly` 为真，请重新录制或手动输入。置信度只用于识别筛选，不能代替人工授权。
+
 ### 本机听写、插话与朗读
 
-听错一句，可以点「撤销末句」保留之前的文字。任务执行中，语音草稿会标明 **补充要求、替换目标或交接说明**。选择「撤销听写」可以回到听写前的修订方式。手动编辑后，旧的撤销记录会失效，避免删掉新内容。
+听错一句，可以点「撤销末句」保留之前的文字。任务执行中，语音草稿会标明 **补充要求、替换目标或交接说明**。选择「撤销语音草稿」可以回到听写前的修订方式。手动编辑后，旧的撤销记录会失效，避免删掉新内容。
 
 ![首页听写任务草稿，支持逐句撤销](standalone/images/dictation.png)
 
@@ -164,7 +180,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-2.5.7-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-2.5.8-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 

@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.5.7'
+    const VERSION = '2.5.8'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -556,7 +556,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // Reject only a near-copy of recent playback. Keep mixed speech for barge-in.
     function progressCue(phase, step, zh) {
       if (phase === 'done') return zh ? '任务已结束，请查看结果。' : 'Task finished. Check the result.'
       if (phase === 'error') return zh ? '任务出错，请查看提示。' : 'Task failed. Check the message.'
@@ -565,6 +564,7 @@ window.__ModuleLoader__.load({
       return ''
     }
 
+    // Reject only a near-copy of recent playback. Keep mixed speech for barge-in.
     function playbackEcho(input, rate, player) {
       if (!player?.reference?.length || input.length < 128) return false
       const now = player.context.currentTime
@@ -947,6 +947,16 @@ window.__ModuleLoader__.load({
         audioRef.current = null
       }
 
+      function dropCongestedVoice(voice) {
+        if (!voice || voice !== voiceRef.current) return
+        const socket = wsRef.current
+        releaseVoice()
+        try {
+          socket?.send(JSON.stringify({ type: 'voice.cancel', data: { sessionSeq: voice.sessionSeq } }))
+        } catch { socket?.close?.() }
+        setClientError(zh ? '语音积压，已关麦并停止播报。请检查任务后重新连接。' : 'Voice queue full. Check the task before reconnecting.')
+      }
+
       function playRealtimeAudio(data) {
         const base64 = data && data.dataBase64
         if (typeof base64 !== 'string' || !base64) return
@@ -962,6 +972,12 @@ window.__ModuleLoader__.load({
         }
         const context = player.context
         if (!context || context.state === 'closed') return
+        // A suspended audio device must not accumulate an unbounded reply.
+        if (base64.length > 4000000 || player.sources.size >= 1024 ||
+            player.nextTime - context.currentTime > 30) {
+          dropCongestedVoice(voiceRef.current)
+          return
+        }
         let binary
         try { binary = atob(base64) } catch { return }
         if (binary.length < 2) return
@@ -1516,6 +1532,12 @@ window.__ModuleLoader__.load({
               if (!pcm || pcm.length === 0) return
               const frame = makeAudioFrame(voice.sessionSeq, voice.frameSeq++, pcm)
               const socket = wsRef.current
+              // Cancel the utterance instead of sending a truncated instruction
+              // when more than two seconds of PCM are waiting on the socket.
+              if (socket?.bufferedAmount > VOICE_SAMPLE_RATE * 4) {
+                dropCongestedVoice(voice)
+                return
+              }
               if (wsReadyRef.current && socket && socket.readyState === 1) socket.send(frame)
             } catch { /* drop one audio chunk */ }
           }

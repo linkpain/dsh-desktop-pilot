@@ -760,12 +760,13 @@ test('the live bar opens review instead of resuming an old goal while speech is 
 for (const actionsPaused of [false, true]) test(
   'Native Live interrupts local playback and gates in-flight packets until acknowledged, actionsPaused=' + actionsPaused, async () => {
   const sent = [], starts = [], stops = []
+  let processor
   const socket = { readyState: 1, send(raw) { sent.push(JSON.parse(raw)) } }
   const node = () => ({ gain: {}, connect() {}, disconnect() {} })
   class AudioContext {
     constructor() { this.sampleRate = 48000; this.currentTime = 1 }
     createMediaStreamSource() { return node() }
-    createScriptProcessor() { return node() }
+    createScriptProcessor() { processor = node(); return processor }
     createGain() { return node() }
     createBuffer(_, n, rate) { return { duration: n / rate, getChannelData() { return new Float32Array(n) } } }
     createBufferSource() { return { ...node(), start(when) { starts.push(when) }, stop() { stops.push(1) } } }
@@ -800,6 +801,12 @@ for (const actionsPaused of [false, true]) test(
   message('voice.bargein', { sessionSeq, mode: 'realtime' })
   assert.equal(stops.length, 3)
   if (actionsPaused) assert.ok(findButtons(render()).some(b => textOf(b) === '继续'))
+  socket.bufferedAmount = 70000
+  processor.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(1024) } })
+  assert.deepEqual(sent.at(-1), { type: 'voice.cancel', data: { sessionSeq } })
+  assert.equal(processor.onaudioprocess, null)
+  packet()
+  assert.equal(starts.length, 3)
   assert.ok(sent.every(event => event.type !== 'voice.stop'))
 })
 

@@ -16,6 +16,7 @@ sealed class Pilot {
     readonly PilotRuntime runtime = new PilotRuntime();
     readonly PilotSpeech speech;
     readonly Action<object> sendVoice;
+    readonly DispatcherTimer homeIdle = new DispatcherTimer { Interval=TimeSpan.FromSeconds(90) };
     readonly DispatcherTimer speechTimeout = new DispatcherTimer { Interval=TimeSpan.FromSeconds(25) };
     long speechSequence, speechSerial;
     string speechRun;
@@ -153,7 +154,7 @@ sealed class Pilot {
         B("HomeMic").Background=ColorOf(live?"#FFE1E6":"#E9EFF9");
         B("HomeMic").Foreground=ColorOf(live?"#932038":"#25416B");
         B("HomeSpeak").Content=playing?"停止朗读":"朗读结果";
-        Label("HomeSpeechHint").Text=live?"麦克风已开 · 文字将追加到草稿，请核对后手动开始。":
+        Label("HomeSpeechHint").Text=live?"听写中 · 90 秒无新句子会关麦。请核对后手动开始。":
             playing?"正在本机朗读，麦克风已关。":"本机听写只填写草稿，请核对后手动开始。";
         Find<StackPanel>("TaskVoice").Visibility=questionId==null?Visibility.Visible:Visibility.Collapsed;
         B("TaskMic").Content=finalSent?"取消听写":live?"关闭麦克风":retrySpeech?"重试听写":"开启麦克风";
@@ -186,6 +187,7 @@ sealed class Pilot {
         finalSent=false;
         retrySpeech=false;
         speechTimeout.Stop();
+        homeIdle.Stop();
         speech.Stop();
         ShowVoice();
         if(running && !quitting && !String.IsNullOrEmpty(run)) sendVoice(new {type="speech.cancel",runId=run});
@@ -209,6 +211,14 @@ sealed class Pilot {
         }
         retrySpeech=false;
         speech.Start();
+        if(!running && speech.Listening)homeIdle.Start();
+    }
+    void ExpireHomeMic() {
+        homeIdle.Stop();
+        if(!running && speech.Listening && !quitting && speechRun==null) {
+            StopVoice();
+            Label("HomeSpeechHint").Text="90 秒未收到新句子，已关麦并保留草稿。";
+        }
     }
     void InterruptSpeech() {
         // A deliberate button press can interrupt before the speech recognizer
@@ -268,6 +278,8 @@ sealed class Pilot {
             changingGoal=true;
             try { goal.AppendText(separator+text); }
             finally { changingGoal=false; }
+            homeIdle.Stop();
+            homeIdle.Start();
             dictatedStarts.Push(start);
             B("UndoHomeSpeech").Visibility=Visibility.Visible;
             goal.ScrollToEnd();
@@ -709,7 +721,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.7  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.8  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -727,6 +739,7 @@ sealed class Pilot {
         speech.Recognized+=SpeechWords;
         speech.Uncertain+=TentativeSpeech;
         speech.RejectedCandidate+=RejectedSpeech;
+        homeIdle.Tick+=delegate{ExpireHomeMic();};
         speechTimeout.Tick+=delegate {
             if(CurrentSpeech && speechSerial!=0)VoiceProblem("听写超时，麦克风已关。请核对当前任务，可重试听写。");
         };
@@ -954,6 +967,16 @@ sealed class Pilot {
         Receive(new Msg{{"type","status"},{"runId","voice-example"},{"phase","running"},
             {"message","正在检查当前窗口。"},{"turn",2},{"step",1}});
         if(!B("InterruptSpeech").IsEnabled || Capturing)throw new Exception("Unexpected idle capture state");
+        var probe=new Msg{{"runId","voice-example"},{"phase","thinking"},{"step",3}};
+        Announce(probe);
+        if(speech.Speaking)throw new Exception("Default announcement");
+        Find<CheckBox>("AutoSpeak").IsChecked=true;
+        Announce(probe);
+        if(!speech.Speaking)throw new Exception("Missing step announcement");
+        speech.Interrupt();
+        Announce(probe);
+        if(speech.Speaking)throw new Exception("Duplicate step announcement");
+        Find<CheckBox>("AutoSpeak").IsChecked=false;
         Render(bar,"interrupt.png");
         ToggleRead();
         int before=sent.Count;
@@ -1116,6 +1139,11 @@ sealed class Pilot {
                 if(ui.Capturing || sent.Count!=beforeReject || goal.Text!="查看订单 核对总价手写" ||
                    ui.Label("HomeSpeechHint").Text.Contains("其他目标"))
                     throw new Exception("A rejected candidate entered the idle task");
+                ui.ToggleMic();
+                if(!ui.homeIdle.IsEnabled)throw new Exception("Missing idle timer");
+                string saved=goal.Text;
+                ui.ExpireHomeMic();ui.SpeechWords("迟到");
+                if(ui.homeIdle.IsEnabled || ui.speech.Listening || saved!=goal.Text)throw new Exception("Idle draft changed");
                 ui.ToggleMic();ui.ReleaseCapture();ui.SpeechWords("忽略迟到内容");
                 if(ui.Capturing || goal.Text.Contains("迟到"))throw new Exception("Continued dictation after deactivation");
                 ui.ToggleMic();

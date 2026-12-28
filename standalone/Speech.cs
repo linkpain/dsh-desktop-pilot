@@ -394,6 +394,15 @@ sealed class PilotSpeech : IDisposable {
         voice.Speak("complete"); drain(); active.Finished(false); drain();
         if (!active.Closed || voice.Speaking || voice.Listening) return false;
         broken = false;
+        // Many start/cancel cycles must leave no pending callbacks able to
+        // mutate the next task, including late results from disposed devices.
+        for(int i=0;i<500;i++) {
+            voice.Start(); drain();
+            var stale=active;
+            voice.Stop(); drain();
+            if(!stale.Closed || voice.Listening)return false;
+            stale.Words("late",1); drain();
+        }
         voice.Start(); drain(); active.Words("late", 1);
         voice.Dispose(); voice.Start(); drain();
         return !overlap && active.Closed && !voice.Listening && !voice.Speaking

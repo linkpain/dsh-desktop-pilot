@@ -25,11 +25,14 @@ if ($Wav) {
     if ($local.Extension -ne '.wav' -or $local.Length -gt 16MB) { throw 'Use a short WAV (16 MB maximum).' }
     $rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine ([Globalization.CultureInfo]::GetCultureInfo($Language))
     try {
-        $loader.Invoke($null,@($rec))
+        $parameters = New-Object 'object[]' 1
+        $parameters[0] = $rec.PSObject.BaseObject
+        $loader.Invoke($null, $parameters)
         $rec.SetInputToWaveFile($local.FullName)
         $result=$rec.Recognize()
         if (-not $result) { Write-Output 'No match'; return }
-        $score=$filter.Invoke($null,@($result.Grammar.Name,$result.Text,$result.Confidence))
+        $values = [object[]]@([string]$result.Grammar.Name, [string]$result.Text, [single]$result.Confidence)
+        $score = $filter.Invoke($null, $values)
         Write-Output ([PSCustomObject]@{Transcript=$result.Text; Confidence=$score; ReviewOnly=($score -lt 0.45)})
     } finally { $rec.Dispose() }
     return
