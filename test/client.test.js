@@ -927,3 +927,15 @@ for (const actionsPaused of [false, true]) test(
   if (actionsPaused) assert.ok(findButtons(render()).some(b => textOf(b) === '继续'))
   assert.ok(sent.every(event => event.type !== 'voice.stop'))
 })
+
+test('playback reference rejects delayed scaled echoes and preserves overlapping speech', () => {
+  const detect = vm.runInNewContext('(' + source.slice(source.indexOf('function playbackEcho'), source.indexOf('/** One binary media frame')) + ')')
+  const samples = Float32Array.from({length: 2400}, (_, i) => 0.3 * Math.sin(i * 0.119 + i * i * 0.00002))
+  const player = { context: { currentTime: 1.16 }, reference: [{ start: 1, end: 1.1, samples, rate: 24000 }] }
+  const input = samples.map(x => x * 0.2)
+  assert.equal(detect(input, 24000, player), true)
+  assert.equal(detect(input.map((x, i) => x + Math.sin(i * 0.05) * 0.08), 24000, player), false)
+  player.context.currentTime = 2
+  assert.equal(detect(input, 24000, player), false)
+  assert.equal(player.reference.length, 0)
+})
