@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.6.7'
+    const VERSION = '2.6.8'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -579,6 +579,13 @@ window.__ModuleLoader__.load({
         }
         return bytes
       }
+    }
+
+    function rankProbes(rows, scope, id, result) {
+      const next = rows.filter(row => row.scope === scope && row.id !== id)
+      if (id && result?.matched && Number.isFinite(result.elapsedMs) && result.elapsedMs >= 0)
+        next.push({ scope, id, ms: result.elapsedMs })
+      return next.sort((a, b) => a.ms - b.ms).slice(0, 12)
     }
 
     function progressCue(phase, step, zh) {
@@ -2296,6 +2303,7 @@ window.__ModuleLoader__.load({
       const [keyInputs, setKeyInputs] = useState({ gemini: '', openai: '', compatible: '' })
       const [busyKey, setBusyKey] = useState('')
       const [remote, setRemote] = useState(null)
+      const [probes, setProbes] = useState([])
       const [diagnostic, setDiagnostic] = useState('')
       const resetRemote = () => {
         setRemote(null)
@@ -2315,6 +2323,7 @@ window.__ModuleLoader__.load({
           if (!aliveRef.current) return
           setData(next)
           setDraft(next.settings || {})
+          setProbes([])
           resetRemote()
           setError('')
         } catch (err) {
@@ -2506,7 +2515,7 @@ window.__ModuleLoader__.load({
               maxLength: 4096, disabled: locked,
               onChange: event => {
                 const value = event.target.value
-                if (provider === 'compatible') { setRemote(null); setDiagnostic('') }
+                if (provider === 'compatible') { setProbes([]); setRemote(null); setDiagnostic('') }
                 setKeyInputs(prev => ({ ...prev, [provider]: value }))
               },
             }),
@@ -2541,7 +2550,11 @@ window.__ModuleLoader__.load({
         setDraft(prev => ({ ...prev, plannerProtocol: protocol, plannerEndpoint: endpoint, plannerModel: '' }))
         resetRemote()
       }
+      const probeScope = JSON.stringify(custom ? [draft.plannerProtocol, draft.plannerEndpoint, draft.plannerStream] : ['dsh', dshSelection?.provider])
+      const probeId = custom ? draft.plannerModel?.trim() : dshSelection?.model
+      const ranking = probes.filter(row => row.scope === probeScope)
       const inspect = async listing => {
+        if (!listing) setProbes(rows => rankProbes(rows, probeScope, probeId, null))
         if (locked) return
         setBusyKey(listing ? 'list' : 'test')
         setNotice('')
@@ -2561,6 +2574,7 @@ window.__ModuleLoader__.load({
               : { ...temporary, stream: !!draft.plannerStream, model: draft.plannerModel }
           const r = await postJson('/probe', request, 25_000, S.loadFailed)
           if (!aliveRef.current) return
+          setProbes(rows => rankProbes(rows, probeScope, probeId, r))
           const result = r.matched ? (zh ? '色块识别和 JSON 输出通过' : 'Color and JSON checks passed')
             : r.json ? (zh ? 'JSON 通过，颜色识别失败' : 'JSON passed, color mismatch')
               : (zh ? '未按要求返回 JSON，无法确认看图能力' : 'Unexpected JSON format, image support unverified')
@@ -2667,6 +2681,14 @@ window.__ModuleLoader__.load({
             onClick: () => inspect(false) }, busyKey === 'test' ? S.loading : zh ? '测试 DSH 模型看图能力' : 'Test DSH model vision'),
           h('div', { className: 'dsh-dp-settings-hint' }, zh ? '通过所选模型发送一张随机色块图，DSH 会保存为附件，可能消耗积分。不会读取桌面。'
             : 'Sends a synthetic test image via DSH. DSH saves the attachment. May use credits. No desktop capture.')),
+        h('div', { className: 'dsh-dp-settings-hint' },
+          zh ? '① 选择接口和视觉模型　② 测试看图能力　③ 对比通过的模型，保存时选择策略。单次测试可能计费。'
+            : '1. Pick a vision model. 2. Test an image. 3. Compare and choose a strategy. Tests may cost credits.'),
+        ranking.length > 0 && h('div', { className: 'dsh-dp-settings-hint', style: { overflowWrap: 'anywhere' } },
+          h('div', null, zh ? '本次通过 · 单次耗时' : 'Passed · single sample'),
+          ranking.map(row => h('div', { key: row.id }, row.id + ' · ' + row.ms + ' ms')),
+          h('button', { type: 'button', className: 'dsh-dp-settings-btn', disabled: locked,
+            onClick: () => field('fastModel', ranking[0].id) }, zh ? '将最快项填入快速模型' : 'Use fastest as fast model')),
         diagnostic && h('div', { className: 'dsh-dp-settings-hint', role: 'status' }, diagnostic),
         h('div', { className: 'dsh-dp-settings-hint' }, S.plannerReset),
         (!draft.plannerFollowDefault || !data.settings.plannerFollowDefault) && h('div', { className: 'dsh-dp-settings-actions' },

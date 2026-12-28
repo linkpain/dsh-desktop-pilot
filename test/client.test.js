@@ -965,3 +965,13 @@ test('local progress cues use step numbers and fixed status only', () => {
   assert.match(cue('done', 7, false), /finished/)
   assert.match(cue('error', 0, true), /出错/)
 })
+
+test('model suggestions isolate routes and drop failed retests and sensitive data', () => {
+  const rank = vm.runInNewContext('(' + source.slice(source.indexOf('function rankProbes'), source.indexOf('function progressCue')) + ')')
+  const first = rank([], 'A', 'a', { matched: true, elapsedMs: 250, key: 'hidden' })
+  const both = rank(first, 'A', 'b', { matched: true, elapsedMs: 80 })
+  assert.equal(both[0].id, 'b')
+  assert.doesNotMatch(JSON.stringify(both), /hidden/)
+  assert.equal(rank(both, 'A', 'b', { matched: false, elapsedMs: 2 })[0].id, 'a')
+  assert.equal(rank(both, 'B', 'x', null).length, 0)
+})
