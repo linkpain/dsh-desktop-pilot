@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.5.4'
+    const VERSION = '2.5.5'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1150,7 +1150,15 @@ window.__ModuleLoader__.load({
               return
             }
             setClientError('')
-            setSpoken(event.data)
+            const next = event.data
+            setSpoken(prev => {
+              if (!prev?.text || prev.runId !== next.runId) return next
+              if (next.revision === 'append' && next.text && ['append', 'replace'].includes(prev.revision)) {
+                const text = prev.text + '\n' + next.text
+                if (text.length <= 2000) return { ...prev, text, lastStart: prev.text.length, warning: '' }
+              }
+              return { ...prev, warning: next.message || (zh ? '已保留原稿，请先处理再听写。' : 'Review the previous draft first.') }
+            })
             setOpen(true)
           } else if (event.type === 'voice.state') {
             if (!event.data || !aliveRef.current) return
@@ -1822,6 +1830,11 @@ window.__ModuleLoader__.load({
                 h('b', null, zh ? '下一阶段目标' : 'Next stage goal'), h('div', null, state.transcript)) : null,
               state?.handoffStatus ? h('div', { className: 'dsh-dp-hint' }, state.handoffStatus) : null,
               speechEdit ? h('div', { className: 'dsh-dp-speech-draft', role: 'status' },
+                speechEdit.warning || null,
+                speechEdit.lastStart != null ? h('button', {
+                  type: 'button', className: 'dsh-dp-mainbtn',
+                  onClick: () => setSpoken({ ...speechEdit, text: speechEdit.text.slice(0, speechEdit.lastStart), lastStart: null, warning: '' }),
+                }, zh ? '撤销末句' : 'Undo last phrase') : null,
                 speechEdit.message || h('div', { style: { maxHeight: 100, overflow: 'auto', overflowWrap: 'anywhere' } },
                   h('b', null, newDraft ? (zh ? '语音新任务 · 等待发送' : 'New task · Not sent')
                     : speechEdit.revision === 'handoff' ? (zh ? '语音交接' : 'Hand off')

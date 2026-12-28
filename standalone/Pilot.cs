@@ -24,6 +24,7 @@ sealed class Pilot {
     readonly System.Collections.Generic.Stack<int> dictatedStarts = new System.Collections.Generic.Stack<int>();
     bool changingGoal;
     string priorRevisionMode;
+    int lastPhrase=-1;
     readonly Msg[] presets = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Msg[]>(Resources.Read("presets"));
     readonly System.Collections.Generic.Dictionary<string,int> catalog = new System.Collections.Generic.Dictionary<string,int>();
     const string TestHint = "测试只发送随机色块，不读取屏幕。服务商可能计费。";
@@ -114,11 +115,13 @@ sealed class Pilot {
             mode=="append"?"保留原目标，追加以上要求。已执行的操作不会撤回。":
             "以上文字将替换原目标。已执行的操作不会撤回。";
         System.Windows.Automation.AutomationProperties.SetName(input,label);
+        B("UndoSpeech").Content=lastPhrase>=0?"撤销末句":"撤销语音草稿";
         B("UndoSpeech").Visibility=speechDraft?Visibility.Visible:Visibility.Collapsed;
         B("EditPrevious").IsEnabled=paused && !String.IsNullOrEmpty(lastGoal) && input.Text.Length==0;
         if(paused)B("Pause").Content=hasText?"改后继续":"继续";
     }
     void ResetRevision() {
+        lastPhrase=-1;
         priorRevisionMode=null;
         RevisionMode="replace";
         // Drop the text editor's native undo history at task boundaries.
@@ -132,6 +135,13 @@ sealed class Pilot {
         if(!paused || priorRevisionMode==null || questionId!=null)return;
         StopVoice();
         string mode=priorRevisionMode;
+        if(lastPhrase>=0) {
+            var input=TBox("Revision");
+            input.Text=input.Text.Substring(0,lastPhrase);
+            priorRevisionMode=mode;
+            RefreshDraft();
+            return;
+        }
         ResetRevision();
         RevisionMode=mode;
         Label("TaskSpeechHint").Text="已撤销语音草稿，任务仍暂停。";
@@ -282,6 +292,19 @@ sealed class Pilot {
         if(Value(m,"type")=="speech.notice") { hint.Text=Value(m,"message");return; }
         var input=TBox("Revision");
         string text=Value(m,"text").Trim(), revision=Value(m,"revision");
+        if(input.Text.Length!=0 && priorRevisionMode!=null && revision=="append" && RevisionMode!="handoff" &&
+           Find<StackPanel>("ReviseBox").Visibility==Visibility.Visible && text.Length>0 &&
+           input.Text.Length+2+text.Length<=input.MaxLength) {
+            int start=input.Text.Length;
+            string mode=priorRevisionMode;
+            input.AppendText("\r\n"+text);
+            lastPhrase=start;
+            priorRevisionMode=mode;
+            RefreshDraft();
+            input.ScrollToEnd();
+            hint.Text="已追加末句，核对后再继续。";
+            return;
+        }
         if(input.Text.Length!=0) { hint.Text="已保留原草稿，未写入听写内容。";return; }
         if(Find<StackPanel>("ReviseBox").Visibility!=Visibility.Visible || text.Length==0 || text.Length>input.MaxLength ||
            (revision!="append" && revision!="replace" && revision!="handoff") ||
@@ -666,7 +689,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.4  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.5  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -754,6 +777,7 @@ sealed class Pilot {
         };
         TBox("Revision").TextChanged+=delegate {
             if(paused)ReleaseCapture();
+            lastPhrase=-1;
             if(priorRevisionMode!=null) {
                 priorRevisionMode=null;
                 Label("TaskSpeechHint").Text="";
@@ -976,6 +1000,12 @@ sealed class Pilot {
         var notice=reply();notice["type"]="speech.notice";notice["message"]="请手动继续。";Receive(notice);
         if(speech.Listening || Label("TaskSpeechHint").Text!="请手动继续。" || !paused)
             throw new Exception("Voice notice not handled");
+        ToggleMic();SpeechWords("第一句");Receive(reply());
+        ToggleMic();SpeechWords("第二句");var second=reply();second["text"]="只看今天";Receive(second);
+        if(!TBox("Revision").Text.EndsWith("只看今天") || !paused)throw new Exception("Missing second phrase");
+        UndoSpeech();
+        if(TBox("Revision").Text!="只读取标题，不点击。")throw new Exception("Lost first phrase");
+        UndoSpeech();
         foreach(string revision in new[]{"replace","handoff"}) {
             RevisionMode="append";
             ToggleMic();SpeechWords("只读取标题，不点击。");
