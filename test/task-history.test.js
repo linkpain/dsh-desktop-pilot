@@ -255,3 +255,32 @@ test('readers cannot restore a stale draft after deletion in a different session
   assert.equal(another.list(scope).total, 0)
   assert.ok(another.list(scope).warning)
 })
+
+test('templates respect opt-in time, scope and retention, and never pin redacted goals', t => {
+  const { open } = profile(t)
+  const h = open()
+  h.record(scope, task())
+  const first = h.list(scope).items[0]
+  h.setPersistent(true)
+  assert.equal(h.pin(scope, first.id, true), true)
+  assert.equal(open().list(scope).total, 0)
+  assert.equal(h.pin(scope, first.id, false), true)
+  h.record(scope, task('PRIVATE_TEXT'))
+  assert.equal(h.pin(scope, h.list(scope).items[0].id, true), false)
+  for (let n = 0; n < 6; n++) {
+    h.record(scope, task())
+    const row = h.list(scope).items.find(item => !item.pinned)
+    assert.equal(h.pin(changed, row.id, true), false)
+    assert.equal(h.pin(scope, row.id, true), n < 5)
+  }
+  for (let i = 0; i < 35; i++) h.record(scope, task('打开计算器'))
+  const fresh = open()
+  const data = fresh.list(scope)
+  assert.equal(data.total, 30)
+  assert.equal(data.items.filter(x => x.pinned).length, 5)
+  assert.equal(fresh.draft(scope, data.items[0].id), '打开记事本')
+  assert.equal(fresh.pin(scope, data.items[0].id, false), true)
+  assert.equal(open().list(scope).items.filter(x => x.pinned).length, 4)
+  fresh.clear()
+  assert.equal(open().list(scope).total, 0)
+})
