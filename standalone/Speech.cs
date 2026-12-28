@@ -14,7 +14,7 @@ using System.Windows.Threading;
 // A change of owner invalidates both queued events and pending device opens.
 sealed class PilotSpeech : IDisposable {
     public event Action Detected, Changed;
-    public event Action<string> Recognized, Uncertain, Problem;
+    public event Action<string> Recognized, Uncertain, Problem, Partial;
     // A rejected hypothesis is a hint for manual review only. It never enters
     // the draft or command callbacks, even if the suggested text is a control.
     public event Action<string> RejectedCandidate, SignalHint;
@@ -30,7 +30,7 @@ sealed class PilotSpeech : IDisposable {
     public bool Speaking { get; private set; }
 
     interface IDevice : IDisposable {
-        void Listen(Func<bool> live, Action detected, Action<string,float> words, Action<string> rejected, Action<string> advice, Action failed);
+        void Listen(Func<bool> live, Action detected, Action<string> partial, Action<string,float> words, Action<string> rejected, Action<string> advice, Action failed);
         void Speak(Func<bool> live, string text, Action<bool> finished);
     }
 
@@ -115,6 +115,7 @@ sealed class PilotSpeech : IDisposable {
                 if (listen) {
                     device.Listen(live,
                         () => deliver(() => { if (Detected != null) Detected(); }),
+                        draft => deliver(() => { if (Partial != null) Partial(draft); }),
                         (value, confidence) => {
                             if (!(confidence >= 0f && confidence <= 1f) || value == null || value.Length > 2000) return;
                             if (confidence < 0.45f || String.IsNullOrWhiteSpace(value)) {
@@ -250,7 +251,7 @@ sealed class PilotSpeech : IDisposable {
             return info.Culture.TwoLetterISOLanguageName == "zh" ? 2 : 3;
         }
 
-        public void Listen(Func<bool> live, Action detected, Action<string,float> words, Action<string> rejected, Action<string> advice, Action failed) {
+        public void Listen(Func<bool> live, Action detected, Action<string> partial, Action<string,float> words, Action<string> rejected, Action<string> advice, Action failed) {
             var installed = new List<RecognizerInfo>(SpeechRecognitionEngine.InstalledRecognizers());
             installed.Sort((a,b) => Priority(a).CompareTo(Priority(b)));
             foreach (var info in installed) {
@@ -273,6 +274,9 @@ sealed class PilotSpeech : IDisposable {
                 if(live() && hint.Length>0)advice(hint);
             };
             input.SpeechDetected += delegate { detected(); };
+            input.SpeechHypothesized += (sender, e) => {
+                if (live() && e.Result != null) partial(e.Result.Text);
+            };
             input.SpeechRecognitionRejected += (sender, e) => {
                 if (live()) rejected(ReviewHint(e.Result));
             };
@@ -320,7 +324,7 @@ sealed class PilotSpeech : IDisposable {
         public Action<string> Rejected;
         public Action<bool> Finished;
         public bool Closed, Broken;
-        public void Listen(Func<bool> live, Action detect, Action<string,float> words, Action<string> rejected, Action<string> advice, Action fail) {
+        public void Listen(Func<bool> live, Action detect, Action<string> partial, Action<string,float> words, Action<string> rejected, Action<string> advice, Action fail) {
             if (Broken) throw new InvalidOperationException();
             Detected = detect; Words = words; Rejected = rejected; Failed = fail;
         }

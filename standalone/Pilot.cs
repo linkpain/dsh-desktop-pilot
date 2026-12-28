@@ -271,6 +271,13 @@ sealed class Pilot {
             VoiceProblem("未听清，可能是「"+sample+"」。未采用，请重试或手动操作。");
         } else VoiceProblem("未听清，未修改草稿。请点「重试听写」或手动输入。");
     }
+    void PartialSpeech(string text) {
+        if(!speech.Listening || quitting || finalSent || questionId!=null ||
+           (running && !CurrentSpeech) || String.IsNullOrWhiteSpace(text))return;
+        string preview=text.Trim().Replace('\r',' ').Replace('\n',' ');
+        if(preview.Length>48)preview=preview.Substring(0,Char.IsHighSurrogate(preview[47])?47:48)+"…";
+        Label(running?"TaskSpeechHint":"HomeSpeechHint").Text="识别中 · "+preview;
+    }
     void TentativeSpeech(string text) {
         if(!speech.Listening || quitting || finalSent)return;
         if(!running && speechRun==null && !String.IsNullOrWhiteSpace(text)) {
@@ -787,7 +794,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.0.1  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.0.2  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -802,6 +809,7 @@ sealed class Pilot {
         };
         speech.Problem+=VoiceProblem;
         speech.Detected+=SpeechDetected;
+        speech.Partial+=PartialSpeech;
         speech.Recognized+=SpeechWords;
         speech.Uncertain+=TentativeSpeech;
         speech.RejectedCandidate+=RejectedSpeech;
@@ -1183,7 +1191,10 @@ sealed class Pilot {
                 Render(ui.main,"home.png");
                 var goal=ui.TBox("Goal");
                 goal.Text="查看订单";
-                ui.ToggleMic();ui.TentativeSpeech("核对总价");ui.SpeechWords("不要付款");
+                ui.ToggleMic();ui.PartialSpeech("打开");
+                if(goal.Text!="查看订单" || sent.Count!=0 || !ui.Label("HomeSpeechHint").Text.Contains("打开"))
+                    throw new Exception("Interim transcript escaped preview");
+                ui.TentativeSpeech("核对总价");ui.SpeechWords("不要付款");
                 if(ui.running || sent.Count!=0 || goal.Text!="查看订单 核对总价 不要付款")
                     throw new Exception("Home voice must only append text");
                 Render(ui.main,"dictation.png");
