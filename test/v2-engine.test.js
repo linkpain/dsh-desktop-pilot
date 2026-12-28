@@ -2570,3 +2570,17 @@ test('fast background typing pairs only a virtual edit with its exact current UI
     } finally { await env.engine.dispose() }
   }
 })
+
+test('partial speech can mark a screen region but cannot click or confirm', async () => {
+  const env = makeEnv()
+  const { engine, perception, helper } = env
+  try {
+    perception.frameSize = [1200, 800]
+    assert.equal(engine.speechMarker('点击右上角'), false)
+    assert.equal(engine.speechMarker('先标出右上角，然后'), true)
+    assert.equal(engine.speechMarker('标出中央', engine.beginSpeech()), false)
+    assert.deepEqual(helper.calls.filter(c => c.cmd === 'overlay.show').map(c => [c.args.x, c.args.y]), [[1080, 80]])
+    assert.equal(clicked(env).length, 0)
+    assert.equal(env.model.requests.length, 0)
+  } finally { await engine.dispose() }
+})
