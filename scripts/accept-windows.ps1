@@ -192,7 +192,15 @@ function Start-Fixture {
     $script:root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$script:hwnd)
     $script:window = @{ hwnd=$script:hwnd; process=$App; title='Pilot fixture'; className='fixture' }
     Start-Sleep -Milliseconds 850
-    Read-Targets
+    # The document provider can appear later than its window. Never
+    # replay input or model calls, or relax the exact receipt check.
+    for ($attempt=0; $attempt -lt 5; $attempt++) {
+        try { Read-Targets; break }
+        catch {
+            if ($App -ne 'notepad' -or $_.Exception.Message -ne 'No matching test document' -or $attempt -eq 4) { throw }
+            Start-Sleep -Milliseconds 350
+        }
+    }
 }
 function Close-Ticket {
     $null = Get-NoteContent

@@ -10,13 +10,13 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.0.8/DesktopPilot-3.0.8-win-x64.exe"><strong>下载 3.0.8 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.0.8">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.0.9/DesktopPilot-3.0.9-win-x64.exe"><strong>下载 3.0.9 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.0.9">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v3.0.8 · 浮窗操作轨迹与动态指引**　浮窗显示最近三步。启用控件定位辅助后，只指引模式会跟随可识别的点击目标移动。窗口、弹窗或控件身份变化时撤去标记，等待用户复查。跟踪期间只查询本地控件，不额外请求模型。
+**v3.0.9 · 双端协作验收与首次操作耗时**　新增首次操作耗时统计，从任务开始或恢复计时，到首个有效操作返回成功。排除单纯等待、移动指针、虚拟选框和只指引。跨应用测试分别记录任务总耗时与首次操作耗时。
 
 **Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。按 F9 可以停止任务。
 
@@ -26,10 +26,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.0.8 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.0.8) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.0.9 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.0.9) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-3.0.8-win-x64.exe'
+$file = 'DesktopPilot-3.0.9-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -39,7 +39,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.0.8/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.0.9/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -63,7 +63,22 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | 后台操作 | 使用 Windows UI Automation 或窗口消息。部分控件无法操作，快捷键仍可能进入前台窗口。 |
 | 直接控制 | 使用真实鼠标和键盘，请全程监督。 |
 
-## 2.6 使用指南
+## 3.0 桌面协作
+
+| 想做的事 | 使用方式 |
+| --- | --- |
+| 让助手指路 | 选择「只指引」，启用控件定位辅助。可识别的控件移动时，标记会跟随位置。窗口、弹窗或控件身份变化后请重新观察。 |
+| 填写普通输入框 | 选择「极速」和「后台」。如果模型连续给出选框和输入，只有虚拟选框和控件复核都成功才会继续写入。请先用练习页测试。 |
+| 说话时提前指位置 | 插件用 Native Live，独立版在暂停任务时听写。试说「先标出右上角，然后……」。识别服务必须能返回中间转写。提前执行只限四角和中央的标记。 |
+| 修改正在执行的要求 | 在规划模式中说「先停一下，把任务改成核对金额」。核对替换草稿，再手动继续。F9 可以急停。 |
+| 了解耗时 | 首段耗时从发起模型请求开始。首次操作从任务开始或恢复计时，包含授权和模型等待，直到第一个有效桌面操作成功返回。 |
+| 在插件和 EXE 之间切换 | 两端升级到 3.0.5 或更高版本后，先结束另一端的共享，释放控制权，再开始任务。 |
+
+**关于截图**　目标帧率为 0 时，原生采集会在空闲时减少整屏刷新，改用指针附近的小块画面检查变化。局部画面只用于本机比较。需要模型看屏时仍可能发送所选显示器的完整画面。请先关闭无关敏感窗口。
+
+[查看测试结果和已知限制](VALIDATION.md) · [阅读版本路线图](docs/ROADMAP.zh.md)
+
+## 模型策略与预算
 
 单模型用户保留「标准」，其余模型 ID 留空即可。多模型配置仅用于 **Planner**。先用随机色块测试看图能力，通过后再把模型 ID 填入对应角色。每次手动测试都可能消耗额度。设置页只比较当前接口上最近测试通过的结果，耗时不代表长期性能。
 
@@ -198,7 +213,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-3.0.8-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-3.0.9-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 
