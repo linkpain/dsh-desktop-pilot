@@ -378,3 +378,18 @@ test('Native Live tool list excludes the Planner handoff', () => {
   assert.equal(NATIVE_REALTIME_TOOLS.some(tool => tool.name === 'task'), false)
   assert.deepEqual(NATIVE_REALTIME_TOOLS.map(tool => tool.name), ['act', 'say'])
 })
+
+test('Gemini draft joins deltas, accepts snapshots and clears on interruption', () => {
+  const provider = new GeminiLiveProvider({ apiKey: 'test-key' })
+  const events = listen(provider)
+  const push = (text, finished = false) => provider._handleServerMessage({ serverContent: { inputTranscription: { text, finished } } })
+  push('请')
+  push('打开')
+  push('请打开表格')
+  push('', true)
+  push('旧句')
+  provider._handleServerMessage({ serverContent: { interrupted: true } })
+  push('新句')
+  provider._handleServerMessage({ serverContent: { turnComplete: true } })
+  assert.deepEqual(events.filter(e => e.type === 'input-transcript' && e.final).map(e => e.text), ['请打开表格', '新句'])
+})
