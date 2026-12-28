@@ -72,7 +72,7 @@ export async function runJourney(ctx, selection, { row, voice = false, offline =
     const state = engine.snapshot()
     // A failed shell read-back should not erase evidence of earlier actions.
     const outcome = await helper.request('outcome').catch(() => null)
-    const metrics = { row: row + 1, turns: state.turn, requests: state.usage.requests,
+    const metrics = { row: row + 1, firstActionMs: state.firstActionMs, turns: state.turn, requests: state.usage.requests,
       preflight: state.usage.requests === 0 && state.phase === 'error',
       read: reference === target, selected: outcome?.selected?.length === 1 && outcome.selected[0] === target + '.txt',
       clicks: events.filter(x => x === 'click').length, claimed: Boolean(answer), exact: answer === target }
@@ -115,7 +115,7 @@ export async function runForm(ctx, selection, { row, voice = false, report = con
     // A fixture that failed before inference must remain visible in the denominator.
     // Never log provider errors, the answer, DOM text, or screenshot data.
     const preflight = state.usage.requests === 0 && state.phase === 'error'
-    const result = { preflight, turns: state.turn, requests: state.usage.requests, claimed: Boolean(answer),
+    const result = { preflight, firstActionMs: state.firstActionMs, turns: state.turn, requests: state.usage.requests, claimed: Boolean(answer),
       exact: answer === target, typed: outcome.state.recipient === target, toggles: outcome.state.changed,
       previews: outcome.state.opened, submitted: outcome.state.accepted, outside: outcome.state.outside }
     try {

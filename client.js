@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.0.8'
+    const VERSION = '3.0.9'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1944,6 +1944,7 @@ window.__ModuleLoader__.load({
                 (state.missingUsage ? (zh ? ' · 用量不完整' : ' · partial usage') : '') +
                 (state.estimatedCents > 0 ? (zh ? ' · 估计 ' : ' · est. ') + state.estimatedCents.toFixed(3) + (zh ? ' 分' : ' cents') : '')) : null,
               state?.activeModel && state.runId ? h('small', null, (zh ? '当前模型 · ' : 'Active model · ') + state.activeModel +
+                (Number.isFinite(state.firstActionMs) ? (zh ? ' · 首次操作 ' : ' · First action ') + state.firstActionMs + ' ms' : '') +
                 (Number.isFinite(state.firstDeltaMs) ? (zh ? ' · 首段 ' : ' · First response ') + state.firstDeltaMs + ' ms' : '')) : null,
               voiceReady && (reviewSupported || reviewFirst) && !confirm ? h('label', { className: 'dsh-dp-review dsh-dp-review-toggle' },
                 h('input', { type: 'checkbox', checked: reviewFirst, onChange: toggleReview,

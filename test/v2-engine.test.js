@@ -2652,3 +2652,68 @@ test('guide follows a moving control without clicking or exposing its identity',
     await env.engine.activeRun.promise
   } finally { await env.engine.dispose() }
 })
+
+test('first action excludes virtual selections and resets on a new task', async () => {
+  const env = makeEnv({
+    frames: [makeFrame(1), makeFrame(2, [3]), makeFrame(3, [4])],
+    scripts: ['{"action":"click","x":23,"y":10}', '{"action":"type","text":"example"}',
+      '{"action":"finish","summary":"verified"}', '{"action":"finish","summary":"read"}'],
+    helperHandler(cmd, args) {
+      if (cmd === 'uia.info') return { ...withControl({ role: 'ControlType.Edit' }), targetRef: args.backgroundText ? 'edit' : 'point' }
+      if (cmd === 'click') return { ok: true, background: true, method: 'text-target' }
+      if (cmd === 'type') {
+        assert.equal(env.engine.snapshot().firstActionMs, null)
+        return { ok: true, background: true, method: 'value', verified: 'text-matched' }
+      }
+    },
+  })
+  try {
+    env.engine.startCommand('fill')
+    await env.engine.activeRun.promise
+    assert.ok(Number.isInteger(env.engine.snapshot().firstActionMs))
+    env.engine.startCommand('read')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().firstActionMs, null)
+  } finally { await env.engine.dispose() }
+})
+
+test('simulated takeover pauses a slow stream before any stale click', { timeout: 20000 }, async t => {
+  const samples = []
+  const count = process.env.PILOT_TAKEOVER_BENCH === '1' ? 40 : 3
+  for (let i = 0; i < count; i++) {
+    let input = false
+    const ready = deferred(), pending = deferred(), complete = deferred()
+    const env = makeEnv({
+      options: { settings: { streamingConsent: true, physicalInputInterrupt: true } },
+      helperHandler(cmd) {
+        if (cmd === 'poll') return { ok: true, pressed: false, userInput: input }
+      },
+      scripts: [async function* () {
+        ready.resolve()
+        try {
+          await pending.promise
+          yield { type: 'text-delta', text: '{"action":"click","x":1,"y":1}' }
+        } finally { complete.resolve() }
+      }],
+    })
+    try {
+      env.engine.startCommand('检查任务状态')
+      const run = env.engine.activeRun
+      await ready.promise
+      await new Promise(resolve => setTimeout(resolve, (i * 17) % 75))
+      const start = performance.now()
+      input = true
+      await run.promise
+      samples.push(Math.round(performance.now() - start))
+      assert.equal(env.engine.snapshot().canResume, true)
+      pending.resolve()
+      await complete.promise
+      assert.equal(clicked(env).length, 0)
+      assert.equal(env.images.length, 1)
+      assert.equal(env.model.requests.length, 1)
+    } finally { pending.resolve(); await env.engine.dispose() }
+  }
+  samples.sort((a, b) => a - b)
+  const percentile = n => samples[Math.ceil(n * count) - 1]
+  t.diagnostic('Simulated input to pause in ms, n=' + count + ', p50=' + percentile(.5) + ', p95=' + percentile(.95))
+})
