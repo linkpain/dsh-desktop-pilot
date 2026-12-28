@@ -1450,7 +1450,7 @@ function Get-ControlCandidates {
             $current = $item.Current
             if ((-not $current.IsOffscreen) -and $current.IsEnabled -and (-not $current.IsPassword)) {
                 $clip = $parent.clip
-                if ($Scope.document) {
+                if ($Scope.document -or $Scope.dialog) {
                     # A partially visible row may still have its center outside
                     # the list. Retain ancestor scroll clips in desktop pixels.
                     $scroll = $null
@@ -1469,13 +1469,15 @@ function Get-ControlCandidates {
                 $role = $current.ControlType.ProgrammaticName
                 if ($role -match '^ControlType\.(Button|Edit|CheckBox|RadioButton|ComboBox|TabItem|MenuItem|ListItem|Hyperlink|TreeItem)$') {
                     $box = Get-UiBounds $item
-                    if (($null -ne $box) -and $clip.Contains([int]($box.x + [Math]::Floor($box.width / 2)), [int]($box.y + [Math]::Floor($box.height / 2))) -and
+                    if (($null -ne $box) -and
                         $Screen.Contains([int]$box.x, [int]$box.y) -and
                         $Screen.Contains([int]($box.x + $box.width - 1), [int]($box.y + $box.height - 1))) {
+                        $visibleBox = [System.Drawing.Rectangle]::Intersect($clip, [System.Drawing.Rectangle]::new($box.x,$box.y,$box.width,$box.height))
                         $info = Get-UiInfo $item
-                        if (($null -ne $info) -and (-not $info.password) -and $info.runtimeId) {
+                        if (($visibleBox.Width -ge 6) -and ($visibleBox.Height -ge 6) -and ($null -ne $info) -and (-not $info.password) -and $info.runtimeId) {
                             # Names and identifiers stay at the Host for hit testing.
-                            @{ ok = $true; window = $window; element = $info }
+                            @{ ok = $true; window = $window; element = $info;
+                               visibleBox = @{ x=$visibleBox.X; y=$visibleBox.Y; width=$visibleBox.Width; height=$visibleBox.Height } }
                             $found++
                             if ($found -ge 32) { return }
                         }
@@ -2214,7 +2216,8 @@ while ($true) {
             'uia.controls' {
                 $scope = Get-UiScope $screenBounds
                 $candidates = @(Get-ControlCandidates $screenBounds $scope)
-                Write-Reply @{ id = $id; ok = $true; controls = $candidates; origin = @{ x = $screenBounds.X; y = $screenBounds.Y } }
+                $current = Get-UiScope $screenBounds -DialogOnly
+                Write-Reply @{ id = $id; ok = $true; hwnd = $current.window.hwnd; dialog = $current.dialog; controls = $candidates; origin = @{ x = $screenBounds.X; y = $screenBounds.Y } }
             }
             'uia.info' {
                 $hasPoint = ($req.PSObject.Properties.Name -contains 'x') -and ($req.PSObject.Properties.Name -contains 'y')
