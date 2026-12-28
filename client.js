@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.0.7'
+    const VERSION = '3.0.8'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1804,6 +1804,11 @@ window.__ModuleLoader__.load({
               running || paused ? ' · ' + modeLabel + ' · ' + (plan ? plan.current + '/' + plan.steps.length : state.step + '/' + state.maxSteps) : '',
               voiceMode && running ? ' · ' + micState : ''),
             h('div', { className: 'dsh-dp-livebar-status' }, liveTitle),
+            (running || paused) && actions.length ? h('div', {
+              className: 'dsh-dp-livebar-detail',
+              style: { color: paused ? '#ffcf86' : '#8edfd3' },
+            }, (paused ? (zh ? '已暂停' : 'Paused') : modeLabel) + ' · ' +
+              actions.slice(-3).map(a => a.step + ' ' + a.label).join(' → ')) : null,
             liveDetail || modelLabel ? h('div', { className: 'dsh-dp-livebar-detail' },
               [(running || paused) ? modelLabel : status?.realtime?.connected ? status.realtime.model : '', plan?.steps[plan.current - 1] || liveDetail].filter(Boolean).join(' · ')) : null)),
         voiceMode === 'continuous' && h('button', {
