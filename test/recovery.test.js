@@ -125,3 +125,21 @@ test('new pages, streamed gestures in a single turn, and virtual UIA selections 
   accepted(guard, step(15, type))
   assert.equal(JSON.stringify(guard), '{}')
 })
+
+test('confirmed actions stay protected beyond the short cycle buffer and virtual edit resets', () => {
+  const guard = new RecoveryGuard()
+  accepted(guard, step(1, click, 'invoice', { risk: { level: 3, requiresConfirmation: true } }))
+  for (let i = 2; i <= 12; i++) accepted(guard, step(i, wait, 'page-' + i))
+  accepted(guard, step(13, click, 'edit', { result: field }))
+  assert.equal(guard.check(step(14, click, 'invoice')).code, 'REPEATED_SENSITIVE')
+  assert.equal(guard.check(step(14, click, 'new-page')), null)
+})
+
+test('replanning preserves the completed prefix and cannot skip steps', async () => {
+  const { advancePlan } = await import('../lib/v2/planning.js')
+  const old = { steps: ['read', 'open', 'review'], current: 2 }
+  const next = advancePlan(old, { planStep: 2, remainingPlan: ['switch', 'select', 'check'] })
+  assert.deepEqual(next, { steps: ['read', 'switch', 'select', 'check'], current: 2 })
+  assert.equal(advancePlan(next, { planStep: 4, remainingPlan: ['finish'] }), next)
+  assert.equal(advancePlan(next, { planStep: 2, remainingPlan: Array(8).fill('overflow') }), next)
+})
