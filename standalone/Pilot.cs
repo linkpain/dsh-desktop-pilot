@@ -391,6 +391,8 @@ sealed class Pilot {
             TBox("Model").Text=profile==null ? "" : profile.Model;
             Secret.Password=key;
             TBox("ReviewModel").Text=profile==null ? "" : profile.ReviewModel;
+            TBox("FastModel").Text=profile==null ? "" : profile.FastModel;
+            Combo("RouteMode").SelectedIndex=profile==null ? 0 : Math.Max(0,Math.Min(3, profile.RouteMode));
             Find<CheckBox>("Stream").IsChecked=profile==null || profile.Stream;
             Find<CheckBox>("Keep").IsChecked=profile!=null && !String.IsNullOrEmpty(profile.ProtectedKey);
             loading=false;
@@ -465,6 +467,8 @@ sealed class Pilot {
     Profile Draft(bool listing=false) {
         var p=new Profile {Protocol=Combo("Protocol").SelectedIndex, Endpoint=TBox("Endpoint").Text.Trim(),
             ReviewModel=TBox("ReviewModel").Text.Trim(),
+            FastModel=TBox("FastModel").Text.Trim(),
+            RouteMode=Combo("RouteMode").SelectedIndex,
             Model=TBox("Model").Text.Trim(), Stream=Find<CheckBox>("Stream").IsChecked==true};
         Uri uri;
         if (!Uri.TryCreate(p.Endpoint,UriKind.Absolute,out uri) || String.IsNullOrWhiteSpace(uri.Host)
@@ -494,6 +498,8 @@ sealed class Pilot {
     object Request(string action,Profile p,string token) {
         var protocol=(ComboBoxItem)Combo("Protocol").Items[p.Protocol];
         return new {type=action, protocol=(string)protocol.Tag,endpoint=p.Endpoint,model=p.Model,stream=p.Stream,
+            routeMode=new string[]{"standard","auto","fast","economy"}[p.RouteMode],
+            fastModel=p.FastModel,
             reviewModel=p.ReviewModel,
             staged=action=="start" && Find<CheckBox>("Staged").IsChecked==true,
             followUpTo=action=="start" && Find<CheckBox>("Follow").IsChecked==true?memoryId:null,
@@ -502,7 +508,7 @@ sealed class Pilot {
     }
     void Probing(bool active) {
         Combo("Catalog").IsEnabled=!active && catalog.Count>0;
-        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","ReviewModel","Stream","Keep","Models"})
+        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","ReviewModel","FastModel","RouteMode","Stream","Keep","Models"})
             Find<Control>(n).IsEnabled=!active;
     }
     void Fetch() {
@@ -724,7 +730,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.1  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

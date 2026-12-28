@@ -22,6 +22,8 @@ export function configuration(input) {
     brainMode: 'planner', realtimeBackend: 'off', plannerCompatible: true, plannerFollowDefault: false,
     plannerProtocol: protocol, plannerModel: model.trim(), plannerEndpoint: endpointOf(endpoint, protocol),
     reviewModel: input.reviewModel ?? '',
+    fastModel: input.fastModel ?? '',
+    routeMode: input.routeMode ?? 'standard',
     plannerStream: stream === true, mode, monitor, controlHints: true,
     confirmSideEffects: true, streamingConsent: false, physicalInputInterrupt: true, emergencyKey: 'F9',
   }

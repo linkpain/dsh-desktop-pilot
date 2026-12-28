@@ -2375,3 +2375,18 @@ test('review role uses its own model only for the read-only post-action frame', 
     assert.equal(env.engine.snapshot().memoryCount, 0)
   } finally { await env.engine.dispose() }
 })
+
+test('fast routing distinguishes short queries from multi-step goals without changing providers', async () => {
+  for (const [routeMode, command, expected] of [
+    ['auto', '读取标题', 'small'], ['auto', '读取标题然后打开记事本', 'fake-vision'],
+    ['auto', 'Read this and type it', 'fake-vision'], ['fast', '打开表单', 'small'],
+    ['economy', '查看窗口', 'small'], ['auto', 'Show Title', 'small'],
+  ]) {
+    const env = makeEnv({ options: { settings: { routeMode, fastModel: 'small' } } })
+    try {
+      await approveTeam(env, command)
+      assert.equal(env.model.requests[0].model, expected, command)
+      assert.equal(env.model.requests[0].provider, 'fake-provider')
+    } finally { await env.engine.dispose() }
+  }
+})
