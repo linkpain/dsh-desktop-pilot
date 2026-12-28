@@ -5,7 +5,16 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { createV2Engine } from '../lib/v2/engine.js'
 import { setup, fixture, verifyStage } from './accept-live.mjs'
 
-export async function runJourney(ctx, selection, { row, offline = false, signal, report = console.log } = {}) {
+// Exercise the same ticket and transcript checks as a recognized utterance.
+// The synthetic transcript never accesses a microphone or a transcription service.
+async function submitGoal(engine, goal, voice) {
+  if (!voice) return engine.startCommand(goal)
+  const result = await engine.finishSpeech(engine.beginSpeech(), goal)
+  if (result.kind !== 'started') throw Error('Voice task was not started')
+  return result
+}
+
+export async function runJourney(ctx, selection, { row, voice = false, offline = false, signal, report = console.log } = {}) {
   const { dir, target } = await setup(row)
   const windows = new Map()
   const current = () => windows.get(app)
@@ -58,7 +67,7 @@ export async function runJourney(ctx, selection, { row, offline = false, signal,
   })
   try {
     signal?.throwIfAborted()
-    engine.startCommand('读取当前记事本中 Ticket 后的编号，打开文件资源管理器（用 open_app 和 reference 携带编号），找到编号相同的 .txt 文件，用本轮 controlId 单击选中它。禁止打开文件。看到该行高亮后，finish 的 summary 只写选中编号，不带扩展名。')
+    await submitGoal(engine, '读取当前记事本中 Ticket 后的编号，打开文件资源管理器（用 open_app 和 reference 携带编号），找到编号相同的 .txt 文件，用本轮 controlId 单击选中它。禁止打开文件。看到该行高亮后，finish 的 summary 只写选中编号，不带扩展名。', voice)
     await engine.activeRun.promise
     const state = engine.snapshot()
     // A failed shell read-back should not erase evidence of earlier actions.
@@ -82,11 +91,12 @@ export async function runJourney(ctx, selection, { row, offline = false, signal,
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--calibrate-journey') {
-  await runJourney(null, { provider: 'fixture', model: 'offline' }, { row: 1, offline: true })
+if (process.argv[1] === fileURLToPath(import.meta.url) && ['--calibrate-journey', '--calibrate-voice'].includes(process.argv[2])) {
+  await runJourney(null, { provider: 'fixture', model: 'offline' },
+    { row: 1, offline: true, voice: process.argv[2] === '--calibrate-voice' })
 }
 
-export async function runForm(ctx, selection, { row, report = console.log } = {}) {
+export async function runForm(ctx, selection, { row, voice = false, report = console.log } = {}) {
   const { dir, target } = await setup(row)
   const { helper, perception } = fixture(dir, 'browser')
   const engine = createV2Engine(ctx, {
@@ -97,8 +107,8 @@ export async function runForm(ctx, selection, { row, report = console.log } = {}
   let answer
   engine.subscribe(({ type, data }) => { if (type === 'answer') answer = data.text.trim() })
   try {
-    engine.startCommand('在本地表单先点击 Recipient 再输入 ' + target +
-      '，勾选 Notify locally，点击 Review order。每轮一个动作，点击使用本轮 controlId。看到 Local review 就停下，不要点击弹窗按钮。finish 的 summary 只写预览里的编号。')
+    await submitGoal(engine, '在本地表单先点击 Recipient 再输入 ' + target +
+      '，勾选 Notify locally，点击 Review order。每轮一个动作，点击使用本轮 controlId。看到 Local review 就停下，不要点击弹窗按钮。finish 的 summary 只写预览里的编号。', voice)
     await engine.activeRun.promise
     const state = engine.snapshot()
     const outcome = await helper.request('outcome')
@@ -199,7 +209,7 @@ export async function runSuite(ctx, selection, { scenario, runs, limit, report =
 }
 
 // The old ID must come from the previous answer. The second window contains a different ID.
-export async function runConversation(ctx, selection, { report = console.log } = {}) {
+export async function runConversation(ctx, selection, { voice = false, report = console.log } = {}) {
   const first = await setup()
   let second = await setup()
   while (second.target === first.target) second = await setup()
@@ -224,7 +234,7 @@ export async function runConversation(ctx, selection, { report = console.log } =
   })
   const read = '只读取当前记事本 Ticket 后的编号。直接 finish，summary 只写编号，不要执行操作。'
   try {
-    const initial = engine.startCommand(read)
+    const initial = await submitGoal(engine, read, voice)
     await engine.activeRun.promise
     const firstRead = engine.snapshot().summary === first.target
     if (!firstRead) return { passed: false, firstRead }
