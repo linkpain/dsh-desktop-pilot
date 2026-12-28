@@ -2739,3 +2739,40 @@ test('voice and typing share guide handoff cues without authorizing input', asyn
     } finally { await e.dispose() }
   }
 })
+
+test('local reviewer requires separate approval and only receives the read-only frame without credentials', async () => {
+  for (const service of ['ollama', 'lmstudio', 'deny']) {
+    const calls = []
+    const env = makeEnv({ scripts: ['{"action":"finish","summary":"initial"}'], options: {
+      settings: { streamingConsent: true, reviewModel: 'peer', reviewService: service === 'deny' ? 'ollama' : service, routeMode: 'precise' },
+      fetchImpl: async (url, init) => {
+        calls.push([String(url), new Headers(init.headers), JSON.parse(init.body)])
+        return Response.json({ choices: [{ message: { content: '{"action":"finish","summary":"checked"}' } }] })
+      },
+    } })
+    const e = env.engine
+    try {
+      e.startCommand('检查窗口')
+      const run = e.activeRun
+      await waitFor(() => e.snapshot().confirm)
+      const first = e.snapshot().confirm
+      e.confirmAnswer(first.id, true)
+      await waitFor(() => e.snapshot().confirm && e.snapshot().confirm.id !== first.id)
+      assert.match(e.snapshot().confirm.question, /127\.0\.0\.1/)
+      assert.equal(env.model.requests.length, 0)
+      e.confirmAnswer(e.snapshot().confirm.id, service !== 'deny')
+      await run.promise
+      assert.equal(calls.length, service === 'deny' ? 0 : 1)
+      assert.equal(env.model.requests.length, calls.length)
+      if (calls.length) {
+        const [url, headers, body] = calls[0]
+        assert.equal(url, 'http://127.0.0.1:' + (service === 'ollama' ? 11434 : 1234) + '/v1/chat/completions')
+        assert.equal(headers.has('authorization'), false)
+        assert.equal(body.model, 'peer')
+        assert.equal(e.snapshot().summary, 'checked')
+        e.applySettings({ reviewService: 'primary' })
+        assert.equal(e.snapshot().memoryCount, 0)
+      }
+    } finally { await e.dispose() }
+  }
+})

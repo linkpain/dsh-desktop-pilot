@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.1.0'
+    const VERSION = '3.1.1'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -2348,7 +2348,7 @@ window.__ModuleLoader__.load({
 
       const imageLabel = model => model?.image === true ? S.plannerVision : model?.image === false ? S.plannerText : S.plannerUnknown
       const dshSelection = draft?.plannerFollowDefault ? data?.defaultPlanner : { provider, model: draft?.plannerModel?.trim() }
-      const resetRoles = { fastModel: '', reviewModel: '', backupModel: '' }
+      const resetRoles = { reviewService: 'primary', fastModel: '', reviewModel: '', backupModel: '' }
       const chooseDsh = route => {
         resetRemote()
         setDraft(prev => ({ ...prev, plannerFollowDefault: !route, plannerCompatible: false,
@@ -2652,10 +2652,12 @@ window.__ModuleLoader__.load({
               h('option', { key: item.id, value: item.id, label: item.name + ' · ' + imageLabel(item) }))),
             h('span', { className: 'dsh-dp-settings-hint', role: 'status' },
               draft.plannerModel ? imageLabel(selectedModel) : (zh ? '从列表选择或手动输入 ID' : 'Choose or type a model ID')))),
-        h('label', { className: 'dsh-dp-settings-field' }, h('span', { className: 'dsh-dp-settings-label' }, zh ? '只读复核模型 ID（同服务商，可留空）' : 'Review model ID (same provider, optional)'),
+        h('label', { className: 'dsh-dp-settings-field' }, h('span', { className: 'dsh-dp-settings-label' }, zh ? '只读复核模型 ID（留空关闭）' : 'Review model ID (optional)'),
           h('input', { className: 'dsh-dp-settings-input', maxLength: 256, value: draft.reviewModel || '', onChange: e => field('reviewModel', e.target.value) })),
         h('label', { className: 'dsh-dp-settings-field' }, h('span', { className: 'dsh-dp-settings-label' }, zh ? '快速视觉模型 ID（同服务商，可留空）' : 'Fast vision model ID (optional)'),
           h('input', { className: 'dsh-dp-settings-input', maxLength: 256, value: draft.fastModel || '', onChange: e => field('fastModel', e.target.value) })),
+        selectField('reviewService', zh ? '复核服务（本机需单独授权）' : 'Review service', ['primary', 'ollama', 'lmstudio'],
+          { primary: zh ? '与主模型相同' : 'Same provider', ollama: 'Ollama · 127.0.0.1:11434', lmstudio: 'LM Studio · 127.0.0.1:1234' }),
         selectField('routeMode', zh ? '规划策略' : 'Planner strategy', ['standard', 'auto', 'fast', 'economy', 'precise'], zh ? {'standard': '标准 · 主模型', 'auto': '自动 · 短查询优先快速模型', 'fast': '极速 · 首轮优先快速模型', 'economy': '经济 · 简单操作优先快速模型', 'precise': '精准 · 独立只读复核'} : {}),
         checkField('localOnly', zh ? '仅本机接口 · 插件关停语音输入' : 'Loopback only · disables plugin voice'),
         h('label', { className: 'dsh-dp-settings-field' }, h('span', { className: 'dsh-dp-settings-label' }, zh ? '备用视觉模型 ID（同服务商，可留空）' : 'Backup vision model ID (optional)'),

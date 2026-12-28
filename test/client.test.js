@@ -403,7 +403,7 @@ test('DSH picker searches all providers, saves a text model and can return to fo
   assert.deepEqual(calls.at(-1), ['probe', { dsh: true, followDefault: false, provider: 'wb-global', model: 'same' }])
   await save()
   assert.deepEqual(settings, { plannerFollowDefault: false, plannerCompatible: false,
-    plannerProvider: 'wb-global', plannerModel: 'same', fastModel: '', reviewModel: '', backupModel: '' })
+    plannerProvider: 'wb-global', plannerModel: 'same', reviewService: 'primary', fastModel: '', reviewModel: '', backupModel: '' })
   const reopened = await open()
   assert.equal(options(reopened).filter(b => b.props['aria-selected']).length, 1)
   byClass(reopened, 'dsh-dp-follow').props.onClick()
