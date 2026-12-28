@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -161,4 +161,29 @@ test('application-specific approvals survive disabling routine confirmations', (
     assert.equal(risk.requiresConfirmation, true)
   }
   assert.equal(riskForAction({ action: 'click' }, { uiInfo: { window: { process: 'excel' }, element: { name: 'A1' } } }).level, 2)
+})
+
+test('legacy settings migrate only on save and incompatible profiles survive updates', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pilot-upgrade-'))
+  try {
+    const filePath = join(dir, 'settings.json')
+    const old = '\uFEFF{"mode":"guide","streamingConsent":true,"unknown":"private"}'
+    writeFileSync(filePath, old)
+    const store = createSettingsStore({ filePath })
+    assert.equal(readFileSync(filePath, 'utf8'), old)
+    assert.equal(store.get().mode, 'guide')
+    assert.equal(store.get().streamingConsent, false)
+    store.update({ streamingConsent: true })
+    assert.equal(store.get().streamingConsent, true)
+    const data = JSON.parse(readFileSync(filePath, 'utf8'))
+    assert.equal(data.profileVersion, 1)
+    assert.equal(data.streamingConsent, false)
+    assert.equal(data.unknown, undefined)
+    for (const raw of ['{"profileVersion":2}', '{', 'null', '[]']) {
+      writeFileSync(filePath, raw)
+      assert.throws(() => store.update({ mode: 'drive' }), /阻止覆盖/)
+      assert.equal(store.get().mode, 'guide')
+      assert.equal(readFileSync(filePath, 'utf8'), raw)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

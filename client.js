@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.1.3'
+    const VERSION = '3.1.4'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -2486,6 +2486,15 @@ window.__ModuleLoader__.load({
           ranking.map(row => h('div', { key: row.id }, row.id + ' · ' + row.ms + ' ms')),
           h('button', { type: 'button', className: 'dsh-dp-settings-btn', disabled: locked,
             onClick: () => field('fastModel', ranking[0].id) }, zh ? '将最快项填入快速模型' : 'Use fastest as fast model')),
+        h('details', { className: 'dsh-dp-settings-hint' },
+          h('summary', null, zh ? '更新与本机诊断' : 'Updates and local diagnostics'),
+          h('pre', { style: { whiteSpace: 'pre-wrap', userSelect: 'text' } },
+            ['Desktop Pilot ' + VERSION, 'DSH · profile v1',
+              'monitor=' + Number(draft.monitor || 0), 'localOnly=' + Boolean(draft.localOnly),
+              'custom=' + Boolean(draft.plannerCompatible), 'review=' + Boolean(draft.reviewModel),
+              'planner=' + Boolean(draft.plannerFollowDefault || draft.plannerModel)].join(' · ')),
+          h('div', null, zh ? '在 DSH 中更新插件后重启。版本记录见 GitHub 的 linkpain/dsh-desktop-pilot Releases。'
+            : 'Update via DSH and restart. See linkpain/dsh-desktop-pilot Releases on GitHub.')),
         diagnostic && h('div', { className: 'dsh-dp-settings-hint', role: 'status' }, diagnostic),
         h('div', { className: 'dsh-dp-settings-hint' }, S.plannerReset),
         !draft.plannerFollowDefault && h('div', { className: 'dsh-dp-settings-actions' },

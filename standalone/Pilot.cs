@@ -412,6 +412,9 @@ sealed class Pilot {
         B("Models").Background = ColorOf(settings ? "#28446F" : "Transparent");
         if (settings) {
             loading=true;
+            TBox("Report").Text="Desktop Pilot 3.1.4 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
+                "protocol="+profile.Protocol+" · localOnly="+profile.LocalOnly+" · review="+!String.IsNullOrEmpty(profile.ReviewModel))+
+                "\nhttps://github.com/linkpain/dsh-desktop-pilot/releases";
             Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
             TBox("Endpoint").Text=profile==null ? Value(presets[0],"endpoint") : profile.Endpoint;
             MatchProvider();
@@ -551,7 +554,7 @@ sealed class Pilot {
             Label("Result").Text="已保存配置。请在开始前确认目标窗口可见，关闭不想分享的内容。";
             Label("History").Text=Label("Count").Text="";
             TBox("Goal").Focus();
-        } catch { Notice("保存失败，请检查 Windows 本机用户目录和加密服务。"); }
+        } catch { Notice("保存失败，请核对原配置格式、版本、目录权限和加密服务。"); }
     }
     object Request(string action,Profile p,string token) {
         var protocol=(ComboBoxItem)Combo("Protocol").Items[p.Protocol];
@@ -808,7 +811,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.1.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.1.4  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -991,7 +994,7 @@ sealed class Pilot {
         try {
             profile=Profile.Load();
             if(profile!=null){key=profile.Unlock();Label("Result").Text="已载入上次的模型配置。开始任务时请确认共享范围。";}
-        } catch {profile=null;Label("Result").Text="无法读取原配置，请重新配置模型和密钥。";}
+        } catch {profile=null;Label("Result").Text="无法读取原配置，请先核对版本并备份本机 profile.json。";}
         Navigate(false);
         app.MainWindow=main;
         app.ShutdownMode=ShutdownMode.OnMainWindowClose;
@@ -1015,6 +1018,8 @@ sealed class Pilot {
         if(!PilotSpeech.SelfTest())return 20;
         Environment.SetEnvironmentVariable("DESKTOP_PILOT_SELF_TEST","1");
         var p=new Profile{Endpoint="http://127.0.0.1:1234/v1",Model="offline"};
+        if(Profile.Parse("{\"Protocol\":1}").ProfileVersion!=1)return 91;
+        try { Profile.Parse("{\"ProfileVersion\":2}");return 92; } catch(InvalidDataException) {}
         p.Remember("local-self-test");
         if(p.Unlock()!="local-self-test")return 11;
         Navigate(true);

@@ -17,9 +17,9 @@ using Msg = System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyTitle("Desktop Pilot")]
 [assembly:AssemblyProduct("Desktop Pilot for Windows")]
 [assembly:AssemblyCompany("linkpain")]
-[assembly:AssemblyInformationalVersion("3.1.3")]
-[assembly:AssemblyVersion("3.1.3.0")]
-[assembly:AssemblyFileVersion("3.1.3.0")]
+[assembly:AssemblyInformationalVersion("3.1.4")]
+[assembly:AssemblyVersion("3.1.4.0")]
+[assembly:AssemblyFileVersion("3.1.4.0")]
 
 static class Resources {
     public static Stream Open(string key) {
@@ -34,6 +34,7 @@ static class Resources {
 }
 
 public sealed class Profile {
+    public int ProfileVersion { get; set; }
     public int Protocol { get; set; }
     public string Endpoint { get; set; }
     public string Model { get; set; }
@@ -63,11 +64,18 @@ public sealed class Profile {
     }
     public static Profile Load() {
         if (!File.Exists(file)) return null;
-        var p = json.Deserialize<Profile>(File.ReadAllText(file));
-        if (p == null || p.Protocol < 0 || p.Protocol > 3) throw new InvalidDataException();
+        return Parse(File.ReadAllText(file));
+    }
+    public static Profile Parse(string data) {
+        var p=json.Deserialize<Profile>(data);
+        if (p==null || p.ProfileVersion<0 || p.ProfileVersion>1 || p.Protocol<0 || p.Protocol>3 ||
+            p.ReviewService<0 || p.ReviewService>2) throw new InvalidDataException();
+        p.ProfileVersion=1;
         return p;
     }
     public void Save() {
+        Load(); // Do not replace an unreadable or newer profile.
+        ProfileVersion=1;
         Directory.CreateDirectory(folder);
         string temp = Path.Combine(folder, Guid.NewGuid().ToString("N")+".tmp");
         File.WriteAllText(temp,json.Serialize(this),new UTF8Encoding(false));
