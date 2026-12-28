@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.5.2'
+    const VERSION = '2.5.3'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -546,6 +546,10 @@ window.__ModuleLoader__.load({
       if (!Number.isFinite(ratio) || ratio <= 0) throw new Error('invalid audio sample rate')
       let carry = new Float32Array(0)
       let position = 0
+      // Remove DC and low-frequency rumble before both STT and live streaming.
+      // State belongs to this capture and is discarded on mute.
+      let mean = 0
+      const smoothing = 1 - Math.exp(-2 * Math.PI * 70 / outputRate)
       return function process(input) {
         let data
         if (carry.length) {
@@ -569,7 +573,8 @@ window.__ModuleLoader__.load({
         const bytes = new Uint8Array(samples.length * 2)
         const view = new DataView(bytes.buffer)
         for (let i = 0; i < samples.length; i++) {
-          const value = Math.max(-1, Math.min(1, samples[i]))
+          mean += smoothing * (samples[i] - mean)
+          const value = Math.max(-1, Math.min(1, samples[i] - mean))
           view.setInt16(i * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true)
         }
         return bytes
@@ -842,6 +847,7 @@ window.__ModuleLoader__.load({
       const previewSeq = useRef(0)
       const [clientError, setClientError] = useState('')
       const [voiceMode, setVoiceMode] = useState(null)
+      const [signalHint, setSignalHint] = useState('')
       const [muted, setMuted] = useState(false)
       const [voicePending, setVoicePending] = useState(false)
       const [spoken, setSpoken] = useState(null)
@@ -1363,7 +1369,7 @@ window.__ModuleLoader__.load({
             throw new Error(TEXT.micUnsupported)
           }
           stream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true },
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
             video: false,
           })
           if (!aliveRef.current || voicePendingRef.current !== request) {
@@ -1407,7 +1413,18 @@ window.__ModuleLoader__.load({
           processor.onaudioprocess = (event) => {
             if (voiceRef.current !== voice || voice.stopped || voice.muted) return
             try {
-              const pcm = voice.downsample(event.inputBuffer.getChannelData(0))
+              const input = event.inputBuffer.getChannelData(0)
+              let peak = voice.peak || 0
+              for (let i = 0; i < input.length; i++) peak = Math.max(peak, Math.abs(input[i]))
+              voice.peak = peak
+              voice.sampleCount = (voice.sampleCount || 0) + input.length
+              if (voice.sampleCount >= voice.context.sampleRate / 2) {
+                voice.quiet = peak < 0.012 ? (voice.quiet || 0) + 1 : 0
+                setSignalHint(peak >= 0.999 ? (zh ? '输入过强，请降低增益' : 'Lower mic gain')
+                  : voice.quiet >= 4 ? (zh ? '输入很弱，请检查麦克风' : 'Check mic level') : '')
+                voice.peak = voice.sampleCount = 0
+              }
+              const pcm = voice.downsample(input)
               if (!pcm || pcm.length === 0) return
               const frame = makeAudioFrame(voice.sessionSeq, voice.frameSeq++, pcm)
               const socket = wsRef.current
@@ -1416,6 +1433,7 @@ window.__ModuleLoader__.load({
           }
           voiceRef.current = voice
           speechSeq.current = sessionSeq
+          setSignalHint('')
           setMuted(false)
           setVoiceMode(mode)
           setVoiceText('')
@@ -1560,6 +1578,8 @@ window.__ModuleLoader__.load({
         voice.muted = !voice.muted
         for (const track of voice.stream.getAudioTracks()) track.enabled = !voice.muted
         voice.downsample = createPcm16Downsampler(voice.context.sampleRate, VOICE_SAMPLE_RATE)
+        voice.peak = voice.sampleCount = voice.quiet = 0
+        setSignalHint('')
         setMuted(voice.muted)
         setVoiceText('')
         try {
@@ -1613,7 +1633,7 @@ window.__ModuleLoader__.load({
         : following ? (zh ? '输入追问或补充说明' : 'Ask a follow-up')
         : textOnly ? TEXT.typeCommand : TEXT.placeholder
       const liveActive = running || voicePending || voiceMode !== null
-      const micState = muted ? (zh ? '麦克风静音' : 'Mic muted') : voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening
+      const micState = muted ? (zh ? '麦克风静音' : 'Mic muted') : signalHint || (voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening)
       const liveTitle = clientError || (voiceInfo?.recognizing ? (zh ? '正在识别语音…' : 'Transcribing…')
         : speechEdit?.text ? (zh ? '语音草稿待核对' : 'Review your voice draft')
         : rtPaused ? (zh ? '操作已暂停 · 仍在共享屏幕' : 'Actions paused · Screen sharing on')
@@ -1867,7 +1887,7 @@ window.__ModuleLoader__.load({
                 }, zh ? '取消识别并关麦' : 'Cancel and stop mic') : null) : null,
               voiceMode && (running || paused) ? h('div', { className: 'dsh-dp-hint' },
                 zh ? '说话即暂停。说「补充」或「改为」生成草稿，检查后点「改后继续」。' : 'Speak to pause. Review edits before resuming.') : null,
-              voiceMode && !voiceInfo?.recognizing ? h('div', { className: 'dsh-dp-hint' }, muted ? micState : voiceInfo?.speech ? TEXT.voiceSpeaking : TEXT.voiceListening) : null,
+              voiceMode && !voiceInfo?.recognizing ? h('div', { className: 'dsh-dp-hint' }, micState) : null,
 
               h('div', { className: 'dsh-dp-row' },
                 h('textarea', {
