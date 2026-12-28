@@ -405,6 +405,7 @@ sealed class Pilot {
             ResetCatalog();
             TBox("Model").Text=profile==null ? "" : profile.Model;
             Secret.Password=key;
+            Find<Expander>("Budgets").IsExpanded=profile!=null && (profile.CallLimit>0 || profile.TokenLimit>0 || profile.PriceRate>0 || profile.CostLimit>0);
             TBox("ReviewModel").Text=profile==null ? "" : profile.ReviewModel;
             TBox("FastModel").Text=profile==null ? "" : profile.FastModel;
             Combo("RouteMode").SelectedIndex=profile==null ? 0 : Math.Max(0,Math.Min(4, profile.RouteMode));
@@ -445,6 +446,7 @@ sealed class Pilot {
         Secret.Clear();
         ResetCatalog();
         TBox("Model").Clear();
+        foreach(string id in new[]{"FastModel","ReviewModel","BackupModel"})TBox(id).Clear();
         Notice("接口已切换，请核对地址和密钥。"+TestHint);
     }
     void ChooseProvider() {
@@ -523,6 +525,10 @@ sealed class Pilot {
     }
     void Save() {
         var p=Draft(); if(p==null)return;
+        if(p.CostLimit>0 && p.PriceRate==0) {Notice("请填写每百万 Token 估价。");return;}
+        if(p.RouteMode==4 && (p.ReviewModel=="" || p.ReviewModel==p.Model || p.ReviewModel==p.BackupModel)) {
+            Notice("精准策略需要与主模型、备用模型不同的复核模型。");return;
+        }
         try {
             var token=Secret.Password.Trim();
             p.Remember(Find<CheckBox>("Keep").IsChecked==true ? token : "");
@@ -781,7 +787,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.8  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.9  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

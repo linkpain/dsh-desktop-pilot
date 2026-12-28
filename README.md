@@ -10,13 +10,13 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.6.8/DesktopPilot-2.6.8-win-x64.exe"><strong>下载 2.6.8 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.6.8">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v2.6.9/DesktopPilot-2.6.9-win-x64.exe"><strong>下载 2.6.9 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.6.9">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v2.6.8 · 模型配置向导与耗时推荐**　在设置中选择模型，手动执行色块测试。按当前接口最近一次通过的结果比较耗时，可将推荐 ID 填入快速模型。不会自动发起付费测试或启用路由。单次耗时仅供参考。
+**v2.6.9 · 双端回归与预算校验**　完善流式接口用量请求、残缺计费数据处理和任务结束清理。覆盖多模型路由、故障恢复、预算控制、独立复核及 Windows 跨应用回归。
 
 **Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。按 F9 可以停止任务。
 
@@ -26,10 +26,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。2.6.8 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.6.8) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。2.6.9 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v2.6.9) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-2.6.8-win-x64.exe'
+$file = 'DesktopPilot-2.6.9-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -39,7 +39,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v2.6.8/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v2.6.9/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -63,7 +63,25 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | 后台操作 | 使用 Windows UI Automation 或窗口消息。部分控件无法操作，快捷键仍可能进入前台窗口。 |
 | 直接控制 | 使用真实鼠标和键盘，请全程监督。 |
 
-## 2.6.8 · 打断并听写
+## 2.6 使用指南
+
+单模型用户保留「标准」，其余模型 ID 留空即可。多模型配置仅用于 **Planner**。先用随机色块测试看图能力，通过后再把模型 ID 填入对应角色。每次手动测试都可能消耗额度。设置页只比较当前接口上最近测试通过的结果，耗时不代表长期性能。
+
+| 规划策略 | 适用任务 | 模型选择 |
+| --- | --- | --- |
+| 标准 | 单模型使用 | 主模型规划，已有的只读检查可交给复核模型 |
+| 自动 | 查标题、读编号 | 短查询首轮优先快速模型，多步任务使用主模型 |
+| 极速 | 需要尽快得到第一步 | 普通新任务首轮优先快速模型，缩短画面等待 |
+| 经济 | 简单操作与等待 | 尽量使用快速模型，连续等待且画面未变时停止重复推理 |
+| 精准 | 需要第二个模型检查结果 | 主模型提出完成后重新看屏，复核模型只能给出结果或询问用户 |
+
+**同一接口内分工。** 快速、复核、备用模型都要支持图片，沿用主模型的服务商、协议和凭据。精准策略要求复核模型 ID 与主模型、备用模型不同。不同 ID 也可能指向同一底层模型。备用模型仅处理部分临时故障，认证失败和明确的余额不足不会自动切换。确认看屏前请核对所有接收方。
+
+**仅本机接口。** 选择 Ollama 或 LM Studio 预设，获取模型列表，选择已安装的视觉模型，启用本机限制。默认使用回环地址上的兼容接口，不能自动转到其他服务商。插件须使用 Planner 和自定义接口，本机限制会停用插件语音输入。独立版的 Windows 本地听写仍可使用。本机服务是否转发数据取决于它自身的设置。
+
+**任务预算。** 请求上限包含重试、复核和同一任务的后续阶段，暂停继续不会重置。Token 和费用阈值在下一次请求前检查，最后一次响应可能超额。费用使用自填的统一费率。例如输入每百万 Token 估价 500 分，累计 20,000 Token 时显示约 10 分。未报告完整用量时，开启 Token 或费用限制会阻止后续请求。不同服务的积分、图片和缓存价格可能不同，请以服务商账单为准。
+
+## 打断并听写
 
 1. 任务执行中，在监控浮窗点「**打断并听写**」。应用立即请求暂停，并开启一次听写。
 2. 说「补充，先核对总价」或「改为，只看取书地点」。收到识别结果后自动关麦。等浮窗确认已暂停，再核对任务和草稿。
@@ -180,7 +198,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-2.6.8-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-2.6.9-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 

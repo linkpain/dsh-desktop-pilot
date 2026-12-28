@@ -2499,3 +2499,29 @@ test('precise strategy fails closed on duplicate reviewer IDs before screen capt
     assert.equal(env.perception.calls.length, 0)
   } finally { await env.engine.dispose() }
 })
+
+test('fifty independent mixed routing runs do not reuse budgets or execute unapproved writes', async () => {
+  for (let i = 0; i < 50; i++) {
+    const routeMode = ['precise', 'standard', 'auto', 'fast', 'economy'][i % 5]
+    const settings = { routeMode, callLimit: 2, fastModel: 'small', reviewModel: 'reviewer' }
+    const env = makeEnv({ options: { settings } })
+    try {
+      await approveTeam(env, '查看窗口')
+      const result = env.engine.snapshot()
+      assert.equal(result.phase, 'done')
+      assert.equal(result.usage.requests, routeMode === 'precise' ? 2 : 1)
+      assert.equal(result.activeModel, routeMode === 'precise' ? 'reviewer' : routeMode === 'standard' ? 'fake-vision' : 'small')
+      assert.equal(result.step, 0)
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('a transient error consumes the request budget before failover', async () => {
+  const env = makeEnv({ options: { retryDelayMs: 1, settings: { callLimit: 1, backupModel: 'spare' } },
+    scripts: [{ finish: { kind: 'error', failure: { status: 503 } } }] })
+  try {
+    await approveTeam(env)
+    assert.equal(env.model.requests.length, 1)
+    assert.match(env.engine.snapshot().message, /请求上限/)
+  } finally { await env.engine.dispose() }
+})
