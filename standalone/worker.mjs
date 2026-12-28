@@ -140,6 +140,12 @@ export function makeSession(send, options = {}) {
         speech = { serial, runId, controller: new AbortController(), token: engine.beginSpeech() }
         return
       }
+      case 'speech.marker':
+        if (speech && !speech.used && input.runId === speech.runId && input.serial === speech.serial &&
+            typeof input.region === 'string' && input.region.length <= 3) {
+          engine.speechMarker('标出' + input.region, speech.token)
+        }
+        return
       case 'speech.cancel':
         if (speech && input.runId === speech.runId) cancelSpeech()
         return

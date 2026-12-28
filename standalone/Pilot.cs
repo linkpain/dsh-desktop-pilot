@@ -274,6 +274,10 @@ sealed class Pilot {
     void PartialSpeech(string text) {
         if(!speech.Listening || quitting || finalSent || questionId!=null ||
            (running && !CurrentSpeech) || String.IsNullOrWhiteSpace(text))return;
+        if(CurrentSpeech && speechSerial>0) {
+            var region=System.Text.RegularExpressions.Regex.Match(text.Trim(),@"^(?:请)?(?:先)?标出(?:屏幕)?(左上角|右上角|左下角|右下角|中央|中心)");
+            if(region.Success)sendVoice(new {type="speech.marker",runId=speechRun,serial=speechSerial,region=region.Groups[1].Value});
+        }
         string preview=text.Trim().Replace('\r',' ').Replace('\n',' ');
         if(preview.Length>48)preview=preview.Substring(0,Char.IsHighSurrogate(preview[47])?47:48)+"…";
         Label(running?"TaskSpeechHint":"HomeSpeechHint").Text="识别中 · "+preview;
@@ -794,7 +798,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.0.2  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.0.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
