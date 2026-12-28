@@ -2434,3 +2434,27 @@ test('same-provider failover only handles transient errors before action deliver
     } finally { await env.engine.dispose() }
   }
 })
+
+test('economy reuses a static wait attachment and stops before a third idle request', async () => {
+  const env = makeEnv({ options: { settings: { routeMode: 'economy', streamingConsent: true } },
+    scripts: Array(4).fill('{"action":"wait","ms":10}') })
+  try {
+    env.engine.startCommand('wait')
+    await env.engine.activeRun.promise
+    assert.equal(env.model.requests.length, 2)
+    assert.equal(env.images.length, 1)
+    assert.match(env.engine.snapshot().message, /连续等待/)
+  } finally { await env.engine.dispose() }
+})
+
+test('economy observes changed content during a wait and supplies a fresh attachment', async () => {
+  const env = makeEnv({ options: { settings: { routeMode: 'economy', streamingConsent: true } },
+    frames: [makeFrame(1), makeFrame(2, [7, 8, 9])],
+    scripts: ['{"action":"wait","ms":10}', '{"action":"finish","summary":"changed"}'] })
+  try {
+    env.engine.startCommand('wait')
+    await env.engine.activeRun.promise
+    assert.equal(env.images.length, 2)
+    assert.equal(env.engine.snapshot().summary, 'changed')
+  } finally { await env.engine.dispose() }
+})
