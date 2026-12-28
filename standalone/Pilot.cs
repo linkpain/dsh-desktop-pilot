@@ -732,7 +732,7 @@ sealed class Pilot {
                 break;
             case "problem":
                 if(!Flag(m,"busy"))Fail(message);
-                else { Label("State").Text=message+(String.IsNullOrEmpty(Value(m,"activeModel"))?"":" · "+Value(m,"activeModel"));pauseReady=questionId==null;EnableVoice(); }
+                else { Label("State").Text=(String.IsNullOrEmpty(Value(m,"nextCue"))?"":Value(m,"nextCue")+" · ")+message+(String.IsNullOrEmpty(Value(m,"activeModel"))?"":" · "+Value(m,"activeModel"));pauseReady=questionId==null;EnableVoice(); }
                 break;
             case "ask":
                 if(!running || !B("Stop").IsEnabled || String.IsNullOrEmpty(Value(m,"id")))break;
@@ -803,7 +803,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.0.9  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.1.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
