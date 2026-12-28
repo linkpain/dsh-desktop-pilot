@@ -199,3 +199,24 @@ test('DPI and monitor changes discard old frames and remove rejected JPEGs', asy
     }
   }
 })
+
+test('adaptive capture survives a fixed-rate override and drops late frame bytes on stop', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pilot-adaptive-'))
+  const helper = createFrameHelper(dir)
+  const hub = new PerceptionHub({ helper, fps: 0, pollIntervalMs: 5000 })
+  try {
+    await hub.start()
+    await hub.setFps(5)
+    await hub.setFps(0)
+    assert.deepEqual(helper.calls.filter(x => x.cmd === 'watch.start').map(x => x.args.fps), [0, 5, 0])
+    const request = helper.request
+    helper.request = async (cmd, args) => {
+      const reply = await request(cmd, args)
+      if (cmd === 'frame') await hub.stop()
+      return reply
+    }
+    assert.equal(await hub.refresh(true), null)
+    assert.equal(hub.latestFrame, null)
+    assert.deepEqual(readdirSync(dir), [])
+  } finally { await hub.dispose(); rmSync(dir, { recursive: true, force: true }) }
+})

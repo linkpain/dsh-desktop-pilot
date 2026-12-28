@@ -517,6 +517,28 @@ public static class DesktopPilotWatcher
     static int width;
     static int height;
     static int targetFps = 8;
+    static readonly AutoResetEvent refreshNow = new AutoResetEvent(false);
+
+    // Only compare a small tile locally during idle periods. This tile
+    // never reaches SaveLatest, the host, or a model.
+    static bool PointerChanged(Rectangle screen)
+    {
+        Point p = System.Windows.Forms.Cursor.Position;
+        if (!screen.Contains(p)) return false;
+        Rectangle tile = Rectangle.Intersect(screen, new Rectangle(p.X - 80, p.Y - 48, 160, 96));
+        using (Bitmap sample = new Bitmap(tile.Width, tile.Height, PixelFormat.Format24bppRgb))
+        {
+            using (Graphics g = Graphics.FromImage(sample))
+                g.CopyFromScreen(tile.Location, Point.Empty, tile.Size);
+            lock (gate)
+            {
+                if (latest == null) return true;
+                tile.Offset(-screen.X, -screen.Y);
+                using (Bitmap old = latest.Clone(tile, PixelFormat.Format24bppRgb))
+                    return HashBitmap(old) != HashBitmap(sample);
+            }
+        }
+    }
     static int monitorIndex = 0;
     static string lastHash = "";
     static Exception lastError;
@@ -552,11 +574,11 @@ public static class DesktopPilotWatcher
         string key = DesktopPilot.Display.At(monitor).Key;
         if ((!String.IsNullOrEmpty(expected) && key != expected) ||
             (running && (invalidLayout || layout != key))) throw new InvalidOperationException("DISPLAY_CHANGED");
-        if (running && monitorIndex == monitor && targetFps == Math.Max(1, Math.Min(30, fps))) return;
+        if (running && monitorIndex == monitor && targetFps == Math.Max(0, Math.Min(30, fps))) return;
         if (running) Stop();
         layout = key;
         invalidLayout = false;
-        targetFps = Math.Max(1, Math.Min(30, fps));
+        targetFps = Math.Max(0, Math.Min(30, fps));
         monitorIndex = Math.Max(0, monitor);
         lastError = null;
         running = true;
@@ -569,6 +591,7 @@ public static class DesktopPilotWatcher
     public static void Stop()
     {
         running = false;
+        refreshNow.Set();
         Thread t = worker;
         if (t != null)
         {
@@ -587,6 +610,7 @@ public static class DesktopPilotWatcher
     public static bool WaitForNextCapture(int timeoutMs)
     {
         long requested = Stopwatch.GetTimestamp();
+        refreshNow.Set();
         Stopwatch elapsed = Stopwatch.StartNew();
         lock (gate)
         {
@@ -603,12 +627,23 @@ public static class DesktopPilotWatcher
     static void Loop()
     {
         DesktopPilot.Display.PhysicalPixels();
+        Stopwatch idle = Stopwatch.StartNew();
+        Stopwatch full = Stopwatch.StartNew();
+        bool forced = false;
         while (running && Thread.CurrentThread == worker)
         {
             Stopwatch timer = Stopwatch.StartNew();
             try
             {
                 Rectangle bounds = BoundsFor(monitorIndex);
+                if (targetFps == 0 && !forced && idle.ElapsedMilliseconds >= 1200 &&
+                    full.ElapsedMilliseconds < 250 && !PointerChanged(bounds))
+                {
+                    forced = refreshNow.WaitOne(80);
+                    continue;
+                }
+                forced = false;
+                full.Restart();
                 long started = Stopwatch.GetTimestamp();
                 Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
                 using (Graphics graphics = Graphics.FromImage(bitmap))
@@ -619,7 +654,7 @@ public static class DesktopPilotWatcher
                 lock (gate)
                 {
                     if (!running || Thread.CurrentThread != worker) { bitmap.Dispose(); break; }
-                    if (hash != lastHash) { generation++; lastHash = hash; }
+                    if (hash != lastHash) { generation++; lastHash = hash; idle.Restart(); }
                     if (latest != null) latest.Dispose();
                     latest = bitmap;
                     latestStart = started;
@@ -633,8 +668,8 @@ public static class DesktopPilotWatcher
                 lock (gate) { lastError = error; }
                 Thread.Sleep(250);
             }
-            int wait = (1000 / targetFps) - (int)timer.ElapsedMilliseconds;
-            if (wait > 0) Thread.Sleep(wait);
+            int wait = (1000 / (targetFps == 0 ? 15 : targetFps)) - (int)timer.ElapsedMilliseconds;
+            forced = refreshNow.WaitOne(Math.Max(0, wait));
         }
     }
 
@@ -1921,7 +1956,7 @@ while ($true) {
                 Write-Reply @{ id = $id; ok = $true; running = $false }
             }
             'frame' {
-                if (($req.PSObject.Properties.Name -contains 'afterAction') -and $req.afterAction) {
+                if ($req.afterAction -or $req.force) {
                     if (-not [DesktopPilotWatcher]::WaitForNextCapture(2000)) {
                         throw 'No fresh capture after action'
                     }
