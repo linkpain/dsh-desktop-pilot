@@ -2608,3 +2608,26 @@ test('a popup during enumeration discards the old screen and only the clipped ro
     assert.doesNotMatch(turnPrompt(env, 0), /PRIVATE-/)
   } finally { await env.engine.dispose() }
 })
+
+test('guide follows a moving control without clicking or exposing its identity', async () => {
+  let scans = 0
+  const env = makeEnv({
+    frames: [makeFrame(1), makeFrame(2, [8])],
+    scripts: ['{"action":"click","controlId":"t1-1"}'],
+    options: { mode: 'guide', settings: { streamingConsent: true, mode: 'guide', controlHints: true } },
+    helperHandler(cmd) {
+      if (cmd === 'uia.info') return demoControl
+      if (cmd === 'uia.controls') return { ok: true, hwnd: 81, origin: { x: -800, y: -400 },
+        controls: [withControl({ bounds: { ...demoControl.element.bounds, x: ++scans === 1 ? -785 : -765 } })] }
+    },
+  })
+  try {
+    env.engine.startCommand('标出按钮')
+    await waitFor(() => env.helper.calls.some(c => c.cmd === 'overlay.show' && c.args.x === 50), { timeoutMs: 4000 })
+    assert.equal(clicked(env).length, 0)
+    assert.equal(env.model.requests.length, 1)
+    assert.doesNotMatch(JSON.stringify(env.events), /PRIVATE-ID/)
+    env.engine.confirmAnswer(env.engine.snapshot().confirm.id, true)
+    await env.engine.activeRun.promise
+  } finally { await env.engine.dispose() }
+})

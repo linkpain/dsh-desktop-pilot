@@ -66,6 +66,7 @@ export function makeSession(send, options = {}) {
         metering: s.usage?.requests ? s.usage.requests + ' 次请求 · ' + s.usage.totalTokens + ' tokens' +
           (s.missingUsage ? ' · 用量不完整' : '') + (s.estimatedCents ? ' · 估计 ' + s.estimatedCents.toFixed(3) + ' 分' : '') : '',
         activeModel: (s.activeModel || '') + (Number.isFinite(s.firstDeltaMs) ? ' · 首段 ' + s.firstDeltaMs + ' ms' : ''), step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
+        trail: s.actions.slice(-3).map(a => a.step + ' ' + a.label).join(' → '),
         actions: s.actions.map(a => a.label).join('  →  ') })
       if (s.finishedAt && !s.canResume) { cancelSpeech(); secret = '' }
       if (s.phase === 'idle' || (s.finishedAt && !s.canResume && !s.memoryCount)) account = undefined

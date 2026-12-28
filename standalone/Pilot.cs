@@ -618,6 +618,7 @@ sealed class Pilot {
         taskId=null;
         paused=false;
         Label("Count").Text=Label("History").Text=Label("Turns").Text=Label("Plan").Text="";
+        Label("Trail").Visibility=Visibility.Collapsed;
         Label("State").Text="正在准备本机组件…";
         Label("Kind").Text=modes[Combo("Mode").SelectedIndex];
         B("Pause").Content="暂停"; pauseReady=false;
@@ -770,6 +771,10 @@ sealed class Pilot {
                 Label("History").Text=Value(m,"actions");
                 Label("StageReview").Text=Value(m,"stageReview");
                 Find<ScrollViewer>("StageReviewBox").Visibility=Label("StageReview").Text.Length>0?Visibility.Visible:Visibility.Collapsed;
+                var trail=Label("Trail");
+                trail.Text=Value(m,"trail");
+                trail.ToolTip=trail.Text;
+                trail.Visibility=trail.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
                 Label("Plan").Text=Value(m,"progress");
                 Label("State").Text=message+(String.IsNullOrEmpty(Value(m,"activeModel"))?"":" · "+Value(m,"activeModel"));
                 paused=Flag(m,"paused");
@@ -798,7 +803,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.0.7  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.0.8  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -1253,7 +1258,7 @@ sealed class Pilot {
                 Render(ui.main,"conversation.png");
                 ui.Preview("1 · 当前文件的编号是什么？\n编号为 DP-2048。\n\n2 · 找到对应文件了吗？\n已找到编号 DP-2048 对应的文件。");
                 Render(ui.main,"memory.png");
-                ui.Receive(new Msg{{"type","status"},{"runId","revise-example"},{"paused",true},{"canRevise",true},{"ended",true},
+                ui.Receive(new Msg{{"type","status"},{"runId","revise-example"},{"trail","1 打开文件 → 2 选中目标"},{"paused",true},{"canRevise",true},{"ended",true},
                     {"phase","paused"},{"canHandoff",true},{"pausedGoal","选中文件"},{"message","已暂停。继续时会重新看屏并规划。"},{"step",1},{"turn",2}});
                 ui.TBox("Revision").Text="只选中编号为 DP-2048 的文件，不要打开。";
                 Render(ui.bar,"revise.png");
