@@ -32,6 +32,20 @@ sealed class Pilot {
     readonly string[] descriptions = { "只标注目标。你完成操作后点「我已操作」继续复查。", "根据当前屏幕给出下一步建议，不执行键鼠操作。", "通过 Windows 辅助功能操作控件，部分应用不支持。按键仍可能发往前台。", "会移动鼠标并输入文字。开始前请关闭敏感窗口，操作时请留意确认提示。" };
     readonly string[] modes = { "引导模式", "单步预览", "后台操作", "直接控制" };
     Profile profile;
+    readonly System.Collections.Generic.Dictionary<string,int> scores=new System.Collections.Generic.Dictionary<string,int>();
+    string best;
+    void ShowScores(bool clear=false) {
+        if(clear)scores.Clear();
+        best=null;
+        int min=Int32.MaxValue;
+        var lines=new System.Collections.Generic.List<string>();
+        foreach(var row in scores) {
+            if(row.Value<min) {min=row.Value;best=row.Key;}
+            lines.Add(row.Key+" · "+row.Value+" ms");
+        }
+        Label("Bench").Text=best==null?"":"单次测试最快 · "+best+"\n"+String.Join("    ",lines);
+        B("PickFast").Visibility=best==null?Visibility.Collapsed:Visibility.Visible;
+    }
     string key = "", questionId;
     bool loading, running, paused, quitting;
     string taskId, memoryId, resultId, lastGoal, submittedGoal;
@@ -372,6 +386,7 @@ sealed class Pilot {
         ShowEntry();
     }
     void Navigate(bool settings) {
+        ShowScores(true);
         StopVoice();
         ClearGoalUndo();
         Find<StackPanel>("ArchivePage").Visibility=Visibility.Collapsed;
@@ -426,6 +441,7 @@ sealed class Pilot {
         box.IsEnabled=false;
     }
     void RouteChanged() {
+        ShowScores(true);
         Secret.Clear();
         ResetCatalog();
         TBox("Model").Clear();
@@ -535,7 +551,7 @@ sealed class Pilot {
     }
     void Probing(bool active) {
         Combo("Catalog").IsEnabled=!active && catalog.Count>0;
-        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","ReviewModel","FastModel","RouteMode","LocalOnly","BackupModel","CallLimit","TokenLimit","PriceRate","CostLimit","Stream","Keep","Models"})
+        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","PickFast","ReviewModel","FastModel","RouteMode","LocalOnly","BackupModel","CallLimit","TokenLimit","PriceRate","CostLimit","Stream","Keep","Models"})
             Find<Control>(n).IsEnabled=!active;
     }
     void Fetch() {
@@ -547,6 +563,8 @@ sealed class Pilot {
     }
     void Probe() {
         var p=Draft(); if(p==null)return;
+        scores.Remove(p.Model);
+        ShowScores();
         Notice("正在测试连接、看图与 JSON 输出…");
         Probing(true);
         Send(Request("probe",p,Secret.Password.Trim()));
@@ -685,6 +703,11 @@ sealed class Pilot {
                 break;
             case "probe":
                 Probing(false);
+                int ms;
+                if(Flag(m,"matched") && Int32.TryParse(Value(m,"elapsedMs"),out ms) && ms>=0) {
+                    scores[TBox("Model").Text.Trim()]=ms;
+                    ShowScores();
+                }
                 string result=Flag(m,"matched")?"色块识别和 JSON 输出通过":Flag(m,"json")?"JSON 通过，颜色识别失败":"未按要求返回 JSON，无法确认看图能力";
                 string transport=Flag(m,"sse")?"SSE":Flag(m,"streamRequested")?"未返回 SSE，可关闭流式":"JSON";
                 Notice("已连接  ·  "+result+"  ·  "+transport+"  ·  "+Value(m,"elapsedMs")+" ms");
@@ -758,7 +781,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.7  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.8  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -898,10 +921,11 @@ sealed class Pilot {
             loading=true;MatchProvider();loading=false;
             RouteChanged();
         };
-        Secret.PasswordChanged+=delegate {if(!loading){ResetCatalog();Notice(TestHint);}};
+        B("PickFast").Click+=delegate{if(best!=null)TBox("FastModel").Text=best;};
+        Secret.PasswordChanged+=delegate {if(!loading){ShowScores(true);ResetCatalog();Notice(TestHint);}};
         B("Fetch").Click+=delegate {Fetch();};
         TBox("Model").TextChanged+=delegate {SyncModel();};
-        Find<CheckBox>("Stream").Click+=delegate {Notice(TestHint);};
+        Find<CheckBox>("Stream").Click+=delegate {ShowScores(true);Notice(TestHint);};
         Combo("Catalog").SelectionChanged+=delegate {
             if(loading || Combo("Catalog").SelectedIndex<=0)return;
             string id=Selected(Combo("Catalog"));
@@ -1146,6 +1170,10 @@ sealed class Pilot {
                 var sent=new System.Collections.Generic.List<Msg>();
                 var json=new System.Web.Script.Serialization.JavaScriptSerializer();
                 var ui=new Pilot(PilotSpeech.ForRenderTest(),data=>sent.Add(json.Deserialize<Msg>(json.Serialize(data))));
+                ui.scores["a"]=350;ui.scores["b"]=90;ui.ShowScores();
+                if(ui.best!="b")throw new Exception("Probe ranking");
+                ui.ShowScores(true);
+                if(ui.best!=null)throw new Exception("Stale probe ranking");
                 Render(ui.main,"home.png");
                 var goal=ui.TBox("Goal");
                 goal.Text="查看订单";
