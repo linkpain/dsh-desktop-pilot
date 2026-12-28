@@ -2458,3 +2458,25 @@ test('economy observes changed content during a wait and supplies a fresh attach
     assert.equal(env.engine.snapshot().summary, 'changed')
   } finally { await env.engine.dispose() }
 })
+
+test('request and cost budgets stop before the next inference even without a usage report', async () => {
+  const reported = async function* () {
+    yield { type: 'text-delta', text: '{"action":"wait","ms":30}' }
+    yield { type: 'usage', usage: { inputTokens: 950, outputTokens: 50 } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  for (const [settings, script, msg] of [
+    [{ callLimit: 1 }, reported, /请求上限/],
+    [{ costLimit: 1, priceRate: 1000 }, reported, /费用阈值/],
+    [{ tokenLimit: 999 }, reported, /Token 阈值/],
+    [{ tokenLimit: 999 }, '{"action":"wait","ms":20}', /未报告完整用量/],
+  ]) {
+    const env = makeEnv({ options: { settings: { streamingConsent: true, ...settings } }, scripts: [script] })
+    try {
+      env.engine.startCommand('wait')
+      await env.engine.activeRun.promise
+      assert.equal(env.model.requests.length, 1)
+      assert.match(env.engine.snapshot().message, msg)
+    } finally { await env.engine.dispose() }
+  }
+})

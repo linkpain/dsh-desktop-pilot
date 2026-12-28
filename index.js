@@ -769,6 +769,10 @@ export function apply(ctx, options = {}) {
             proposed.routeMode !== previous.routeMode ||
             proposed.localOnly !== previous.localOnly ||
             proposed.backupModel !== previous.backupModel ||
+            proposed.callLimit !== previous.callLimit ||
+            proposed.tokenLimit !== previous.tokenLimit ||
+            proposed.priceRate !== previous.priceRate ||
+            proposed.costLimit !== previous.costLimit ||
             proposed.plannerStream !== previous.plannerStream ||
             proposed.plannerFollowDefault !== previous.plannerFollowDefault ||
             proposed.plannerProtocol !== previous.plannerProtocol ||
