@@ -392,7 +392,7 @@ sealed class Pilot {
             Secret.Password=key;
             TBox("ReviewModel").Text=profile==null ? "" : profile.ReviewModel;
             TBox("FastModel").Text=profile==null ? "" : profile.FastModel;
-            Combo("RouteMode").SelectedIndex=profile==null ? 0 : Math.Max(0,Math.Min(3, profile.RouteMode));
+            Combo("RouteMode").SelectedIndex=profile==null ? 0 : Math.Max(0,Math.Min(4, profile.RouteMode));
             Find<CheckBox>("LocalOnly").IsChecked=profile!=null && profile.LocalOnly;
             TBox("BackupModel").Text=profile==null ? "" : profile.BackupModel;
             TBox("CallLimit").Text=profile==null ? "0" : profile.CallLimit.ToString();
@@ -525,7 +525,7 @@ sealed class Pilot {
             callLimit=p.CallLimit,
             backupModel=p.BackupModel,
             localOnly=p.LocalOnly,
-            routeMode=new string[]{"standard","auto","fast","economy"}[p.RouteMode],
+            routeMode=new string[]{"standard","auto","fast","economy","precise"}[p.RouteMode],
             fastModel=p.FastModel,
             reviewModel=p.ReviewModel,
             staged=action=="start" && Find<CheckBox>("Staged").IsChecked==true,
@@ -758,7 +758,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.6  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.7  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
