@@ -733,7 +733,7 @@ export function apply(ctx, options = {}) {
           if (engine.changingCredentials) throw httpError(409, '请等待密钥更新完成')
           const previous = engine.getSettings()
           const proposed = normalizeSettings(patch, previous)
-          for (const key of ['plannerProvider', 'plannerModel']) {
+          for (const key of ['plannerProvider', 'plannerModel', 'reviewModel']) {
             if (key in patch && (typeof patch[key] !== 'string' || patch[key].trim().length > 256)) {
               throw httpError(400, '服务商和模型 ID 必须为不超过 256 个字符的文本')
             }
@@ -756,6 +756,7 @@ export function apply(ctx, options = {}) {
             throw httpError(409, '请先停止当前任务，再更改执行、安全或显示器设置')
           }
           const modelChanged = proposed.brainMode !== previous.brainMode ||
+            proposed.reviewModel !== previous.reviewModel ||
             proposed.plannerStream !== previous.plannerStream ||
             proposed.plannerFollowDefault !== previous.plannerFollowDefault ||
             proposed.plannerProtocol !== previous.plannerProtocol ||

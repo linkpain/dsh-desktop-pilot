@@ -21,6 +21,7 @@ export function configuration(input) {
   return {
     brainMode: 'planner', realtimeBackend: 'off', plannerCompatible: true, plannerFollowDefault: false,
     plannerProtocol: protocol, plannerModel: model.trim(), plannerEndpoint: endpointOf(endpoint, protocol),
+    reviewModel: input.reviewModel ?? '',
     plannerStream: stream === true, mode, monitor, controlHints: true,
     confirmSideEffects: true, streamingConsent: false, physicalInputInterrupt: true, emergencyKey: 'F9',
   }
@@ -53,7 +54,7 @@ export function makeSession(send, options = {}) {
         stageReview: s.betweenStages ? '上一阶段结果\n' + s.summary + '\n\n下一阶段目标\n' + s.transcript : '',
         progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
         ...(s.canRevise ? { pausedGoal: s.transcript } : {}),
-        step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
+        activeModel: s.activeModel, step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         actions: s.actions.map(a => a.label).join('  →  ') })
       if (s.finishedAt && !s.canResume) { cancelSpeech(); secret = '' }
       if (s.phase === 'idle' || (s.finishedAt && !s.canResume && !s.memoryCount)) account = undefined

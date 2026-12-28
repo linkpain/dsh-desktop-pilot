@@ -390,6 +390,7 @@ sealed class Pilot {
             ResetCatalog();
             TBox("Model").Text=profile==null ? "" : profile.Model;
             Secret.Password=key;
+            TBox("ReviewModel").Text=profile==null ? "" : profile.ReviewModel;
             Find<CheckBox>("Stream").IsChecked=profile==null || profile.Stream;
             Find<CheckBox>("Keep").IsChecked=profile!=null && !String.IsNullOrEmpty(profile.ProtectedKey);
             loading=false;
@@ -463,6 +464,7 @@ sealed class Pilot {
     }
     Profile Draft(bool listing=false) {
         var p=new Profile {Protocol=Combo("Protocol").SelectedIndex, Endpoint=TBox("Endpoint").Text.Trim(),
+            ReviewModel=TBox("ReviewModel").Text.Trim(),
             Model=TBox("Model").Text.Trim(), Stream=Find<CheckBox>("Stream").IsChecked==true};
         Uri uri;
         if (!Uri.TryCreate(p.Endpoint,UriKind.Absolute,out uri) || String.IsNullOrWhiteSpace(uri.Host)
@@ -492,6 +494,7 @@ sealed class Pilot {
     object Request(string action,Profile p,string token) {
         var protocol=(ComboBoxItem)Combo("Protocol").Items[p.Protocol];
         return new {type=action, protocol=(string)protocol.Tag,endpoint=p.Endpoint,model=p.Model,stream=p.Stream,
+            reviewModel=p.ReviewModel,
             staged=action=="start" && Find<CheckBox>("Staged").IsChecked==true,
             followUpTo=action=="start" && Find<CheckBox>("Follow").IsChecked==true?memoryId:null,
             key=token,mode=Selected(Combo("Mode")),monitor=Combo("Display").SelectedIndex,
@@ -499,7 +502,7 @@ sealed class Pilot {
     }
     void Probing(bool active) {
         Combo("Catalog").IsEnabled=!active && catalog.Count>0;
-        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","Stream","Keep","Models"})
+        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","ReviewModel","Stream","Keep","Models"})
             Find<Control>(n).IsEnabled=!active;
     }
     void Fetch() {
@@ -655,7 +658,7 @@ sealed class Pilot {
                 break;
             case "problem":
                 if(!Flag(m,"busy"))Fail(message);
-                else { Label("State").Text=message;pauseReady=questionId==null;EnableVoice(); }
+                else { Label("State").Text=message+(String.IsNullOrEmpty(Value(m,"activeModel"))?"":" · "+Value(m,"activeModel"));pauseReady=questionId==null;EnableVoice(); }
                 break;
             case "ask":
                 if(!running || !B("Stop").IsEnabled || String.IsNullOrEmpty(Value(m,"id")))break;
@@ -721,7 +724,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.8  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
