@@ -417,6 +417,7 @@ sealed class Pilot {
             TBox("Model").Text=profile==null ? "" : profile.Model;
             Secret.Password=key;
             Find<Expander>("Budgets").IsExpanded=profile!=null && (profile.CallLimit>0 || profile.TokenLimit>0 || profile.PriceRate>0 || profile.CostLimit>0);
+            Combo("ReviewService").SelectedIndex=profile==null ? 0 : Math.Max(0,Math.Min(2,profile.ReviewService));
             TBox("ReviewModel").Text=profile==null ? "" : profile.ReviewModel;
             TBox("FastModel").Text=profile==null ? "" : profile.FastModel;
             Combo("RouteMode").SelectedIndex=profile==null ? 0 : Math.Max(0,Math.Min(4, profile.RouteMode));
@@ -509,6 +510,7 @@ sealed class Pilot {
         int parsedCostLimit;
         if(!Int32.TryParse(TBox("CostLimit").Text,out parsedCostLimit) || parsedCostLimit<0 || parsedCostLimit>100000000) { Notice("请检查费用阈值（分，0 不限）");return null; }
         var p=new Profile {Protocol=Combo("Protocol").SelectedIndex, Endpoint=TBox("Endpoint").Text.Trim(),
+            ReviewService=Combo("ReviewService").SelectedIndex,
             ReviewModel=TBox("ReviewModel").Text.Trim(),
             FastModel=TBox("FastModel").Text.Trim(),
             RouteMode=Combo("RouteMode").SelectedIndex,
@@ -560,6 +562,7 @@ sealed class Pilot {
             localOnly=p.LocalOnly,
             routeMode=new string[]{"standard","auto","fast","economy","precise"}[p.RouteMode],
             fastModel=p.FastModel,
+            reviewService=p.ReviewService==1?"ollama":p.ReviewService==2?"lmstudio":"primary",
             reviewModel=p.ReviewModel,
             staged=action=="start" && Find<CheckBox>("Staged").IsChecked==true,
             followUpTo=action=="start" && Find<CheckBox>("Follow").IsChecked==true?memoryId:null,
@@ -568,7 +571,7 @@ sealed class Pilot {
     }
     void Probing(bool active) {
         Combo("Catalog").IsEnabled=!active && catalog.Count>0;
-        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","PickFast","ReviewModel","FastModel","RouteMode","LocalOnly","BackupModel","CallLimit","TokenLimit","PriceRate","CostLimit","Stream","Keep","Models"})
+        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","PickFast","ReviewService","ReviewModel","FastModel","RouteMode","LocalOnly","BackupModel","CallLimit","TokenLimit","PriceRate","CostLimit","Stream","Keep","Models"})
             Find<Control>(n).IsEnabled=!active;
     }
     void Fetch() {
@@ -803,7 +806,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.1.0  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.1.1  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

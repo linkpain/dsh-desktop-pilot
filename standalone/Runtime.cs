@@ -17,9 +17,9 @@ using Msg = System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyTitle("Desktop Pilot")]
 [assembly:AssemblyProduct("Desktop Pilot for Windows")]
 [assembly:AssemblyCompany("linkpain")]
-[assembly:AssemblyInformationalVersion("3.1.0")]
-[assembly:AssemblyVersion("3.1.0.0")]
-[assembly:AssemblyFileVersion("3.1.0.0")]
+[assembly:AssemblyInformationalVersion("3.1.1")]
+[assembly:AssemblyVersion("3.1.1.0")]
+[assembly:AssemblyFileVersion("3.1.1.0")]
 
 static class Resources {
     public static Stream Open(string key) {
@@ -38,6 +38,7 @@ public sealed class Profile {
     public string Endpoint { get; set; }
     public string Model { get; set; }
     public string ProtectedKey { get; set; }
+    public int ReviewService { get; set; }
     public string ReviewModel { get; set; }
     public string FastModel { get; set; }
     public int RouteMode { get; set; }

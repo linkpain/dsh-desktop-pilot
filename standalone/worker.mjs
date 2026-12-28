@@ -22,6 +22,7 @@ export function configuration(input) {
   return {
     brainMode: 'planner', realtimeBackend: 'off', plannerCompatible: true, plannerFollowDefault: false,
     plannerProtocol: protocol, plannerModel: model.trim(), plannerEndpoint: endpointOf(endpoint, protocol),
+    reviewService: input.reviewService ?? 'primary',
     reviewModel: input.reviewModel ?? '',
     fastModel: input.fastModel ?? '',
     routeMode: input.routeMode ?? 'standard',

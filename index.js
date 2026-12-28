@@ -765,6 +765,7 @@ export function apply(ctx, options = {}) {
             throw httpError(409, '请先停止当前任务，再更改执行、安全或显示器设置')
           }
           const modelChanged = proposed.brainMode !== previous.brainMode ||
+            proposed.reviewService !== previous.reviewService ||
             proposed.reviewModel !== previous.reviewModel ||
             proposed.fastModel !== previous.fastModel ||
             proposed.routeMode !== previous.routeMode ||
