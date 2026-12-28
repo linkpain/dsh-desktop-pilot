@@ -949,3 +949,12 @@ test('playback reference rejects delayed scaled echoes and preserves overlapping
   assert.equal(detect(input, 24000, player), false)
   assert.equal(player.reference.length, 0)
 })
+
+test('local progress cues use step numbers and fixed status only', () => {
+  const cue = vm.runInNewContext('(' + source.slice(source.indexOf('function progressCue'), source.indexOf('function playbackEcho')) + ')')
+  for (const phase of ['acting', 'paused', 'stopped', 'waiting', 'idle']) assert.equal(cue(phase, 3, true), '')
+  for (const step of [0, 1, 2, 4, 'secret']) assert.equal(cue('thinking', step, false), '')
+  assert.match(cue('thinking', 3, true), /3 步/)
+  assert.match(cue('done', 7, false), /finished/)
+  assert.match(cue('error', 0, true), /出错/)
+})
