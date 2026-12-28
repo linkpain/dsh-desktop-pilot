@@ -751,6 +751,11 @@ export function apply(ctx, options = {}) {
             try { proposed.plannerEndpoint = endpointOf(patch.plannerEndpoint ?? proposed.plannerEndpoint, proposed.plannerProtocol) }
             catch (error) { throw httpError(400, error.message) }
           }
+          if (proposed.costLimit && !proposed.priceRate) throw httpError(400, '请填写每百万 Token 估价')
+          if (proposed.routeMode === 'precise' && (!proposed.reviewModel ||
+              [proposed.backupModel, plannerModel(ctx, proposed)?.model].includes(proposed.reviewModel))) {
+            throw httpError(400, '精准策略需要与主模型、备用模型不同的复核模型')
+          }
           if (proposed.localOnly && (!custom || !loopback(proposed.plannerEndpoint) || proposed.brainMode !== 'planner'))
             throw httpError(400, '本机模式需要 Planner 和本机自定义接口，例如 http://127.0.0.1:11434/v1')
           if (proposed.localOnly !== previous.localOnly && (voice.status().sessionSeq != null || realtime.status().active))

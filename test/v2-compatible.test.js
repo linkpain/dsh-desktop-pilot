@@ -180,3 +180,14 @@ test('local catalogs stay on the same loopback origin and never imply vision fro
     assert.equal(result.models[0].image, null)
   }
 })
+
+test('streaming usage request is opt-in and omitted from non-streaming or non-chat payloads', async () => {
+  const { visionRequest } = await import('../lib/v2/model-protocols.js')
+  for (const [protocol, stream, includeUsage, expected] of [
+    ['chat', true, true, true], ['chat', true, false, false],
+    ['chat', false, true, false], ['responses', true, true, false],
+  ]) {
+    const req = visionRequest({ ...selection, protocol, stream, includeUsage }, endpoint, '', 'test', 'test', args.frame, 200)
+    assert.equal(req.body.stream_options?.include_usage === true, expected)
+  }
+})

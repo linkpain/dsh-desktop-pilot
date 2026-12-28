@@ -360,7 +360,8 @@ test('DSH picker searches all providers, saves a text model and can return to fo
     { id: 'other', name: '其他', models: [{ id: 'vision-2', name: 'Gamma', image: null }] },
     { id: 'err', name: 'Slow', models: [], failed: true },
   ]
-  let settings = { plannerFollowDefault: true, plannerCompatible: false }
+  let settings = { plannerFollowDefault: true, plannerCompatible: false,
+    fastModel: 'old-fast', reviewModel: 'old-review', backupModel: 'old-backup' }
   const draw = settingsRenderer(async (url, options) => {
     const body = options.body && JSON.parse(options.body)
     calls.push([url.split('/').pop(), body])
@@ -401,7 +402,8 @@ test('DSH picker searches all providers, saves a text model and can return to fo
   await probe.props.onClick()
   assert.deepEqual(calls.at(-1), ['probe', { dsh: true, followDefault: false, provider: 'wb-global', model: 'same' }])
   await save()
-  assert.deepEqual(settings, { plannerFollowDefault: false, plannerCompatible: false, plannerProvider: 'wb-global', plannerModel: 'same' })
+  assert.deepEqual(settings, { plannerFollowDefault: false, plannerCompatible: false,
+    plannerProvider: 'wb-global', plannerModel: 'same', fastModel: '', reviewModel: '', backupModel: '' })
   const reopened = await open()
   assert.equal(options(reopened).filter(b => b.props['aria-selected']).length, 1)
   byClass(reopened, 'dsh-dp-follow').props.onClick()
