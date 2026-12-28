@@ -83,8 +83,8 @@ export function makeSession(send, options = {}) {
         const data = engine.taskHistory(input)
         const outcomes = { finish: '完成', error: '失败', limit: '达上限', stopped: '已停止', ask_user: '待澄清', done: '结束' }
         const items = data.items.map(row => ({
-          id: row.id, reusable: Boolean(row.goal),
-          title: new Date(row.finishedAt).toLocaleString('zh-CN', { hour12: false }) + '  ·  ' +
+          id: row.id, pinned: !!row.pinned, reusable: Boolean(row.goal),
+          title: (row.pinned ? '★ ' : '') + new Date(row.finishedAt).toLocaleString('zh-CN', { hour12: false }) + '  ·  ' +
             outcomes[row.outcome] + '  ·  ' + (row.goal || '仅保留统计'),
           replay: row.turns + ' 轮  ·  ' + row.steps + ' 步  ·  ' + row.requests + ' 次请求  ·  ' + row.retries + ' 次重试  ·  ' + row.reviews +
             ' 次复核\n\n' + (row.timeline.map(a => new Date(a.at).toLocaleTimeString('zh-CN', { hour12: false }) +

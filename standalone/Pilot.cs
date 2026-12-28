@@ -384,6 +384,8 @@ sealed class Pilot {
     }
     void ShowEntry(){
         B("LoadLog").IsEnabled=Entry!=null && Flag(Entry,"reusable");
+        B("PinLog").IsEnabled=B("LoadLog").IsEnabled;
+        B("PinLog").Content=Entry!=null && Flag(Entry,"pinned")?"取消固定":"固定为模板";
         B("RemoveLog").IsEnabled=Entry!=null;
         TBox("LogDetail").Text=Entry==null?"暂无可显示的记录。":Value(Entry,"replay");
     }
@@ -806,7 +808,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.1.1  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.1.2  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -843,6 +845,20 @@ sealed class Pilot {
             if(Entry==null)return;
             if(TBox("Goal").Text.Length>0 && MessageBox.Show(main,"用历史目标替换当前输入？","载入新草稿",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
             Send(new {type="history",history="draft",id=Value(Entry,"id")});
+        };
+        foreach(var name in new[]{"PageDraft","WindowDraft","NoteDraft"}) {
+            B(name).Click+=(sender,args)=>{
+                if(running || (TBox("Goal").Text.Length>0 && MessageBox.Show(main,"用模板替换当前输入？","载入草稿",MessageBoxButton.YesNo)!=MessageBoxResult.Yes))return;
+                Find<CheckBox>("Staged").IsChecked=false;
+                Find<CheckBox>("Follow").IsChecked=false;
+                Preview();
+                Navigate(false);
+                TBox("Goal").Text=((Button)sender).Content.ToString();
+                TBox("Goal").Focus();
+            };
+        }
+        B("PinLog").Click+=delegate{
+            if(Entry!=null)Send(new {type="history",history="pin",id=Value(Entry,"id"),enabled=!Flag(Entry,"pinned")});
         };
         B("RemoveLog").Click+=delegate{
             if(Entry!=null && MessageBox.Show(main,"删除所选历史记录？","任务历史",MessageBoxButton.YesNo)==MessageBoxResult.Yes)

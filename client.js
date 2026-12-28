@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.1.1'
+    const VERSION = '3.1.2'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -818,11 +818,13 @@ window.__ModuleLoader__.load({
           move: 'Move', drag: 'Drag', scroll: 'Scroll', type: 'Type', key: 'Key', wait: 'Wait', other: 'Other' }
       const entry = item => h('details', { key: item.id },
         h('summary', null,
-          item.goal || (zh ? '目标未保留' : 'Goal omitted'),
+          item.pinned ? '★ ' : '', item.goal || (zh ? '目标未保留' : 'Goal omitted'),
           hint(new Date(item.finishedAt).toLocaleString() + ' · ' + (outcome[item.outcome] || outcome.done))),
         hint(item.steps + (zh ? ' 步 · ' : ' steps · ') + item.requests + (zh ? ' 次请求 · ' : ' requests · ') +
           item.reviews + (zh ? ' 次复核' : ' reviews')),
         row(item.goal && button(zh ? '载入新草稿' : 'New draft', () => request({ history: 'draft', id: item.id }), !canDraft),
+          item.goal && button(item.pinned ? (zh ? '取消固定' : 'Unpin') : (zh ? '固定为模板' : 'Pin template'),
+            () => request({ history: 'pin', id: item.id, enabled: !item.pinned })),
           button(zh ? '删除' : 'Delete', confirmAction({ history: 'remove', id: item.id },
             zh ? '删除这条历史记录？' : 'Delete this entry?'), false, true)),
         item.timeline.map((event, index) => h('div', { key: index, className: 'dsh-dp-action' },
@@ -841,6 +843,14 @@ window.__ModuleLoader__.load({
             button(zh ? '确认' : 'Confirm', () => request(ask.body), false, !ask.body.enabled))) : null,
         !ask && !busy && button(zh ? '刷新历史' : 'Refresh history', load),
         !ask && data ? h(React.Fragment, null,
+          hint(zh ? '常用模板 · 可固定 5 条安全目标，载入后先编辑再开始。只有开启保存后新增的记录可跨重启保留。'
+            : 'Pin up to five reusable goals. Only entries added after opting into storage survive restart.'),
+          row(...(zh ? ['总结当前页面', '检查当前窗口', '打开记事本'] : ['Summarize this page', 'Check this window', 'Open Notepad'])
+            .map(goal => button(goal, () => {
+              if (!latest.current.canDraft) return
+              close()
+              latest.current.onDraft(goal)
+            }, !canDraft))),
           hint(zh ? '同一 Windows 用户共享。默认仅限本次进程，开启保存后，新记录将以明文保存在本机。'
             : 'Shared by this Windows user in this process. Saving stores future entries locally in plain text.'),
           row(data.persistent
