@@ -17,9 +17,9 @@ using Msg = System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyTitle("Desktop Pilot")]
 [assembly:AssemblyProduct("Desktop Pilot for Windows")]
 [assembly:AssemblyCompany("linkpain")]
-[assembly:AssemblyInformationalVersion("2.6.4")]
-[assembly:AssemblyVersion("2.6.4.0")]
-[assembly:AssemblyFileVersion("2.6.4.0")]
+[assembly:AssemblyInformationalVersion("2.6.5")]
+[assembly:AssemblyVersion("2.6.5.0")]
+[assembly:AssemblyFileVersion("2.6.5.0")]
 
 static class Resources {
     public static Stream Open(string key) {
@@ -43,6 +43,10 @@ public sealed class Profile {
     public int RouteMode { get; set; }
     public bool LocalOnly { get; set; }
     public string BackupModel { get; set; }
+    public int CallLimit { get; set; }
+    public int TokenLimit { get; set; }
+    public int PriceRate { get; set; }
+    public int CostLimit { get; set; }
     public bool Stream { get; set; }
     static readonly string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopPilot");
     static readonly string file = Path.Combine(folder, "profile.json");

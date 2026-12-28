@@ -27,6 +27,10 @@ export function configuration(input) {
     routeMode: input.routeMode ?? 'standard',
     localOnly: input.localOnly ?? false,
     backupModel: input.backupModel ?? '',
+    callLimit: input.callLimit ?? 0,
+    tokenLimit: input.tokenLimit ?? 0,
+    priceRate: input.priceRate ?? 0,
+    costLimit: input.costLimit ?? 0,
     plannerStream: stream === true, mode, monitor, controlHints: true,
     confirmSideEffects: true, streamingConsent: false, physicalInputInterrupt: true, emergencyKey: 'F9',
   }
@@ -59,6 +63,8 @@ export function makeSession(send, options = {}) {
         stageReview: s.betweenStages ? '上一阶段结果\n' + s.summary + '\n\n下一阶段目标\n' + s.transcript : '',
         progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
         ...(s.canRevise ? { pausedGoal: s.transcript } : {}),
+        metering: s.usage?.requests ? s.usage.requests + ' 次请求 · ' + s.usage.totalTokens + ' tokens' +
+          (s.missingUsage ? ' · 用量不完整' : '') + (s.estimatedCents ? ' · 估计 ' + s.estimatedCents.toFixed(3) + ' 分' : '') : '',
         activeModel: s.activeModel, step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         actions: s.actions.map(a => a.label).join('  →  ') })
       if (s.finishedAt && !s.canResume) { cancelSpeech(); secret = '' }

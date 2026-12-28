@@ -395,6 +395,10 @@ sealed class Pilot {
             Combo("RouteMode").SelectedIndex=profile==null ? 0 : Math.Max(0,Math.Min(3, profile.RouteMode));
             Find<CheckBox>("LocalOnly").IsChecked=profile!=null && profile.LocalOnly;
             TBox("BackupModel").Text=profile==null ? "" : profile.BackupModel;
+            TBox("CallLimit").Text=profile==null ? "0" : profile.CallLimit.ToString();
+            TBox("TokenLimit").Text=profile==null ? "0" : profile.TokenLimit.ToString();
+            TBox("PriceRate").Text=profile==null ? "0" : profile.PriceRate.ToString();
+            TBox("CostLimit").Text=profile==null ? "0" : profile.CostLimit.ToString();
             Find<CheckBox>("Stream").IsChecked=profile==null || profile.Stream;
             Find<CheckBox>("Keep").IsChecked=profile!=null && !String.IsNullOrEmpty(profile.ProtectedKey);
             loading=false;
@@ -467,12 +471,24 @@ sealed class Pilot {
         Notice(TestHint);
     }
     Profile Draft(bool listing=false) {
+        int parsedCallLimit;
+        if(!Int32.TryParse(TBox("CallLimit").Text,out parsedCallLimit) || parsedCallLimit<0 || parsedCallLimit>1000) { Notice("请检查请求上限（0 不限）");return null; }
+        int parsedTokenLimit;
+        if(!Int32.TryParse(TBox("TokenLimit").Text,out parsedTokenLimit) || parsedTokenLimit<0 || parsedTokenLimit>100000000) { Notice("请检查Token 阈值（0 不限）");return null; }
+        int parsedPriceRate;
+        if(!Int32.TryParse(TBox("PriceRate").Text,out parsedPriceRate) || parsedPriceRate<0 || parsedPriceRate>100000000) { Notice("请检查每百万 Token 估价（分）");return null; }
+        int parsedCostLimit;
+        if(!Int32.TryParse(TBox("CostLimit").Text,out parsedCostLimit) || parsedCostLimit<0 || parsedCostLimit>100000000) { Notice("请检查费用阈值（分，0 不限）");return null; }
         var p=new Profile {Protocol=Combo("Protocol").SelectedIndex, Endpoint=TBox("Endpoint").Text.Trim(),
             ReviewModel=TBox("ReviewModel").Text.Trim(),
             FastModel=TBox("FastModel").Text.Trim(),
             RouteMode=Combo("RouteMode").SelectedIndex,
             LocalOnly=Find<CheckBox>("LocalOnly").IsChecked==true,
             BackupModel=TBox("BackupModel").Text.Trim(),
+            CallLimit=parsedCallLimit,
+            TokenLimit=parsedTokenLimit,
+            PriceRate=parsedPriceRate,
+            CostLimit=parsedCostLimit,
             Model=TBox("Model").Text.Trim(), Stream=Find<CheckBox>("Stream").IsChecked==true};
         Uri uri;
         if (!Uri.TryCreate(p.Endpoint,UriKind.Absolute,out uri) || String.IsNullOrWhiteSpace(uri.Host)
@@ -503,6 +519,10 @@ sealed class Pilot {
     object Request(string action,Profile p,string token) {
         var protocol=(ComboBoxItem)Combo("Protocol").Items[p.Protocol];
         return new {type=action, protocol=(string)protocol.Tag,endpoint=p.Endpoint,model=p.Model,stream=p.Stream,
+            costLimit=p.CostLimit,
+            priceRate=p.PriceRate,
+            tokenLimit=p.TokenLimit,
+            callLimit=p.CallLimit,
             backupModel=p.BackupModel,
             localOnly=p.LocalOnly,
             routeMode=new string[]{"standard","auto","fast","economy"}[p.RouteMode],
@@ -515,7 +535,7 @@ sealed class Pilot {
     }
     void Probing(bool active) {
         Combo("Catalog").IsEnabled=!active && catalog.Count>0;
-        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","ReviewModel","FastModel","RouteMode","LocalOnly","BackupModel","Stream","Keep","Models"})
+        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","ReviewModel","FastModel","RouteMode","LocalOnly","BackupModel","CallLimit","TokenLimit","PriceRate","CostLimit","Stream","Keep","Models"})
             Find<Control>(n).IsEnabled=!active;
     }
     void Fetch() {
@@ -706,6 +726,7 @@ sealed class Pilot {
                 var reviews=Value(m,"reviews");
                 Label("Turns").Text=Label("Count").Text=(!String.IsNullOrEmpty(Value(m,"stageLabel"))?Value(m,"stageLabel"):Value(m,"turn")+" 轮 · "+Value(m,"step")+" 步")+
                     (String.IsNullOrEmpty(reviews)||reviews=="0"?"":" · 复核 "+reviews+" 轮");
+                if(!String.IsNullOrEmpty(Value(m,"metering")))Label("Count").Text=Value(m,"metering");
                 Label("History").Text=Value(m,"actions");
                 Label("StageReview").Text=Value(m,"stageReview");
                 Find<ScrollViewer>("StageReviewBox").Visibility=Label("StageReview").Text.Length>0?Visibility.Visible:Visibility.Collapsed;
@@ -737,7 +758,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.4  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.5  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

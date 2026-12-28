@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.6.4'
+    const VERSION = '2.6.5'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1902,6 +1902,10 @@ window.__ModuleLoader__.load({
               window.speechSynthesis && window.SpeechSynthesisUtterance && !confirm ? h('label', { className: 'dsh-dp-review dsh-dp-review-toggle' },
                 h('input', { type: 'checkbox', checked: announce, onChange: event => setAnnounce(event.target.checked) }),
                 h('span', null, zh ? '本机播报进度和结束状态（关麦时）' : 'Local progress announcements when mic is off')) : null,
+              state?.runId && state.usage?.requests > 0 ? h('small', null,
+                state.usage.requests + (zh ? ' 次请求 · ' : ' calls · ') + state.usage.totalTokens + ' tokens' +
+                (state.missingUsage ? (zh ? ' · 用量不完整' : ' · partial usage') : '') +
+                (state.estimatedCents > 0 ? (zh ? ' · 估计 ' : ' · est. ') + state.estimatedCents.toFixed(3) + (zh ? ' 分' : ' cents') : '')) : null,
               state?.activeModel && running ? h('small', null, (zh ? '当前模型 · ' : 'Active model · ') + state.activeModel) : null,
               voiceReady && (reviewSupported || reviewFirst) && !confirm ? h('label', { className: 'dsh-dp-review dsh-dp-review-toggle' },
                 h('input', { type: 'checkbox', checked: reviewFirst, onChange: toggleReview,
@@ -2409,6 +2413,10 @@ window.__ModuleLoader__.load({
         checkField('localOnly', zh ? '仅本机接口 · 插件关停语音输入' : 'Loopback only · disables plugin voice'),
         h('label', { className: 'dsh-dp-settings-field' }, h('span', { className: 'dsh-dp-settings-label' }, zh ? '备用视觉模型 ID（同服务商，可留空）' : 'Backup vision model ID (optional)'),
           h('input', { className: 'dsh-dp-settings-input', maxLength: 256, value: draft.backupModel || '', onChange: e => field('backupModel', e.target.value) })),
+        numberField('callLimit', zh ? '请求上限（0 不限）' : 'Call limit (0 off)', 0, 1000),
+        numberField('tokenLimit', zh ? 'Token 阈值（0 不限）' : 'Token threshold (0 off)', 0, 100000000),
+        numberField('priceRate', zh ? '每百万 Token 估价（分）' : 'Cents per million tokens', 0, 100000000),
+        numberField('costLimit', zh ? '费用阈值（分，0 不限）' : 'Cost threshold in cents (0 off)', 0, 100000000),
         custom && checkField('plannerStream', zh ? '流式接收动作（SSE）' : 'Stream actions (SSE)',
           zh ? '只返回完整 JSON 的服务请关闭此项。' : 'Turn off for JSON-only servers.'),
         custom && h(React.Fragment, null,
