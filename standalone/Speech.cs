@@ -17,12 +17,20 @@ sealed class PilotSpeech : IDisposable {
     public event Action<string> Recognized, Uncertain, Problem;
     // A rejected hypothesis is a hint for manual review only. It never enters
     // the draft or command callbacks, even if the suggested text is a control.
-    public event Action<string> RejectedCandidate;
+    public event Action<string> RejectedCandidate, SignalHint;
+    internal static string SignalAdvice(AudioSignalProblem problem) {
+        switch(problem) {
+            case AudioSignalProblem.TooSoft:return "声音偏轻，请靠近麦克风。";
+            case AudioSignalProblem.TooLoud:return "声音过强，请降低输入音量。";
+            case AudioSignalProblem.TooNoisy:return "背景声较大，建议使用耳麦。";
+            default:return "";
+        }
+    }
     public bool Listening { get; private set; }
     public bool Speaking { get; private set; }
 
     interface IDevice : IDisposable {
-        void Listen(Func<bool> live, Action detected, Action<string,float> words, Action<string> rejected, Action failed);
+        void Listen(Func<bool> live, Action detected, Action<string,float> words, Action<string> rejected, Action<string> advice, Action failed);
         void Speak(Func<bool> live, string text, Action<bool> finished);
     }
 
@@ -111,6 +119,7 @@ sealed class PilotSpeech : IDisposable {
                                 RejectedCandidate(hint);
                             else if (Uncertain != null) Uncertain("");
                         }),
+                        advice => deliver(() => { if(SignalHint != null)SignalHint(advice); }),
                         () => finish(true));
                 } else {
                     device.Speak(live, text, finish);
@@ -228,7 +237,7 @@ sealed class PilotSpeech : IDisposable {
             return info.Culture.TwoLetterISOLanguageName == "zh" ? 2 : 3;
         }
 
-        public void Listen(Func<bool> live, Action detected, Action<string,float> words, Action<string> rejected, Action failed) {
+        public void Listen(Func<bool> live, Action detected, Action<string,float> words, Action<string> rejected, Action<string> advice, Action failed) {
             var installed = new List<RecognizerInfo>(SpeechRecognitionEngine.InstalledRecognizers());
             installed.Sort((a,b) => Priority(a).CompareTo(Priority(b)));
             foreach (var info in installed) {
@@ -246,6 +255,10 @@ sealed class PilotSpeech : IDisposable {
             input.InitialSilenceTimeout = TimeSpan.Zero;
             input.EndSilenceTimeout = TimeSpan.FromMilliseconds(350);
             input.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(600);
+            input.AudioSignalProblemOccurred += (sender,e) => {
+                string hint=SignalAdvice(e.AudioSignalProblem);
+                if(live() && hint.Length>0)advice(hint);
+            };
             input.SpeechDetected += delegate { detected(); };
             input.SpeechRecognitionRejected += (sender, e) => {
                 if (live()) rejected(ReviewHint(e.Result));
@@ -294,7 +307,7 @@ sealed class PilotSpeech : IDisposable {
         public Action<string> Rejected;
         public Action<bool> Finished;
         public bool Closed, Broken;
-        public void Listen(Func<bool> live, Action detect, Action<string,float> words, Action<string> rejected, Action fail) {
+        public void Listen(Func<bool> live, Action detect, Action<string,float> words, Action<string> rejected, Action<string> advice, Action fail) {
             if (Broken) throw new InvalidOperationException();
             Detected = detect; Words = words; Rejected = rejected; Failed = fail;
         }
@@ -307,6 +320,8 @@ sealed class PilotSpeech : IDisposable {
     }
 
     public static bool SelfTest() {
+        if(SignalAdvice(AudioSignalProblem.TooSoft).Length==0 ||
+           SignalAdvice(AudioSignalProblem.None)!="")return false;
         if (DispatchConfidence("", "Please, STOP now.", 0.59f) >= 0.45f ||
             DispatchConfidence("", "请 停 止 任 务。", 0.59f) >= 0.45f ||
             DispatchConfidence("", "Ｃａｎｃｅｌ", 0.59f) >= 0.45f ||

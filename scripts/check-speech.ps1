@@ -2,7 +2,7 @@
 # Run with Windows PowerShell x64 after building the EXE. Audio stays in RAM.
 # Optional -BuildPath must point to a trusted local build of Desktop Pilot.
 [CmdletBinding()]
-param([Alias('Exe')][string]$BuildPath, [switch]$Extra)
+param([Alias('Exe')][string]$BuildPath, [switch]$Extra, [string]$Wav, [string]$Language="zh-CN")
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -18,6 +18,22 @@ $loader = $type.GetMethod('LoadGrammars', [Reflection.BindingFlags]'Static, NonP
 $filter = $type.GetMethod('DispatchConfidence', [Reflection.BindingFlags]'Static, NonPublic')
 $hint = $type.GetMethod('ReviewHint', [Reflection.BindingFlags]'Static, NonPublic')
 if (-not $loader -or -not $filter -or -not $hint) { throw 'Build the current Desktop Pilot version first.' }
+
+# Optional user-provided WAV. Never open a microphone or dispatch a command.
+if ($Wav) {
+    $local = Get-Item -LiteralPath $Wav
+    if ($local.Extension -ne '.wav' -or $local.Length -gt 16MB) { throw 'Use a short WAV (16 MB maximum).' }
+    $rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine ([Globalization.CultureInfo]::GetCultureInfo($Language))
+    try {
+        $loader.Invoke($null,@($rec))
+        $rec.SetInputToWaveFile($local.FullName)
+        $result=$rec.Recognize()
+        if (-not $result) { Write-Output 'No match'; return }
+        $score=$filter.Invoke($null,@($result.Grammar.Name,$result.Text,$result.Confidence))
+        Write-Output ([PSCustomObject]@{Transcript=$result.Text; Confidence=$score; ReviewOnly=($score -lt 0.45)})
+    } finally { $rec.Dispose() }
+    return
+}
 
 # Check the expected control, edit prefix or absence of a control. The text of a
 # dictated edit still needs human review even if the prefix is right.

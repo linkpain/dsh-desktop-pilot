@@ -666,7 +666,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.2  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -675,6 +675,10 @@ sealed class Pilot {
         speech=source ?? new PilotSpeech();
         sendVoice=voiceSender ?? Send;
         speech.Changed+=ShowVoice;
+        speech.SignalHint+=msg=>{
+            if(speech.Listening && !finalSent && questionId==null)
+                Label(running?"TaskSpeechHint":"HomeSpeechHint").Text=msg;
+        };
         speech.Problem+=VoiceProblem;
         speech.Detected+=SpeechDetected;
         speech.Recognized+=SpeechWords;

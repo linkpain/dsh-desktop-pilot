@@ -541,3 +541,17 @@ test('an oversized DSH utterance is discarded as a whole', async () => {
   assert.throws(() => session.push(Buffer.alloc(8000 * 2 * 120 + 2)), /120/)
   assert.equal(await session.finish(), '')
 })
+
+test('moderate room noise does not mask a quiet variable phrase', () => {
+  for (const sampleRate of [8000, 16000, 48000]) {
+    const v = new EnergyVad({ adaptive: true, sampleRate })
+    const feed = levels => levels.flatMap(level => {
+      const frame = Buffer.alloc(sampleRate / 50)
+      for (let j = 0; j < frame.length; j += 2) frame.writeInt16LE(j % 4 ? -level : level, j)
+      return v.push(frame)
+    })
+    assert.deepEqual(feed(Array(80).fill(210)), [])
+    assert.deepEqual(feed([480, 680, 493, 710, 520, 650, 545, 695]), ['speech-start'])
+    assert.deepEqual(feed(Array(65).fill(210)), ['speech-end'])
+  }
+})
