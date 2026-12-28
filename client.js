@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.5.5'
+    const VERSION = '2.5.6'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1307,6 +1307,21 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
+      const applyingSpeech = useRef(false)
+      async function applySpeechDraft() {
+        if (applyingSpeech.current || !paused || !state.canResume || !state.canRevise || staleEdit ||
+            typed || confirm || recognizing || !speechEdit?.text || speechEdit.warning ||
+            speechEdit.runId !== state.runId || !['append', 'replace'].includes(speechEdit.revision)) return
+        applyingSpeech.current = true
+        try {
+          await postJson('/resume', { runId: state.runId, revision: speechEdit.revision, replacement: speechEdit.text },
+            15_000, TEXT.commandTimeout)
+          setSpoken(prev => prev === speechEdit ? null : prev)
+          setClientError('')
+        } catch (error) { setClientError(error.message || TEXT.busyServer) }
+        finally { applyingSpeech.current = false; await refresh() }
+      }
+
       const submitText = useCallback(async (raw) => {
         const text = String(raw ?? '').trim()
         if (staleFollow || staleEdit || reviewBeforeResume) return
@@ -1866,6 +1881,10 @@ window.__ModuleLoader__.load({
                     : speechEdit.revision === 'replace' ? (zh ? '语音替换目标' : 'Replace goal')
                     : (zh ? '语音补充' : 'Add requirement')), speechEdit.text),
                 h('div', { className: 'dsh-dp-voice-row' },
+                  paused && state.canResume && state.canRevise && !typed && !confirm && !staleEdit &&
+                    !recognizing && speechEdit.text && !speechEdit.warning && ['append', 'replace'].includes(speechEdit.revision)
+                    ? h('button', { type: 'button', className: 'dsh-dp-mainbtn', onClick: applySpeechDraft },
+                      zh ? '按此草稿继续' : 'Resume with draft') : null,
                   speechEdit.text && (newDraft || state.canRevise) ? h('button', {
                     type: 'button', className: 'dsh-dp-mainbtn is-primary', disabled: Boolean(typed || staleFollow),
                     onClick: () => {
