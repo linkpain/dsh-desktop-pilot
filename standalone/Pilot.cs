@@ -394,6 +394,7 @@ sealed class Pilot {
             TBox("FastModel").Text=profile==null ? "" : profile.FastModel;
             Combo("RouteMode").SelectedIndex=profile==null ? 0 : Math.Max(0,Math.Min(3, profile.RouteMode));
             Find<CheckBox>("LocalOnly").IsChecked=profile!=null && profile.LocalOnly;
+            TBox("BackupModel").Text=profile==null ? "" : profile.BackupModel;
             Find<CheckBox>("Stream").IsChecked=profile==null || profile.Stream;
             Find<CheckBox>("Keep").IsChecked=profile!=null && !String.IsNullOrEmpty(profile.ProtectedKey);
             loading=false;
@@ -471,6 +472,7 @@ sealed class Pilot {
             FastModel=TBox("FastModel").Text.Trim(),
             RouteMode=Combo("RouteMode").SelectedIndex,
             LocalOnly=Find<CheckBox>("LocalOnly").IsChecked==true,
+            BackupModel=TBox("BackupModel").Text.Trim(),
             Model=TBox("Model").Text.Trim(), Stream=Find<CheckBox>("Stream").IsChecked==true};
         Uri uri;
         if (!Uri.TryCreate(p.Endpoint,UriKind.Absolute,out uri) || String.IsNullOrWhiteSpace(uri.Host)
@@ -501,6 +503,7 @@ sealed class Pilot {
     object Request(string action,Profile p,string token) {
         var protocol=(ComboBoxItem)Combo("Protocol").Items[p.Protocol];
         return new {type=action, protocol=(string)protocol.Tag,endpoint=p.Endpoint,model=p.Model,stream=p.Stream,
+            backupModel=p.BackupModel,
             localOnly=p.LocalOnly,
             routeMode=new string[]{"standard","auto","fast","economy"}[p.RouteMode],
             fastModel=p.FastModel,
@@ -512,7 +515,7 @@ sealed class Pilot {
     }
     void Probing(bool active) {
         Combo("Catalog").IsEnabled=!active && catalog.Count>0;
-        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","ReviewModel","FastModel","RouteMode","LocalOnly","Stream","Keep","Models"})
+        foreach (var n in new[]{"Tasks","Save","Probe","Provider","Fetch","Protocol","Model","Endpoint","ApiKey","ReviewModel","FastModel","RouteMode","LocalOnly","BackupModel","Stream","Keep","Models"})
             Find<Control>(n).IsEnabled=!active;
     }
     void Fetch() {
@@ -734,7 +737,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.2  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.6.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

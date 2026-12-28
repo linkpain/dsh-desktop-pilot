@@ -26,6 +26,7 @@ export function configuration(input) {
     fastModel: input.fastModel ?? '',
     routeMode: input.routeMode ?? 'standard',
     localOnly: input.localOnly ?? false,
+    backupModel: input.backupModel ?? '',
     plannerStream: stream === true, mode, monitor, controlHints: true,
     confirmSideEffects: true, streamingConsent: false, physicalInputInterrupt: true, emergencyKey: 'F9',
   }

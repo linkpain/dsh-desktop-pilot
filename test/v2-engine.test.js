@@ -2400,3 +2400,16 @@ test('local lock rejects DSH before capture even with historical approval', asyn
     assert.equal(env.model.requests.length + env.perception.calls.length, 0)
   } finally { await env.engine.dispose() }
 })
+
+test('same-provider failover only handles transient errors before action delivery', async () => {
+  for (const [failure, retry] of [[{ status: 503 }, true], [{ code: 'AUTH' }, false],
+    [{ code: 'QUOTA', status: 429 }, false], [{ status: 403 }, false]]) {
+    const env = makeEnv({ options: { settings: { backupModel: 'spare' }, retryDelayMs: 1 },
+      scripts: [{ finish: { kind: 'error', failure } }, '{"action":"finish","summary":"ok"}'] })
+    try {
+      await approveTeam(env)
+      assert.deepEqual(env.model.requests.map(r => r.model), retry ? ['fake-vision', 'spare'] : ['fake-vision'])
+      assert.equal(env.engine.snapshot().phase, retry ? 'done' : 'error')
+    } finally { await env.engine.dispose() }
+  }
+})
