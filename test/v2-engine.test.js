@@ -2755,3 +2755,34 @@ test('local reviewer requires separate approval and only receives the read-only 
     } finally { await e.dispose() }
   }
 })
+
+test('a layout fault during inference invalidates the queued click and screen consent', async () => {
+  const env = makeEnv({ scripts: [async function* () {
+    env.perception.layoutError = new Error('changed')
+    yield { type: 'text-delta', text: '{"action":"click","x":10,"y":20}\n' }
+  }] })
+  try {
+    env.engine.startCommand('检查窗口')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().phase, 'error')
+    assert.equal(env.engine.getSettings().streamingConsent, false)
+    assert.equal(env.engine.snapshot().canResume, false)
+    assert.equal(env.helper.calls.some(c => c.cmd === 'click'), false)
+  } finally { await env.engine.dispose() }
+})
+
+test('direct capture layout failures revoke session consent before any model call', async () => {
+  const env = makeEnv({})
+  try {
+    env.perception.latest = async () => {
+      env.perception.layoutError = new Error('布局变化')
+      throw env.perception.layoutError
+    }
+    env.engine.startCommand('检查窗口')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().phase, 'error')
+    assert.equal(env.engine.getSettings().streamingConsent, false)
+    assert.equal(env.model.requests.length, 0)
+    assert.equal(env.engine.snapshot().canResume, false)
+  } finally { await env.engine.dispose() }
+})

@@ -2046,6 +2046,7 @@ while ($true) {
                 else {
                     Write-Reply @{
                         id = $id; ok = $true; changed = $false; generation = $gen;
+                        monitor = [DesktopPilotWatcher]::Monitor; displayKey = [DesktopPilotWatcher]::Layout;
                         width = $w; height = $h; cursor = @{ x = $cursor.X; y = $cursor.Y }
                     }
                 }

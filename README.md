@@ -10,13 +10,13 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.1.4/DesktopPilot-3.1.4-win-x64.exe"><strong>下载 3.1.4 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.1.4">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.1.5/DesktopPilot-3.1.5-win-x64.exe"><strong>下载 3.1.5 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.1.5">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v3.1.4 · 配置升级与本机诊断**　旧配置在保存时升级。检测到新版格式或 JSON 损坏时阻止覆盖。设置页新增本机配置摘要和手动更新指引，摘要不含地址参数、密钥或任务内容。
+**v3.1.5 · 显示器切换保护与回归验收**　即使画面静止或帧率调整中，也检查显示器身份和尺寸。布局异常后丢弃旧帧，须结束本次采集再重新开始。
 
 **Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。按 F9 可以停止任务。
 
@@ -26,10 +26,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.1.4 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.1.4) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.1.5 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.1.5) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-3.1.4-win-x64.exe'
+$file = 'DesktopPilot-3.1.5-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -39,7 +39,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.1.4/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.1.5/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -62,6 +62,19 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | 预览 | 只给下一步建议，不向桌面发送操作。 |
 | 后台操作 | 使用 Windows UI Automation 或窗口消息。部分控件无法操作，快捷键仍可能进入前台窗口。 |
 | 直接控制 | 使用真实鼠标和键盘，请全程监督。 |
+
+## 3.1 使用指南
+
+| 想做的事 | 从哪里开始 |
+| --- | --- |
+| 先看助手带路 | 选择「指引」，用文字或语音说明目标。按标记操作后手动确认，等待新画面复查。 |
+| 让另一模型核实结果 | 在设置里选择复核服务，填入视觉模型 ID，选择「精准」。本机接口必须先启动。 |
+| 复用常用目标 | 打开「任务历史」，选择内置模板，或把可复用的简单目标固定后载入草稿。 |
+| 在文档、浏览器或代码编辑器中操作 | 先切换到目标窗口。核对应用、选区和确认提示。识别依赖可见画面与系统控件信息。 |
+| 更换显示器或调整缩放 | 结束共享，选择目标屏幕并重新授权。检测到布局异常后，旧帧失效。 |
+| 检查安装 | 在设置中展开「更新与本机诊断」。对外反馈前先核对摘要，无需提供配置文件。 |
+
+单机真实模型小样本首测通过 7/8。独立版引擎的文件任务首次超时，复测通过。详见[双端验收范围与限制](VALIDATION.md)。
 
 ## 3.0 桌面协作
 
@@ -90,7 +103,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | 经济 | 简单操作与等待 | 尽量使用快速模型，连续等待且画面未变时停止重复推理 |
 | 精准 | 需要第二个模型检查结果 | 主模型提出完成后重新看屏，复核模型只能给出结果或询问用户 |
 
-**同一接口内分工。** 快速、复核、备用模型都要支持图片，沿用主模型的服务商、协议和凭据。精准策略要求复核模型 ID 与主模型、备用模型不同。不同 ID 也可能指向同一底层模型。备用模型仅处理部分临时故障，认证失败和明确的余额不足不会自动切换。确认看屏前请核对所有接收方。
+**模型分工与授权。** 各角色都需要支持看图。快速和备用模型沿用主模型接口。复核默认也使用该接口，可以另选本机服务，单独确认后才发送任务上下文和复核截图。精准策略要求复核模型 ID 与主模型、备用模型不同。不同 ID 也可能指向同一底层模型。备用模型仅处理部分临时故障，认证失败和明确的余额不足不会自动切换。确认看屏前请核对所有接收方。
 
 **仅本机接口。** 选择 Ollama 或 LM Studio 预设，获取模型列表，选择已安装的视觉模型，启用本机限制。默认使用回环地址上的兼容接口，不能自动转到其他服务商。插件须使用 Planner 和自定义接口，本机限制会停用插件语音输入。独立版的 Windows 本地听写仍可使用。本机服务是否转发数据取决于它自身的设置。
 
@@ -177,9 +190,9 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | 回看操作 | 打开「任务历史」查看动作时间线。能复用的简单目标可载入草稿，需手动启动。 |
 | 换一件事 | 默认发送新任务，不带上文。点「清除记忆」可清空当前对话。没有存入记忆的结果也能清除。 |
 
-**历史和记忆分开管理。** 历史保留最近 30 条，主要记录动作类别、时间和用量。默认只存在内存中。开启本地保存后，新记录以明文写入当前用户的配置目录，关闭时清除。时间线不保存截图、输入内容或模型回答。清除追问记忆不会删除单独保存的历史，反之亦然。
+**历史和记忆分开管理。** 历史最多保留 30 条（含最多 5 条固定模板），优先淘汰最早的未固定记录，主要记录动作类别、时间和用量。默认只存在内存中。开启本地保存后，新记录以明文写入当前用户的配置目录，关闭时清除。时间线不保存截图、输入内容或模型回答。清除追问记忆不会删除单独保存的历史，反之亦然。
 
-**追问会发送什么**　只有主动追问才会将最近三轮目标和回复摘要随新请求发送给同一模型。每段最多 360 个字符。摘要只保存在当前进程中。常见敏感字段会被过滤，仍请避免输入隐私信息。清除不会删除服务商的记录。
+**追问会发送什么**　只有主动追问才会将最近三轮目标和回复摘要随新请求发送给本次任务中经授权的模型。每段最多 360 个字符。摘要只保存在当前进程中。常见敏感字段会被过滤，仍请避免输入隐私信息。清除不会删除服务商的记录。
 
 **遇到失败时**　对明确没有派发的三类后台控件错误，助手最多调整两次。如果同一画面重复失败或写入结果不确定，它会停下来让你核实。
 
@@ -213,7 +226,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-3.1.4-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-3.1.5-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 
