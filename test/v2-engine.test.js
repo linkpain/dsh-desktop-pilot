@@ -2494,3 +2494,29 @@ test('first nonempty delta is timed per model request', async () => {
     assert.equal(env.engine.snapshot().summary, 'ok')
   } finally { await env.engine.dispose() }
 })
+
+test('precise routing withholds the primary answer and the reviewer cannot issue writes', async () => {
+  for (const write of [false, true]) {
+    const env = makeEnv({ options: { settings: { routeMode: 'precise', reviewModel: 'peer' } },
+      scripts: ['{"action":"finish","summary":"untrusted-primary"}',
+        write ? '{"action":"click","x":10,"y":20}' : '{"action":"finish","summary":"corrected"}'] })
+    try {
+      await approveTeam(env)
+      assert.deepEqual(env.model.requests.map(r => r.model), ['fake-vision', 'peer'])
+      assert.doesNotMatch(turnPrompt(env, 1), /untrusted-primary/)
+      assert.equal(env.helper.calls.some(c => c.cmd === 'click'), false)
+      assert.equal(env.engine.snapshot().phase, write ? 'error' : 'done')
+      if (!write) assert.equal(env.engine.snapshot().summary, 'corrected')
+    } finally { await env.engine.dispose() }
+  }
+})
+
+test('precise strategy fails closed on duplicate reviewer IDs before screen capture', async () => {
+  const env = makeEnv({ options: { settings: { routeMode: 'precise', reviewModel: 'fake-vision' } } })
+  try {
+    env.engine.startCommand('read')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().phase, 'error')
+    assert.equal(env.perception.calls.length, 0)
+  } finally { await env.engine.dispose() }
+})

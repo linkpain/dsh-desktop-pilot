@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.6.6'
+    const VERSION = '2.6.7'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -2634,7 +2634,7 @@ window.__ModuleLoader__.load({
           h('input', { className: 'dsh-dp-settings-input', maxLength: 256, value: draft.reviewModel || '', onChange: e => field('reviewModel', e.target.value) })),
         h('label', { className: 'dsh-dp-settings-field' }, h('span', { className: 'dsh-dp-settings-label' }, zh ? '快速视觉模型 ID（同服务商，可留空）' : 'Fast vision model ID (optional)'),
           h('input', { className: 'dsh-dp-settings-input', maxLength: 256, value: draft.fastModel || '', onChange: e => field('fastModel', e.target.value) })),
-        selectField('routeMode', zh ? '规划策略' : 'Planner strategy', ['standard', 'auto', 'fast', 'economy'], zh ? {'standard': '标准 · 主模型', 'auto': '自动 · 短查询优先快速模型', 'fast': '极速 · 首轮优先快速模型', 'economy': '经济 · 简单操作优先快速模型'} : {}),
+        selectField('routeMode', zh ? '规划策略' : 'Planner strategy', ['standard', 'auto', 'fast', 'economy', 'precise'], zh ? {'standard': '标准 · 主模型', 'auto': '自动 · 短查询优先快速模型', 'fast': '极速 · 首轮优先快速模型', 'economy': '经济 · 简单操作优先快速模型', 'precise': '精准 · 独立只读复核'} : {}),
         checkField('localOnly', zh ? '仅本机接口 · 插件关停语音输入' : 'Loopback only · disables plugin voice'),
         h('label', { className: 'dsh-dp-settings-field' }, h('span', { className: 'dsh-dp-settings-label' }, zh ? '备用视觉模型 ID（同服务商，可留空）' : 'Backup vision model ID (optional)'),
           h('input', { className: 'dsh-dp-settings-input', maxLength: 256, value: draft.backupModel || '', onChange: e => field('backupModel', e.target.value) })),
