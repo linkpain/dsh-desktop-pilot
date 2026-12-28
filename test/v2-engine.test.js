@@ -2459,3 +2459,17 @@ test('request and cost budgets stop before the next inference even without a usa
     } finally { await env.engine.dispose() }
   }
 })
+
+test('first nonempty delta is timed per model request', async () => {
+  const env = makeEnv({ scripts: [async function* () {
+    yield { type: 'text-delta', text: ' ' }
+    yield { type: 'text-delta', text: '{"action":"finish","summary":"ok"}' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }] })
+  try {
+    env.engine.startCommand('check')
+    await env.engine.activeRun.promise
+    assert.ok(Number.isInteger(env.engine.snapshot().firstDeltaMs))
+    assert.equal(env.engine.snapshot().summary, 'ok')
+  } finally { await env.engine.dispose() }
+})

@@ -574,3 +574,19 @@ test('one simulated hour of noisy PCM has bounded carry and exactly one onset an
     assert.equal(v.tail, null)
   }
 })
+
+test('fast dictation ends at 420 ms of silence without trimming speech', async () => {
+  const engine = createFakeEngine()
+  engine.getSettings = () => ({ routeMode: 'fast', brainMode: 'planner' })
+  const stt = createStreamingStt({ partials: false, finalText: () => 'check' })
+  const voice = createVoiceBus({ engine, stt })
+  const connection = {}
+  try {
+    await voice.handleClientEvent(connection, { type: 'voice.start', data: { mode: 'continuous' } })
+    voice.handleAudio(connection, frameFor(pcmChunk(100, 4000), 1))
+    voice.handleAudio(connection, frameFor(pcmChunk(410, 0), 2))
+    assert.equal(engine.commands.length, 0)
+    voice.handleAudio(connection, frameFor(pcmChunk(10, 0), 3))
+    await waitFor(() => engine.commands.length === 1)
+  } finally { await voice.dispose() }
+})
