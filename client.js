@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.5.8'
+    const VERSION = '2.6.0'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1927,6 +1927,7 @@ window.__ModuleLoader__.load({
               window.speechSynthesis && window.SpeechSynthesisUtterance && !confirm ? h('label', { className: 'dsh-dp-review dsh-dp-review-toggle' },
                 h('input', { type: 'checkbox', checked: announce, onChange: event => setAnnounce(event.target.checked) }),
                 h('span', null, zh ? '本机播报进度和结束状态（关麦时）' : 'Local progress announcements when mic is off')) : null,
+              state?.activeModel && running ? h('small', null, (zh ? '当前模型 · ' : 'Active model · ') + state.activeModel) : null,
               voiceReady && (reviewSupported || reviewFirst) && !confirm ? h('label', { className: 'dsh-dp-review dsh-dp-review-toggle' },
                 h('input', { type: 'checkbox', checked: reviewFirst, onChange: toggleReview,
                   disabled: voicePending || voiceMode === 'push-to-talk' }),
@@ -2624,6 +2625,8 @@ window.__ModuleLoader__.load({
               h('option', { key: item.id, value: item.id, label: item.name + ' · ' + imageLabel(item) }))),
             h('span', { className: 'dsh-dp-settings-hint', role: 'status' },
               draft.plannerModel ? imageLabel(selectedModel) : (zh ? '从列表选择或手动输入 ID' : 'Choose or type a model ID')))),
+        h('label', { className: 'dsh-dp-settings-field' }, h('span', { className: 'dsh-dp-settings-label' }, zh ? '只读复核模型 ID（同服务商，可留空）' : 'Review model ID (same provider, optional)'),
+          h('input', { className: 'dsh-dp-settings-input', maxLength: 256, value: draft.reviewModel || '', onChange: e => field('reviewModel', e.target.value) })),
         custom && checkField('plannerStream', zh ? '流式接收动作（SSE）' : 'Stream actions (SSE)',
           zh ? '只返回完整 JSON 的服务请关闭此项。' : 'Turn off for JSON-only servers.'),
         custom && h(React.Fragment, null,

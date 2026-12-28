@@ -2368,3 +2368,31 @@ test('duplicate recognition cannot cancel an interrupted run while its first cor
     assert.equal(engine.snapshot().canResume, true)
   } finally { gate.resolve(); await engine.dispose() }
 })
+
+async function approveTeam(env, command = '检查窗口') {
+  env.engine.startCommand(command)
+  const run = env.engine.activeRun
+  await waitFor(() => env.events.some(e => e.type === 'confirm.request'))
+  const consent = env.events.find(e => e.type === 'confirm.request').data
+  assert.equal(consent.kind, 'consent')
+  assert.equal(env.model.requests.length, 0)
+  env.engine.confirmAnswer(consent.id, true)
+  await run.promise
+  return consent
+}
+
+test('review role uses its own model only for the read-only post-action frame', async () => {
+  const env = makeEnv({
+    frames: [makeFrame(1), makeFrame(2, [5, 6, 7])],
+    options: { settings: { streamingConsent: true, reviewModel: 'review-A' } },
+    scripts: ['{"action":"click","x":10,"y":20}\n{"action":"finish","summary":"first"}', '{"action":"finish","summary":"checked"}'],
+  })
+  try {
+    const consent = await approveTeam(env)
+    assert.match(consent.question, /review-A/)
+    assert.deepEqual(env.model.requests.map(r => r.model), ['fake-vision', 'review-A'])
+    assert.equal(env.engine.snapshot().summary, 'checked')
+    env.engine.applySettings({ reviewModel: 'review-B' })
+    assert.equal(env.engine.snapshot().memoryCount, 0)
+  } finally { await env.engine.dispose() }
+})
