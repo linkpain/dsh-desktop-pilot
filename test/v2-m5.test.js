@@ -145,3 +145,20 @@ test('M5 risk classification requires confirmation for L3 and configured L2 acti
   assert.equal(isSensitiveApp('短信验证码'), true)
   assert.match(confirmationQuestion({ action: 'click', x: 10, y: 20 }, { reason: 'test' }), /10, 20/)
 })
+
+test('application-specific approvals survive disabling routine confirmations', () => {
+  for (const [process, name, action] of [
+    ['EXCEL.EXE', 'Cell', { action: 'type', text: 'a\t=1+1' }],
+    ['WINWORD', '启用内容', { action: 'click' }],
+    ['powerpnt', '', { action: 'key', keys: 'Alt+F8' }],
+    ['msedge', '允许访问', { action: 'click' }],
+    ['chrome', '', { action: 'key', keys: 'Ctrl+W' }],
+    ['Code', 'Terminal', { action: 'type', text: 'test' }],
+    ['devenv', '', { action: 'key', keys: 'F5' }],
+  ]) {
+    const risk = riskForAction(action, { uiInfo: { window: { process }, element: { name } } })
+    assert.equal(risk.level, 3, process)
+    assert.equal(risk.requiresConfirmation, true)
+  }
+  assert.equal(riskForAction({ action: 'click' }, { uiInfo: { window: { process: 'excel' }, element: { name: 'A1' } } }).level, 2)
+})

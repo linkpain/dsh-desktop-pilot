@@ -1812,6 +1812,13 @@ function Get-AppId($Window) {
         'explorer' { if ($Window.className -eq 'CabinetWClass') { return 'explorer' } }
         'chrome' { return 'chrome' }
         'msedge' { return 'edge' }
+        # Observation only. Do not add these to the launch allowlist.
+        'excel' { return 'sheet' }
+        'winword' { return 'document' }
+        'powerpnt' { return 'slides' }
+        'code' { return 'editor' }
+        'devenv' { return 'editor' }
+        'cursor' { return 'editor' }
         'mspaint' { return 'paint' }
         'ApplicationFrameHost' { if ([DesktopPilotNative]::HostedCalculator($Window.hwnd)) { return 'calculator' } }
         'CalculatorApp' { return 'calculator' }
