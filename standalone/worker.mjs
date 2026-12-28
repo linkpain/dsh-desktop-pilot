@@ -5,13 +5,14 @@ import { createInterface } from 'node:readline'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createV2Engine } from '../lib/v2/engine.js'
-import { credentialName, endpointOf, probeCompatible } from '../lib/v2/compatible.js'
+import { loopback, credentialName, endpointOf, probeCompatible } from '../lib/v2/compatible.js'
 import { validGeminiModel } from '../lib/v2/model-protocols.js'
 import { listCompatibleModels } from '../lib/v2/model-catalog.js'
 import { plannerModel } from '../lib/v2/dsh-models.js'
 
 export function configuration(input) {
   const { protocol, endpoint, model, mode, stream, monitor = 0 } = input
+  if (input.localOnly && !loopback(endpoint)) throw Error('请选择本机接口')
   if (!Number.isInteger(monitor) || monitor < 0 || monitor > 7) throw Error('请选择可用显示器')
   if (!['dry-run', 'guide', 'background', 'drive'].includes(mode)) throw Error('请选择操作模式')
   if (!protocol || typeof model !== 'string' || !model.trim() || model.length > 256 ||
@@ -24,6 +25,7 @@ export function configuration(input) {
     reviewModel: input.reviewModel ?? '',
     fastModel: input.fastModel ?? '',
     routeMode: input.routeMode ?? 'standard',
+    localOnly: input.localOnly ?? false,
     plannerStream: stream === true, mode, monitor, controlHints: true,
     confirmSideEffects: true, streamingConsent: false, physicalInputInterrupt: true, emergencyKey: 'F9',
   }
@@ -93,6 +95,7 @@ export function makeSession(send, options = {}) {
         const settings = type === 'models' ? null : configuration(input)
         const selection = settings ? plannerModel(ctx, settings)
           : { protocol: input.protocol, endpoint: endpointOf(input.endpoint, input.protocol) }
+        if (input.localOnly && !loopback(selection?.endpoint)) throw Error('请选择本机接口')
         if (!selection?.endpoint) throw Error('请检查接口配置')
         ref = credentialName(selection.endpoint, selection.protocol)
         const key = String(input.key || '').trim()
