@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '2.5.6'
+    const VERSION = '2.5.7'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -557,6 +557,14 @@ window.__ModuleLoader__.load({
     }
 
     // Reject only a near-copy of recent playback. Keep mixed speech for barge-in.
+    function progressCue(phase, step, zh) {
+      if (phase === 'done') return zh ? '任务已结束，请查看结果。' : 'Task finished. Check the result.'
+      if (phase === 'error') return zh ? '任务出错，请查看提示。' : 'Task failed. Check the message.'
+      if (phase === 'thinking' && Number.isInteger(step) && step > 0 && step % 3 === 0)
+        return zh ? '已执行 ' + step + ' 步，正在检查。' : step + ' steps taken. Checking progress.'
+      return ''
+    }
+
     function playbackEcho(input, rate, player) {
       if (!player?.reference?.length || input.length < 128) return false
       const now = player.context.currentTime
@@ -857,6 +865,13 @@ window.__ModuleLoader__.load({
       const [preview, setPreview] = useState(null)
       const previewSeq = useRef(0)
       const [clientError, setClientError] = useState('')
+      const [announce, setAnnounce] = useState(false)
+      const narration = useRef({ id: null, last: '', current: null })
+      function stopNarration() {
+        if (!narration.current.current) return
+        narration.current.current = null
+        window.speechSynthesis?.cancel()
+      }
       const [voiceMode, setVoiceMode] = useState(null)
       const [signalHint, setSignalHint] = useState('')
       const [muted, setMuted] = useState(false)
@@ -1024,6 +1039,38 @@ window.__ModuleLoader__.load({
       const voiceReady = voiceAvailable && wsConnected
       const recognizing = Boolean(voiceInfo?.recognizing || voiceInfo?.speech || voicePending)
       const reviewBeforeResume = paused && (recognizing || Boolean(speechEdit?.text))
+      useEffect(() => {
+        const tracker = narration.current
+        const id = state?.runId
+        if (!announce || !id || voiceMode || voicePending || voiceRef.current || voicePendingRef.current ||
+            confirm || status?.realtime?.active || paused || phase === 'stopped') {
+          stopNarration()
+          tracker.id = null
+          return
+        }
+        if (id !== tracker.id) {
+          stopNarration()
+          if (!running) return
+          tracker.id = id
+          tracker.last = ''
+        }
+        const cue = progressCue(phase, state.step, zh)
+        if (!cue || cue === tracker.last) return
+        tracker.last = cue
+        try {
+          const synth = window.speechSynthesis
+          const voice = synth.getVoices().find(v => v.localService && (zh ? /^zh[-_]CN/i : /^en/i).test(v.lang))
+          if (!voice) { setAnnounce(false); setClientError(zh ? '未找到本机播报音色' : 'Local voice unavailable'); return }
+          stopNarration()
+          if (synth.pending || synth.speaking) return
+          const line = new window.SpeechSynthesisUtterance(cue)
+          line.voice = voice
+          line.lang = voice.lang
+          line.onend = line.onerror = () => { if (tracker.current === line) tracker.current = null }
+          tracker.current = line
+          synth.speak(line)
+        } catch { setAnnounce(false) }
+      }, [announce, state?.runId, state?.step, phase, voiceMode, voicePending, confirm, status?.realtime?.active, zh])
       const reviewSupported = Boolean(voiceInfo?.supportsReview && !voiceInfo.native)
       const textOnly = !voiceReady && !voiceMode && !voicePending
       const historyCenter = useTaskHistory({
@@ -1075,6 +1122,7 @@ window.__ModuleLoader__.load({
         void tick()
         return () => {
           cancelled = true
+          stopNarration()
           aliveRef.current = false
           if (timer) clearTimeout(timer)
           pttHeldRef.current = false
@@ -1394,6 +1442,7 @@ window.__ModuleLoader__.load({
         }
         if (voiceRef.current || voicePendingRef.current) return
         const request = {}
+        stopNarration()
         voicePendingRef.current = request
         setVoicePending(true)
         setClientError('')
@@ -1828,6 +1877,9 @@ window.__ModuleLoader__.load({
                 }, h('option', { value: 'ui' }, zh ? '跟随界面' : 'Interface language'),
                 h('option', { value: 'zh' }, '中文'), h('option', { value: 'en' }, 'English')),
                 voiceMode ? h('small', null, zh ? '关麦后可切换' : 'Stop mic to change') : null) : null,
+              window.speechSynthesis && window.SpeechSynthesisUtterance && !confirm ? h('label', { className: 'dsh-dp-review dsh-dp-review-toggle' },
+                h('input', { type: 'checkbox', checked: announce, onChange: event => setAnnounce(event.target.checked) }),
+                h('span', null, zh ? '本机播报进度和结束状态（关麦时）' : 'Local progress announcements when mic is off')) : null,
               voiceReady && (reviewSupported || reviewFirst) && !confirm ? h('label', { className: 'dsh-dp-review dsh-dp-review-toggle' },
                 h('input', { type: 'checkbox', checked: reviewFirst, onChange: toggleReview,
                   disabled: voicePending || voiceMode === 'push-to-talk' }),

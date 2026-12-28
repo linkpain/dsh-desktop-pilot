@@ -590,6 +590,23 @@ sealed class Pilot {
         if(running) End(msg);
         else { Label("Result").Text=msg;Notice(msg); }
     }
+    string lastCue;
+    static string ProgressCue(string phase, int steps) {
+        if(phase=="done")return "任务已结束，请查看结果。";
+        if(phase=="error")return "任务出错，请查看提示。";
+        if(phase=="thinking" && steps>0 && steps%3==0)return "已执行 "+steps+" 步，正在检查。";
+        return "";
+    }
+    void Announce(Msg m) {
+        int step;
+        Int32.TryParse(Value(m,"step"),out step);
+        string cue=ProgressCue(Value(m,"phase"),step);
+        string id=Value(m,"runId")+":"+cue;
+        if(cue=="" || lastCue==id || Capturing || speech.Speaking || paused || quitting || questionId!=null ||
+           Find<CheckBox>("AutoSpeak").IsChecked!=true)return;
+        lastCue=id;
+        speech.Speak(cue);
+    }
     void Receive(Msg m) {
         string message=Value(m,"message");
         switch(Value(m,"type")) {
@@ -682,14 +699,17 @@ sealed class Pilot {
                         message+="  上轮对话已保留，检查要求后可重新追问。";
                         Find<CheckBox>("Follow").IsChecked=true;
                     } else if(memoryId!=null){TBox("Goal").Clear();Find<CheckBox>("Staged").IsChecked=false;}
+                    bool quiet=Capturing || questionId!=null;
                     End(message);
-                }
+                    if(!quiet)Announce(m);
+                } else if(!paused)Announce(m);
+                else speech.Interrupt();
                 break;
         }
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.6  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 2.5.7  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -710,6 +730,7 @@ sealed class Pilot {
         speechTimeout.Tick+=delegate {
             if(CurrentSpeech && speechSerial!=0)VoiceProblem("听写超时，麦克风已关。请核对当前任务，可重试听写。");
         };
+        Find<CheckBox>("AutoSpeak").Unchecked+=delegate{speech.Interrupt();};
         B("InterruptSpeech").Click+=delegate{InterruptSpeech();};
         foreach(string name in new[]{"TaskMic","HomeMic"}) B(name).Click+=delegate{ToggleMic();};
         foreach(string name in new[]{"TaskSpeak","HomeSpeak"}) B(name).Click+=delegate{ToggleRead();};
@@ -923,6 +944,8 @@ sealed class Pilot {
         return code;
     }
     void TestVoiceControls(System.Collections.Generic.List<Msg> sent) {
+        if(ProgressCue("paused",3)!="" || ProgressCue("thinking",2)!="" || ProgressCue("thinking",3)=="" ||
+           ProgressCue("done",1)=="" || Find<CheckBox>("AutoSpeak").IsChecked==true)throw new Exception("Progress cue guard");
         // Mock devices and a recording transport only. Exercise actual UI handlers
         // without opening audio endpoints or starting a model or desktop task.
         Func<Msg> last=()=>sent[sent.Count-1];
