@@ -737,7 +737,7 @@ export function apply(ctx, options = {}) {
           if (engine.changingCredentials) throw httpError(409, '请等待密钥更新完成')
           const previous = engine.getSettings()
           const proposed = normalizeSettings(patch, previous)
-          for (const key of ['plannerProvider', 'plannerModel', 'reviewModel', 'fastModel']) {
+          for (const key of ['plannerProvider', 'plannerModel', 'reviewModel', 'fastModel', 'backupModel']) {
             if (key in patch && (typeof patch[key] !== 'string' || patch[key].trim().length > 256)) {
               throw httpError(400, '服务商和模型 ID 必须为不超过 256 个字符的文本')
             }
@@ -753,7 +753,7 @@ export function apply(ctx, options = {}) {
           }
           if (proposed.localOnly && (!custom || !loopback(proposed.plannerEndpoint) || proposed.brainMode !== 'planner'))
             throw httpError(400, '本机模式需要 Planner 和本机自定义接口，例如 http://127.0.0.1:11434/v1')
-          if (proposed.localOnly !== previous.localOnly && (voice.status().listening || realtime.status().active))
+          if (proposed.localOnly !== previous.localOnly && (voice.status().sessionSeq != null || realtime.status().active))
             throw httpError(409, '请先结束语音会话再切换本机模式')
           if (!proposed.plannerFollowDefault && ((!custom && !proposed.plannerProvider) || !proposed.plannerModel)) {
             throw httpError(400, '请填写服务商和模型 ID，或选择跟随 DSH 默认模型')
@@ -768,6 +768,7 @@ export function apply(ctx, options = {}) {
             proposed.fastModel !== previous.fastModel ||
             proposed.routeMode !== previous.routeMode ||
             proposed.localOnly !== previous.localOnly ||
+            proposed.backupModel !== previous.backupModel ||
             proposed.plannerStream !== previous.plannerStream ||
             proposed.plannerFollowDefault !== previous.plannerFollowDefault ||
             proposed.plannerProtocol !== previous.plannerProtocol ||
