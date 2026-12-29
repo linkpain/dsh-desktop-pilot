@@ -10,13 +10,13 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.2.3/DesktopPilot-3.2.3-win-x64.exe"><strong>下载 3.2.3 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.2.3">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.2.4/DesktopPilot-3.2.4-win-x64.exe"><strong>下载 3.2.4 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.2.4">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v3.2.3 · 插话时预览修改意图**　任务被语音打断后，流式识别可提示替换、补充、交接等意图。仅完整转写生成修改草稿，过期片段不能改变任务，也不能代替审批。
+**v3.2.4 · 扩展应用识别与多窗口选择**　新增 Excel、Word、PowerPoint 与 VS Code 的受控启动和切换。任务中要明确点名并手动授权。多个候选时暂停，等用户选定窗口再继续。
 
 **Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。按 F9 可以停止任务。
 
@@ -26,10 +26,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.2.3 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.2.3) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.2.4 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.2.4) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-3.2.3-win-x64.exe'
+$file = 'DesktopPilot-3.2.4-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -39,7 +39,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.2.3/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.2.4/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -205,7 +205,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 ## 跨应用操作
 
 - **一句话跨应用。** 例如「读出记事本里的票号，切换到文件资源管理器，选中同名文本文件，告诉我选中了哪一个。不要打开文件。」先让记事本和目标目录可见。模型可以传递简短编号，切换后重新看屏。
-- **点名目标应用。** 支持记事本、文件资源管理器、Chrome、Edge、计算器和画图。可以启动或切到已有窗口，无法确定前台、发现多个候选或窗口在共享屏外时会请你介入。Windows 可能限制后台程序切前台。模型不能指定可执行文件路径或启动参数。
+- **点名目标应用。** 支持记事本、文件资源管理器、Chrome、Edge、计算器、画图、Excel、Word、PowerPoint 和 VS Code。后四项须单独确认，可识别标准机器级安装或 Program Files 中注册的 App Paths。可以启动或切到已有窗口，无法确定前台、发现多个候选或窗口在共享屏外时会请你介入。Windows 可能限制后台程序切前台。模型不能指定可执行文件路径或启动参数。
 - **复杂网页与缩放。** 增加嵌套列表、弹窗和页面变化检查。屏幕布局或缩放变化使旧坐标失效。双屏混合 DPI 尚待实机验证。
 
 选定支持后台输入的控件后，无需等光标移动就能继续。程序会检查弹窗身份和目标控件，避免点击背后的页面。后台输入会替换目标框里的完整内容。遇到结果不明的写入，程序会停下请你检查。已确认执行后发生临时断线时，程序优先复核新画面，避免重复提交。
@@ -226,7 +226,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-3.2.3-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-3.2.4-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 

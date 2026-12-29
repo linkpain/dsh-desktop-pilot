@@ -2837,3 +2837,27 @@ test('partial speech previews a revision only for the interrupted task and expir
     assert.equal(e.snapshot().canResume, true)
   } finally { await e.dispose() }
 })
+
+test('new Office and editor IDs require explicit consent and ambiguous choices pause', async () => {
+  const { requestedApps } = await import('../lib/protocol.js')
+  assert.deepEqual(requestedApps('打开 Excel、Word、PPT、VS Code'), ['sheet', 'document', 'slides', 'vscode'])
+  assert.deepEqual(requestedApps('password excellent'), [])
+  for (const yes of [true, false]) {
+    const env = makeEnv({ frames: [{ ...makeFrame(1), foregroundHwnd: 30 }],
+      scripts: ['{"action":"switch_app","app":"sheet"}'],
+      helperHandler(cmd) {
+        if (cmd === 'window.current') return { ok: true, hwnd: 30 }
+        if (cmd === 'app.activate') return { ok: false, error: 'APP_AMBIGUOUS' }
+      } })
+    try {
+      env.engine.startCommand('切换到 Excel')
+      const run = env.engine.activeRun
+      await waitFor(() => env.engine.snapshot().confirm?.kind === 'confirm')
+      assert.match(env.engine.snapshot().confirm.question, /Excel/)
+      env.engine.confirmAnswer(env.engine.snapshot().confirm.id, yes)
+      await run.promise
+      assert.equal(env.engine.snapshot().canResume, yes)
+      assert.equal(env.helper.calls.filter(c => c.cmd === 'app.activate').length, Number(yes))
+    } finally { await env.engine.dispose() }
+  }
+})
