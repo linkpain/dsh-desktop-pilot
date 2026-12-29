@@ -3515,3 +3515,30 @@ test('guide takeover only reopens consent for the unchanged window and never aft
     }finally{await env.engine.dispose()}
   }
 })
+
+test('a new view or window after a click requires a fresh target before typing',async()=>{
+  for (const app of ['chrome','edge','document','sheet','slides','vscode']) {
+    for (const change of ['view','window']) {
+      const first = { app, foregroundHwnd:33, browserView:'PRIVATE-VIEW' }
+      const next = change === 'view' ? {...first,browserView:'other'} : {...first,foregroundHwnd:34}
+      let scope = first
+      const env = makeEnv({
+        frames:[{...makeFrame(1),...first},{...makeFrame(2,[7]),...next}],
+        scripts:['{"action":"click","x":42,"y":43}','{"action":"type","text":"test"}'],
+        helperHandler(cmd){
+          if(cmd==='window.current') return {ok:true,hwnd:scope.foregroundHwnd,browserView:scope.browserView}
+          if(cmd==='click') scope = next
+        },
+      })
+      try {
+        env.engine.startCommand('选择输入框填写测试内容')
+        await env.engine.activeRun.promise
+        assert.equal(clicked(env).length,1)
+        assert.equal(env.model.requests.length,2)
+        assert.equal(env.helper.calls.some(c=>c.cmd==='type'),false)
+        assert.doesNotMatch(JSON.stringify(env.model.requests),/PRIVATE-VIEW/)
+        assert.match(env.engine.snapshot().message,/旧焦点输入/)
+      } finally {await env.engine.dispose()}
+    }
+  }
+})

@@ -1356,7 +1356,8 @@ function Get-UiInfo {
 # Keep the title local. Only an opaque, short-lived observation ID crosses IPC.
 $script:browserView = $null
 function Get-BrowserView($win) {
-    if ($win.process -notin @('chrome','msedge')) { $script:browserView=$null; return $null }
+    # Reuse the opaque view field for document windows. Titles stay in this process.
+    if ($win.process -notin @('chrome','msedge','excel','winword','powerpnt','code')) { $script:browserView=$null; return $null }
     if (-not $script:browserView -or $script:browserView.hwnd -ne $win.hwnd -or
         $script:browserView.title -cne $win.title) {
         $script:browserView = @{ hwnd=$win.hwnd; title=$win.title; token=[guid]::NewGuid().ToString('N') }
