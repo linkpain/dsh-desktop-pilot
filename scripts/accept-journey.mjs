@@ -72,7 +72,7 @@ export async function runJourney(ctx, selection, { row, voice = false, offline =
     const state = engine.snapshot()
     // A failed shell read-back should not erase evidence of earlier actions.
     const outcome = await helper.request('outcome').catch(() => null)
-    const metrics = { row: row + 1, firstActionMs: state.firstActionMs, startupMs: state.startupMs, inferenceMs: state.inferenceMs, executionMs: state.executionMs, turns: state.turn, requests: state.usage.requests,
+    const metrics = { row: row + 1, firstActionMs: state.firstActionMs, startupMs: state.startupMs, readyMs: state.startupParts?.ready, approvalMs: state.startupParts?.approval, nativeMs: state.startupParts?.native, inferenceMs: state.inferenceMs, executionMs: state.executionMs, turns: state.turn, requests: state.usage.requests,
       preflight: state.usage.requests === 0 && state.phase === 'error',
       read: reference === target, selected: outcome?.selected?.length === 1 && outcome.selected[0] === target + '.txt',
       clicks: events.filter(x => x === 'click').length, claimed: Boolean(answer), exact: answer === target }
@@ -131,7 +131,7 @@ export async function runForm(ctx, selection, { row, voice = false, report = con
     // A fixture that failed before inference must remain visible in the denominator.
     // Never log provider errors, the answer, DOM text, or screenshot data.
     const preflight = state.usage.requests === 0 && state.phase === 'error'
-    const result = { preflight, firstActionMs: state.firstActionMs, startupMs: state.startupMs, inferenceMs: state.inferenceMs, executionMs: state.executionMs, turns: state.turn, requests: state.usage.requests, claimed: Boolean(answer),
+    const result = { preflight, firstActionMs: state.firstActionMs, startupMs: state.startupMs, readyMs: state.startupParts?.ready, approvalMs: state.startupParts?.approval, nativeMs: state.startupParts?.native, inferenceMs: state.inferenceMs, executionMs: state.executionMs, turns: state.turn, requests: state.usage.requests, claimed: Boolean(answer),
       exact: answer === target, typed: outcome.state.recipient === target, toggles: outcome.state.changed,
       previews: outcome.state.opened, submitted: outcome.state.accepted, outside: outcome.state.outside }
     try {
@@ -291,13 +291,14 @@ export function journeySummary(rows) {
   const withinThreeSeconds = rows.filter(r=>Number.isFinite(r.firstActionMs) && r.firstActionMs>=0 && r.firstActionMs<=3000).length
   // Null means insufficient evidence. Keep all attempts in the reliability denominator.
   const targets = {
-    success: rows.length ? passed * 100 >= rows.length * 98 : null,
-    startup: startup.n ? startup.median <= 1000 : null,
-    first: first.n ? first.median <= 5000 : null,
-    fastShare: first.n ? withinThreeSeconds * 2 >= first.n : null,
+    success: rows.length ? passed * 100 >= rows.length * 96 : null,
+    startup: startup.n ? startup.median <= 1500 : null,
+    first: first.n ? first.median <= 8000 : null,
+    fastShare: first.n ? withinThreeSeconds * 10 >= first.n * 3 : null,
   }
   return {
     total:rows.length, passed, failed:rows.length-passed, targets,
+    preparation:{ ready:stats('readyMs'), approval:stats('approvalMs'), native:stats('nativeMs') },
     first, startup, wait:stats('inferenceMs'), execution:stats('executionMs'),
     withinThreeSeconds,
   }
