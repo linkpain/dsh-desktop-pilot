@@ -206,13 +206,17 @@ sealed class Pilot {
         var panel=new StackPanel { Margin=new Thickness(20) };
         var dialog=new Window { Owner=main, Title="OpenAI Realtime · 语音模式", Width=440, SizeToContent=SizeToContent.Height,
             WindowStartupLocation=WindowStartupLocation.CenterOwner, Content=panel };
-        panel.Children.Add(new TextBlock { TextWrapping=TextWrapping.Wrap,Text="连接后立即向 api.openai.com 发送麦克风音频，最长两分钟，可能计费。使用耳机避免回声。回复由本机朗读。默认只追加听写草稿，不共享屏幕或执行任务。\n\n模型 ID 与临时 API Key（不保存）" });
+        panel.Children.Add(new TextBlock { TextWrapping=TextWrapping.Wrap,Text="连接后立即向 api.openai.com 发送麦克风音频，听写最长两分钟，可能计费。使用耳机避免回声。回复由本机朗读。默认只追加听写草稿，不共享屏幕或执行任务。\n\n模型 ID 与临时 API Key（不保存）" });
         var model=new TextBox {Text="gpt-realtime-2.1", Margin=new Thickness(0,10,0,6)};
         var key=new PasswordBox {MaxLength=512, Padding=new Thickness(6)};
         panel.Children.Add(model);panel.Children.Add(key);
         var desktop=new CheckBox { Content="本次改为实时桌面控制（后台模式）",Margin=new Thickness(0,12,0,6) };
         panel.Children.Add(desktop);
-        panel.Children.Add(new TextBlock {TextWrapping=TextWrapping.Wrap,Text="勾选后向 OpenAI 持续发送麦克风和所选屏幕 "+(Combo("Display").SelectedIndex+1)+" 的画面，切换窗口仍共享，允许后台点击、滚动和输入。仅在专用窗口使用，隐私内容请先关闭。最长两分钟，F9 或停止结束共享。"});
+        var length=new ComboBox {ItemsSource=new string[]{"实时桌面 2 分钟","实时桌面 5 分钟","实时桌面 10 分钟"},SelectedIndex=0,IsEnabled=false};
+        desktop.Checked+=delegate{length.IsEnabled=true;};
+        desktop.Unchecked+=delegate{length.IsEnabled=false;length.SelectedIndex=0;};
+        panel.Children.Add(length);
+        panel.Children.Add(new TextBlock {TextWrapping=TextWrapping.Wrap,Text="勾选后向 OpenAI 持续发送麦克风和所选屏幕 "+(Combo("Display").SelectedIndex+1)+" 的画面，切换窗口仍共享，允许后台点击、滚动和输入。仅在专用窗口使用，隐私内容请先关闭。按所选时长共享，最长十分钟，F9 或停止结束共享。"});
         var ok=new Button {Content="同意并开启云端语音", Margin=new Thickness(0,14,0,4), Padding=new Thickness(8)};
         ok.Click+=delegate{dialog.DialogResult=true;};
         panel.Children.Add(ok);
@@ -240,8 +244,9 @@ sealed class Pilot {
         B("Live").Content="停止云端语音";
         B("Live").Background=ColorOf("#FFD5DB");
         Label("HomeSpeechHint").Text="连接中，连接成功后将开麦…";
-        liveDeadline=DateTime.UtcNow.AddSeconds(120);
-        Send(new {type="cloud.open",serial=liveSerial,consent=true,desktop=liveDesktop,desktopConsent=liveDesktop,monitor=monitor,displayKey=displayKey,localOnly=false,key=key.Password,model=model.Text.Trim()});
+        int minutes=liveDesktop && length.SelectedIndex==2?10:liveDesktop && length.SelectedIndex==1?5:2;
+        liveDeadline=DateTime.UtcNow.AddMinutes(minutes);
+        Send(new {type="cloud.open",serial=liveSerial,consent=true,desktop=liveDesktop,desktopConsent=liveDesktop,minutes=minutes,monitor=monitor,displayKey=displayKey,localOnly=false,key=key.Password,model=model.Text.Trim()});
         key.Clear();
         if(liveSerial!=0)livePoll.Start();
     }
@@ -254,7 +259,7 @@ sealed class Pilot {
                 End(kind=="error"?"实时桌面连接异常，已停止共享。":"实时共享已结束。");return;
             }
             if(kind=="interrupt")speech.Interrupt();
-            if(kind=="heard" || kind=="reply")Label("State").Text=text;
+            if(kind=="heard" || kind=="reply" || kind=="notice")Label("State").Text=text;
             if(kind=="reply")speech.Speak(text);
             if(kind=="ready" && liveMic==null){
                 liveMic=new LiveMic();
@@ -537,7 +542,7 @@ sealed class Pilot {
         B("Models").Background = ColorOf(settings ? "#28446F" : "Transparent");
         if (settings) {
             loading=true;
-            TBox("Report").Text="Desktop Pilot 3.6.6 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
+            TBox("Report").Text="Desktop Pilot 3.6.7 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
                 "protocol="+profile.Protocol+" · localOnly="+profile.LocalOnly+" · review="+!String.IsNullOrEmpty(profile.ReviewModel))+
                 "\nhttps://github.com/linkpain/dsh-desktop-pilot/releases";
             Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
@@ -946,7 +951,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.6.6  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.6.7  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

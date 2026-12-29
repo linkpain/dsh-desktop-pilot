@@ -85,13 +85,15 @@ export function makeSession(send, options = {}) {
   // Dictation stays voice-only. Desktop sessions require a separate, per-session grant.
   let live, closingVoice = Promise.resolve()
   function openDesktop(input) {
-    const { serial, monitor, displayKey } = input
+    const { serial, monitor, displayKey, minutes = 2 } = input
+    if (![2,5,10].includes(minutes)) throw Error('请重新确认会话时长')
     if (input.desktopConsent !== true || !Number.isInteger(monitor) || monitor<0 || monitor>7 ||
         typeof displayKey !== 'string' || !displayKey || displayKey.length>1024) throw Error('请重新确认共享显示器')
     engine.applySettings({mode:'background',monitor,physicalInputInterrupt:true,confirmSideEffects:true,streamingConsent:false})
     const current = { serial, desktop:true, ready:false, heard:false }
     const relay = (kind,text) => { if(live===current) emit({type:'cloud',serial,kind,text}) }
     const bridge = Object.create(engine)
+    bridge.getSettings = () => ({ ...engine.getSettings(), sessionLimitMinutes: minutes })
     bridge.ensureStreamingConsent = async signal => live===current && !signal.aborted && input.desktopConsent === true
     bridge.confirmAction = (action, context) => {
       if (!current.ready || live!==current || !current.heard || !context.foregroundHwnd ||
@@ -100,6 +102,7 @@ export function makeSession(send, options = {}) {
     }
     bridge.publish = (kind,data) => {
       if(live!==current) return
+      if(kind==='realtime.notice') relay('notice',data.message)
       if(kind==='voice.bargein'){ current.heard=false; relay('interrupt') }
       if(kind==='transcript.final' && data.text?.trim()){ current.heard=true; relay('heard',data.text.slice(0,180)) }
       if(kind==='realtime.output' && data.final) relay('reply',data.text.slice(0,500))
@@ -116,7 +119,7 @@ export function makeSession(send, options = {}) {
     })
     current.provider = { close:()=>service.stop(), sendAudio:pcm=>service.sendAudio(pcm) }
     live=current
-    current.timer=setTimeout(()=>{if(live===current)disconnectVoice('timeout')},120000)
+    current.timer=setTimeout(()=>{if(live===current)disconnectVoice('timeout')},minutes*60000)
     return service.start(serial).then(()=>{
       if (live===current && service.connected) { current.ready=true;relay('ready') }
     }).catch(()=>{if(live===current)disconnectVoice('error')})

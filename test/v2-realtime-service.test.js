@@ -817,7 +817,9 @@ test('exact spoken emergency command ends the live session before any tool dispa
     await service.start()
     provider.emit({type:'input-transcript',text:'不要停止共享',final:false})
     assert.equal(service.connected,true)
+    engine.activeRun = {id:1}
     provider.emit({type:'input-transcript',text:'紧急停止',final:true})
+    assert.equal(engine.lastStopReason,'user')
     await waitFor(()=>engine.events('realtime.stopped').some(e=>e.data.reason==='voice-stop'))
     assert.equal(engine.actions.length,0)
     assert.equal(service.connected,false)

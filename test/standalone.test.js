@@ -364,7 +364,9 @@ test('live desktop requires distinct consent and a spoken turn, binds display, c
   try{
     await session.receive(request)
     assert.equal(provider,undefined)
-    await session.receive({...request,desktopConsent:true})
+    await session.receive({...request,desktopConsent:true,minutes:60})
+    assert.equal(provider,undefined)
+    await session.receive({...request,desktopConsent:true,minutes:5})
     assert.equal(key,'display')
     assert.deepEqual(provider.config.tools.map(t=>t.name),['act','say'])
     assert.equal(captures,1)
