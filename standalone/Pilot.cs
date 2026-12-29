@@ -351,8 +351,6 @@ sealed class Pilot {
            (running && !CurrentSpeech) || String.IsNullOrWhiteSpace(text))return;
         if(CurrentSpeech && speechSerial>0) {
             if(text.Length<=2000)sendVoice(new {type="speech.partial",runId=speechRun,serial=speechSerial,text=text});
-            var region=System.Text.RegularExpressions.Regex.Match(text.Trim(),@"^(?:请)?(?:先)?标出(?:屏幕)?(左上角|右上角|左下角|右下角|中央|中心)");
-            if(region.Success)sendVoice(new {type="speech.marker",runId=speechRun,serial=speechSerial,region=region.Groups[1].Value});
         }
         string preview=text.Trim().Replace('\r',' ').Replace('\n',' ');
         if(preview.Length>48)preview=preview.Substring(0,Char.IsHighSurrogate(preview[47])?47:48)+"…";
@@ -488,7 +486,7 @@ sealed class Pilot {
         B("Models").Background = ColorOf(settings ? "#28446F" : "Transparent");
         if (settings) {
             loading=true;
-            TBox("Report").Text="Desktop Pilot 3.3.3 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
+            TBox("Report").Text="Desktop Pilot 3.3.4 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
                 "protocol="+profile.Protocol+" · localOnly="+profile.LocalOnly+" · review="+!String.IsNullOrEmpty(profile.ReviewModel))+
                 "\nhttps://github.com/linkpain/dsh-desktop-pilot/releases";
             Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
@@ -895,7 +893,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.3.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.3.4  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

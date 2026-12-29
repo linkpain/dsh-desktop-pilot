@@ -201,6 +201,7 @@ export function makeSession(send, options = {}) {
       }
       case 'speech.partial':
         if (speech && !speech.used && input.runId === speech.runId && input.serial === speech.serial) {
+          engine.speechMarker(input.text, speech.token)
           const cue = engine.speechPreview(speech.token, input.text)
           if (cue) emit({ type: 'speech.cue', runId: speech.runId, serial: speech.serial, cue })
         }
