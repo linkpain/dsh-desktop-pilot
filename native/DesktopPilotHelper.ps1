@@ -1237,6 +1237,20 @@ public static class DesktopPilotOverlay
 [DesktopPilotNative]::SetProcessDPIAware() | Out-Null
 [DesktopPilot.Display]::PhysicalPixels() | Out-Null
 
+function Set-PilotPrivacy($config) {
+    $apps = @()
+    if ($config.PSObject.Properties.Name -contains 'apps') {
+        foreach ($app in @($config.apps)) {
+            $text = [string]$app
+            if (-not [string]::IsNullOrWhiteSpace($text)) { $apps += $text }
+        }
+    }
+    $script:sensitiveApps = $apps
+    if ($config.PSObject.Properties.Name -contains 'redactPasswords') {
+        $script:redactPasswords = [bool]$config.redactPasswords
+    }
+}
+
 function Write-Reply {
     param($Value)
     $json = $Value | ConvertTo-Json -Compress -Depth 8
@@ -1986,6 +2000,11 @@ while ($true) {
         }
         switch ($cmd) {
             'ping' {
+                $configured = $false
+                if ($req.PSObject.Properties.Name -contains 'privacy') {
+                    Set-PilotPrivacy $req.privacy
+                    $configured = $true
+                }
                 $displays = [DesktopPilot.Display]::All()
                 $bounds = $displays[0].Bounds
                 $cursor = [System.Windows.Forms.Cursor]::Position
@@ -1998,7 +2017,7 @@ while ($true) {
                     }
                 }
                 Write-Reply @{
-                    id = $id; ok = $true; version = 1;
+                    id = $id; ok = $true; version = 1; privacyApplied = $configured;
                     screen = @{ x = $bounds.X; y = $bounds.Y; width = $bounds.Width; height = $bounds.Height };
                     screens = $screens; monitor = [int][DesktopPilotWatcher]::Monitor;
                     cursor = @{ x = $cursor.X; y = $cursor.Y }
@@ -2254,18 +2273,8 @@ while ($true) {
                 }
             }
             'privacy.configure' {
-                $apps = @()
-                if ($req.PSObject.Properties.Name -contains 'apps') {
-                    foreach ($app in @($req.apps)) {
-                        $text = [string]$app
-                        if (-not [string]::IsNullOrWhiteSpace($text)) { $apps += $text }
-                    }
-                }
-                $script:sensitiveApps = $apps
-                if ($req.PSObject.Properties.Name -contains 'redactPasswords') {
-                    $script:redactPasswords = [bool]$req.redactPasswords
-                }
-                Write-Reply @{ id = $id; ok = $true; apps = $apps.Count; redactPasswords = [bool]$script:redactPasswords }
+                Set-PilotPrivacy $req
+                Write-Reply @{ id = $id; ok = $true; apps = $script:sensitiveApps.Count; redactPasswords = [bool]$script:redactPasswords }
             }
             'privacy.status' {
                 Write-Reply @{ id = $id; ok = $true; apps = $script:sensitiveApps.Count; redactPasswords = [bool]$script:redactPasswords }
