@@ -9,7 +9,7 @@ if ($start -lt 0 -or $end -lt $start) { throw 'Watcher source missing' }
 $body = $source.Substring($start, $end - $start)
 $body = $body.Replace('System.Windows.Forms.Cursor.Position', 'new Point(30, 40)')
 $body = $body.Replace('graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);', 'Fixture.Full(graphics);')
-$body = $body.Replace('g.CopyFromScreen(tile.Location, Point.Empty, tile.Size);', 'Fixture.Tile(g);')
+$body = $body.Replace('g.CopyFromScreen(tile.Location, Point.Empty, tile.Size);', 'Fixture.Tile(g, tile);')
 $body = $body.Replace('Local\DesktopPilot.Watch.v3', 'Local\PilotTest-' + $PID)
 if ($body -match 'CopyFromScreen|Forms.Cursor|DesktopPilot.Watch.v3') { throw 'Fixture did not replace every source' }
 $fixture = @'
@@ -31,7 +31,8 @@ public static class Fixture {
     public static volatile bool Changed;
     public static int Frames, Tiles;
     public static void Full(Graphics g) { g.Clear(Changed ? Color.Blue : Color.White); Interlocked.Increment(ref Frames); }
-    public static void Tile(Graphics g) { g.Clear(Changed ? Color.Blue : Color.White); Interlocked.Increment(ref Tiles); }
+    public static int ClickTiles;
+    public static void Tile(Graphics g, Rectangle rect) { if (rect.Contains(300,330)) Interlocked.Increment(ref ClickTiles); g.Clear(Changed ? Color.Blue : Color.White); Interlocked.Increment(ref Tiles); }
 }
 '@
 Add-Type -TypeDefinition ($fixture + [Environment]::NewLine + $body) -ReferencedAssemblies 'System.Drawing','System.Core'
@@ -54,6 +55,8 @@ try {
 try {
     [DesktopPilotWatcher]::Start(0,0,'synthetic')
     Wait-PilotSample { [Fixture]::Tiles -ge 2 }
+    [DesktopPilotWatcher]::ObserveClick(300,330)
+    Wait-PilotSample { [Fixture]::ClickTiles -gt 0 }
     $before = [Fixture]::Frames
     $tilesBefore = [Fixture]::Tiles
     Start-Sleep -Milliseconds 1000
