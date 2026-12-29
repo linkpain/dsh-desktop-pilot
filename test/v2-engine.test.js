@@ -3438,3 +3438,23 @@ test('local inventory and spatial guide are read-only and never resolve ties as 
     assert.deepEqual([env.images.length,env.model.requests.length,clicked(env).length],[0,0,0])
   }finally{await env.engine.dispose()}
 })
+
+test('fast lookup overlaps UIA and falls back to the approved primary without a second paid call',async()=>{
+  for(const available of [true,false]){
+    const lookup=deferred()
+    let started=false, parallel=false
+    const env=makeEnv({ options:{settings:{routeMode:'fast',fastModel:'small',controlHints:true}},
+      helperHandler(cmd){if(cmd==='uia.controls'){parallel=started;lookup.resolve()}} })
+    env.ctx.llm.resolveModelInfo=async(provider,model)=>{
+      if(model==='small'){started=true;await lookup.promise}
+      return {inputModalities:available || model!=='small'?['image']:['text']}
+    }
+    try{
+      await approveTeam(env,'选择阅读区域')
+      assert.ok(parallel)
+      assert.equal(env.model.requests.length,1)
+      assert.equal(env.model.requests[0].model,available?'small':'fake-vision')
+      assert.equal(env.images.length,1)
+    }finally{await env.engine.dispose()}
+  }
+})
