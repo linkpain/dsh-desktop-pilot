@@ -3265,3 +3265,27 @@ test('partial corrections move or withdraw only the spoken overlay',async()=>{
     assert.equal(env.images.length,0)
   }finally{await env.engine.dispose()}
 })
+
+test('each stage plans only the active instruction, including repeated steps after app switches', async () => {
+  const {taskOutline}=await import('../lib/v2/planning.js')
+  assert.equal(taskOutline('打开记事本，读取内容，打开浏览器，读取内容，打开计算器，读取内容，打开表格，输入内容'),null)
+  assert.equal(taskOutline('查看‘打开记事本’'),null)
+  const env=makeEnv()
+  try {
+    const engine=env.engine
+    engine.startCommand('打开记事本，读取内容，打开浏览器，读取内容\n查找明细并汇总',{staged:true})
+    const first=engine.activeRun
+    assert.deepEqual(first.plan.steps,['定位指定应用','读取所需信息','定位指定应用','读取所需信息','核实最终结果'])
+    await waitFor(()=>engine.snapshot().confirm?.kind==='consent')
+    engine.confirmAnswer(engine.snapshot().confirm.id,true)
+    await first.promise
+    assert.doesNotMatch(turnPrompt(env,0),/明细|整理信息/)
+    engine.resume(first.id,'打开计算器后输入')
+    const next=engine.activeRun
+    assert.deepEqual(next.plan.steps,['定位指定应用','核对输入位置与内容','核实最终结果'])
+    await waitFor(()=>engine.snapshot().confirm?.kind==='consent')
+    engine.confirmAnswer(engine.snapshot().confirm.id,false)
+    await next.promise
+    assert.equal(env.model.requests.length,1)
+  } finally { await env.engine.dispose() }
+})
