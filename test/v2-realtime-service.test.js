@@ -784,3 +784,33 @@ test('a congested realtime session stops screen capture and refuses further audi
     assert.equal(engine.events('realtime.stopped').at(-1).data.reason,'audio-backlog')
   } finally { await service.stop() }
 })
+
+test('stable spoken control cue only annotates, correction and late tab switch invalidate it',async()=>{
+  const {engine,service,provider}=makeService()
+  const cues=[], commands=[]
+  let tab='a'
+  engine.showOverlay=o=>cues.push(o)
+  engine.perception.latest=async()=>({foregroundHwnd:8,width:800,height:600,generation:1,browserView:'a'})
+  engine.helper.request=async cmd=>{
+    commands.push(cmd)
+    if(cmd==='uia.controls')return {ok:true,origin:{x:0,y:0},hwnd:8,browserView:'a',controls:[
+      {ok:true,window:{hwnd:8},element:{role:'Button',password:false,processId:3,runtimeId:'c',bounds:{x:10,y:20,width:50,height:10}}}]}
+    return {ok:true,hwnd:8,browserView:tab}
+  }
+  const partial=text=>provider.emit({type:'input-transcript',text,final:false})
+  try{
+    await service.start()
+    partial('指出最左按钮')
+    partial('不对')
+    await new Promise(r=>setTimeout(r,255))
+    assert.equal(cues.length,0)
+    partial('指出最右按钮')
+    await waitFor(()=>cues.length===1)
+    assert.equal(cues[0].x,35)
+    tab='b'
+    partial('标出最左侧的按钮')
+    await new Promise(r=>setTimeout(r,270))
+    assert.equal(cues.length,1)
+    assert.equal(commands.some(c=>['click','type','move'].includes(c)),false)
+  }finally{await service.stop()}
+})
