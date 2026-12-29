@@ -2905,3 +2905,24 @@ test('stage ticket transfer is explicit, restricted and stops for human review b
     assert.doesNotMatch(turnPrompt(env, 0), /Excel|上一步编号/)
   } finally { await env.engine.dispose() }
 })
+
+test('guide annotations accept only this observation and never dispatch secondary clicks', async () => {
+  const other = { ...demoControl, element: { ...demoControl.element, runtimeId: 'private-second',
+    bounds: { ...demoControl.element.bounds, x: -735 } } }
+  const env = makeEnv({ options: { mode: 'guide', settings: { controlHints: true, streamingConsent: true } },
+    frames: [{ ...makeFrame(1), foregroundHwnd: 81 }],
+    scripts: ['{"action":"click","controlId":"t1-1","also":["t1-2","t1-2","t0-1","t1-1"]}'],
+    helperHandler(cmd) {
+      if (cmd === 'uia.controls') return { ok: true, hwnd: 81, origin: { x: -800, y: -400 }, controls: [demoControl, other] }
+      if (cmd === 'window.current') return { ok: true, hwnd: 81 }
+      if (cmd === 'uia.info') return demoControl
+    } })
+  try {
+    env.engine.startCommand('标出两个控件')
+    await waitFor(() => env.engine.snapshot().confirm?.kind === 'guide')
+    const show = env.helper.calls.find(c => c.cmd === 'overlay.show' && c.args.kind === 'guide')
+    assert.deepEqual(show.args.related, [other.element.bounds])
+    assert.doesNotMatch(JSON.stringify(show.args), /private-second/)
+    assert.equal(clicked(env).length, 0)
+  } finally { await env.engine.dispose() }
+})
