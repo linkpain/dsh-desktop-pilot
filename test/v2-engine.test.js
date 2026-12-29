@@ -2800,3 +2800,18 @@ test('fast mode measures preparation and bounds identical wait requests per run'
     for (const ms of [s.captureMs, s.locateMs, s.attachmentMs]) assert.ok(Number.isInteger(ms) && ms >= 0)
   } finally { await env.engine.dispose() }
 })
+
+test('visual geometry hints track motion without exposing identity or accepting old targets', async () => {
+  const { controlIndex } = await import('../lib/v2/planning.js')
+  const scan = (x, prior, turn, hwnd = 81) => controlIndex({ ok: true, origin: { x: -800, y: -400 },
+    controls: [{ ...demoControl, window: { ...demoControl.window, hwnd }, element: { ...demoControl.element,
+      bounds: { ...demoControl.element.bounds, x } } }] }, { width: 800, height: 600, foregroundHwnd: hwnd }, turn, [], prior)
+  const first = scan(-780, null, 1)
+  const next = scan(-700, first.geometry, 2)
+  assert.equal(next.items[0].moved, true)
+  assert.equal(next.resolve({ action: 'click', controlId: 't1-1' }), null)
+  assert.equal(next.resolve({ action: 'click', controlId: 't2-1' }).input.x, 115)
+  assert.equal(scan(-700, next.geometry, 3).items[0].moved, undefined)
+  assert.equal(scan(-650, next.geometry, 3, 88).items[0].moved, undefined)
+  assert.doesNotMatch(JSON.stringify([next.items, ...next.geometry]), /PRIVATE/)
+})
