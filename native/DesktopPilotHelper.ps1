@@ -1083,7 +1083,11 @@ public static class DesktopPilotOverlay
             }
             if (hasPoint && hasTo)
             {
-                if (Math.Abs(toX - x) + Math.Abs(toY - y) > 20)
+                if (kind == "guide" && action == "click")
+                {
+                    DrawArrow(g, toX, toY, x, y, yellow, ink);
+                }
+                else if (Math.Abs(toX - x) + Math.Abs(toY - y) > 20)
                 {
                     DrawArrow(g, x, y, toX, toY, cyan, ink);
                 }
