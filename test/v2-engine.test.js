@@ -2645,6 +2645,10 @@ test('guide follows a moving control without clicking or exposing its identity',
   try {
     env.engine.startCommand('标出按钮')
     await waitFor(() => env.helper.calls.some(c => c.cmd === 'overlay.show' && c.args.x === 50), { timeoutMs: 4000 })
+    const markers = () => env.helper.calls.filter(c => c.cmd === 'overlay.show' && c.args.x === 50)
+    assert.equal(markers()[0].args.toX, 30)
+    await waitFor(() => markers().length > 1, { timeoutMs: 4000 })
+    assert.equal(markers().at(-1).args.toX, undefined)
     assert.equal(clicked(env).length, 0)
     assert.equal(env.model.requests.length, 1)
     assert.doesNotMatch(JSON.stringify(env.events), /PRIVATE-ID/)
