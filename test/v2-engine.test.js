@@ -3969,3 +3969,13 @@ test('first app fast path sends only the post-switch frame and still completes v
     assert.equal(hwnd,40)
   }finally{await env.engine.dispose()}
 })
+
+test('scenario coverage retains failed tasks with no first action and drops arbitrary fields',async()=>{
+  const {scenarioCoverage}=await import('../scripts/accept-journey.mjs')
+  const groups=scenarioCoverage([{scenario:'files',passed:false,timedOut:true,goal:'private'},
+    {scenario:'files',passed:true,firstActionMs:10},{scenario:'unknown',passed:true}])
+  assert.deepEqual(groups.files,{attempted:2,passed:1,timeouts:1,missedFirstAction:1,meets95:false})
+  assert.equal(groups.form.meets95,null)
+  assert.equal(groups.staged.missedFirstAction,null)
+  assert.doesNotMatch(JSON.stringify(groups),/private|unknown/)
+})
