@@ -3658,3 +3658,19 @@ test('preparation durations are reported independently and the 30 percent fast b
   assert.equal(s.targets.fastShare,true)
   assert.equal(s.targets.first,true)
 })
+
+test('warm helper skips duplicate ensure but still validates display layout each task',async()=>{
+  const env=makeEnv({scripts:Array(2).fill('{"action":"finish","summary":"done"}')})
+  let starts=0
+  env.helper.running=()=>Boolean(env.helper.child)
+  env.helper.ensure=async()=>{starts++;env.helper.child={}}
+  try {
+    for(const kind of ['cold','warm']){
+      env.engine.startCommand('查看标题')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().startupKind,kind)
+    }
+    assert.equal(starts,1)
+    assert.equal(env.helper.calls.filter(c=>c.cmd==='ping').length,2)
+  }finally{await env.engine.dispose()}
+})
