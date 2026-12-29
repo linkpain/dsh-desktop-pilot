@@ -334,3 +334,8 @@ test('stop during connection cannot enable the microphone after a delayed handsh
     assert.deepEqual(events.map(e => e.kind), ['off'])
   } finally { await worker.close() }
 })
+
+test('packaged self check runs an isolated consent, action and readback through the worker',async()=>{
+  const {offlineWorkerCheck}=await import('../standalone/worker.mjs')
+  await offlineWorkerCheck()
+})

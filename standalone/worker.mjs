@@ -169,7 +169,10 @@ export function makeSession(send, options = {}) {
       case 'check':
         if (engine.activeRun || probing) throw Error('请先结束当前任务')
         if (!(await engine.helper.request('ping')).ok) throw Error('Windows 原生助手未启动')
-        emit({ type: 'checked' })
+        if (process.env.DESKTOP_PILOT_SELF_TEST === '1') {
+          await offlineWorkerCheck()
+          emit({ type: 'checked', synthetic: true })
+        } else emit({ type: 'checked' })
         return
       case 'models':
       case 'probe':
@@ -302,4 +305,49 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   })
   reader.on('close', async () => { await session.close(); process.exit(0) })
   send({ type: 'ready' })
+}
+
+// Exercise the packaged bridge and model adapter with an isolated synthetic desktop.
+// This fixture never receives user settings, credentials or actual desktop events.
+export async function offlineWorkerCheck() {
+  const calls = []
+  let count = 0, frames = 0, settle
+  const ended = new Promise(resolve => { settle = resolve })
+  const instance = makeSession(event => {
+    if (event.type === 'ask') {
+      if (!['consent','confirm'].includes(event.kind)) return settle(false)
+      queueMicrotask(() => instance.receive({type:'answer',id:event.id,approved:true}))
+    }
+    if (event.type === 'problem') settle(false)
+    if (event.type === 'status' && event.ended) settle(event.phase === 'done' && event.message === 'FIXTURE-OK')
+  }, {
+    helper: {
+      async request(cmd) {
+        if (cmd === 'ping') return {ok:true,screen:{width:800,height:600}}
+        if (cmd === 'uia.info') return {ok:true,window:{hwnd:1},element:{runtimeId:'12',processId:2,role:'Button',password:false}}
+        calls.push(cmd)
+        return {ok:true}
+      }
+    },
+    perception: {
+      async start(){}, async stop(){}, async waitForChange(){},
+      async latest(){return {generation:++frames,width:800,height:600,cursor:{x:0,y:0},mime:'image/png',bytes:Buffer.from([frames])}}
+    },
+    async fetchImpl(url) {
+      if (++count > 2 || url !== 'http://127.0.0.1:8888/v1/chat/completions') throw Error('Fixture request rejected')
+      const action = count === 1 ? {action:'click',x:22,y:33} : {action:'finish',summary:'FIXTURE-OK'}
+      return Response.json({choices:[{message:{content:JSON.stringify(action)}}]})
+    }
+  })
+  let timer
+  try {
+    await instance.receive({type:'start',command:'检查测试按钮',mode:'background',protocol:'chat',
+      endpoint:'http://127.0.0.1:8888/v1',model:'demo-vision',stream:false,localOnly:true})
+    const ok = await Promise.race([ended,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),8000)})])
+    if (!ok || frames < 2 || count !== 2 || calls.filter(c=>c==='click').length !== 1)
+      throw Error('离线执行与结果复核未通过')
+  } finally {
+    clearTimeout(timer)
+    await instance.close()
+  }
 }
