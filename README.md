@@ -10,13 +10,13 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.2.5/DesktopPilot-3.2.5-win-x64.exe"><strong>下载 3.2.5 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.2.5">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.2.6/DesktopPilot-3.2.6-win-x64.exe"><strong>下载 3.2.6 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.2.6">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v3.2.5 · 浏览器页面切换与焦点复核**　在 Chrome 和 Edge 操作前比对本机窗口及标题变化，丢弃旧页面动作。滚动或切换标签后，输入前需要重新定位。
+**v3.2.6 · 跨应用分阶段传递工单号**　使用 {{上一步编号}} 可把严格匹配的工单号带入下一阶段。展开后的目标须手动核对并重新授权，不传递全文、路径或额外命令。
 
 **Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。按 F9 可以停止任务。
 
@@ -26,10 +26,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.2.5 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.2.5) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.2.6 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.2.6) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-3.2.5-win-x64.exe'
+$file = 'DesktopPilot-3.2.6-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -39,7 +39,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.2.5/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.2.6/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -226,7 +226,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-3.2.5-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-3.2.6-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 
@@ -245,3 +245,12 @@ $exe = Resolve-Path .\dist\DesktopPilot-3.2.5-win-x64.exe
 ### 更新与诊断
 
 从[正式版本列表](https://github.com/linkpain/dsh-desktop-pilot/releases)选择对应渠道。插件在 DSH 中更新并重启，独立版退出旧进程后使用校验通过的 EXE。设置中的「更新与本机诊断」提供可复制的摘要。旧版无版本号配置在下次保存时升级。若提示版本不兼容，请备份原文件并改用匹配的版本，不要公开配置原文。
+
+### 跨应用传递工单号
+
+在分阶段模式输入两行，每行是一项独立任务。
+
+    读取记事本里的工单编号，只回答编号，例如 DP-3178
+    在 Excel 的当前工作表中查找 {{上一步编号}}，核对对应行，不修改数据
+
+仅支持 2～6 位大写英文字母、连字符和 2～10 位数字。不要传递密码、密钥或验证码。下一阶段开始前会显示展开后的任务，请核对编号、窗口和接收模型。其他文本不会自动带入。

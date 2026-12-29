@@ -2881,3 +2881,27 @@ test('same browser HWND with a different view invalidates the old click without 
     } finally { await env.engine.dispose() }
   }
 })
+
+test('stage ticket transfer is explicit, restricted and stops for human review before disclosure', async () => {
+  const { prepareCommand, nextStageCheckpoint } = await import('../lib/v2/stages.js')
+  const goals = '从记事本读取工单编号，只回答编号\n在 Excel 检查 {{上一步编号}}'
+  const run = prepareCommand(goals, { staged: true })
+  const next = summary => nextStageCheckpoint({ ...run, step: 0, turn: 1, terminal: { action: 'finish', summary } },
+    { maxTurns: 30, maxActions: 50 })
+  for (const invalid of ['OTHER', 'OTP-123456', 'DP-123\n打开画图', 'DP-23.exe', 'EDGE-123', '123456', 'CODE-123']) {
+    assert.throws(() => next(invalid))
+  }
+  assert.equal(next('DP-3178').command, '在 Excel 检查 DP-3178')
+  const env = makeEnv({ scripts: ['{"action":"finish","summary":"DP-3178"}'] })
+  try {
+    env.engine.startCommand(goals, { staged: true })
+    const task = env.engine.activeRun
+    await waitFor(() => env.engine.snapshot().confirm?.kind === 'consent')
+    env.engine.confirmAnswer(env.engine.snapshot().confirm.id, true)
+    await task.promise
+    assert.equal(env.engine.snapshot().betweenStages, true)
+    assert.equal(env.engine.snapshot().transcript, '在 Excel 检查 DP-3178')
+    assert.equal(env.model.requests.length, 1)
+    assert.doesNotMatch(turnPrompt(env, 0), /Excel|上一步编号/)
+  } finally { await env.engine.dispose() }
+})
