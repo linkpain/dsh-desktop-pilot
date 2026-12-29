@@ -3651,3 +3651,20 @@ test('exhausted transport retries after a click offer window-bound read-only rec
     }finally{await env.engine.dispose()}
   }
 })
+
+test('corner requests reject full frames and prevent writes across document applications',async()=>{
+  for(const app of ['chrome','edge','document','sheet','slides','vscode','explorer']){
+    for(const mode of ['ok','full','write']){
+      const env=makeEnv({scripts:[mode==='write'?'{"action":"click","x":12,"y":32}':'{"action":"finish","summary":"read"}'],
+        helperHandler(cmd){if(cmd==='window.current')return {ok:true,hwnd:91}}})
+      env.perception.latest=async opts=>({...makeFrame(1),app,foregroundHwnd:91,readCorner:mode==='full'?null:opts.readCorner})
+      try {
+        env.engine.startCommand('只看右上角：显示了什么？')
+        await env.engine.activeRun.promise
+        assert.equal(env.engine.snapshot().phase,mode==='ok'?'done':'error',env.engine.snapshot().message)
+        assert.equal(env.images.length,mode==='full'?0:1)
+        assert.equal(clicked(env).length,0)
+      }finally{await env.engine.dispose()}
+    }
+  }
+})

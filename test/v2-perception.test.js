@@ -303,3 +303,23 @@ test('slow planner reads no idle JPEG, still observes feedback and can share a l
     assert.equal(await waiting,null)
   }finally{await hub.dispose();rmSync(dir,{recursive:true,force:true})}
 })
+
+test('corner reads validate offsets, reject old helpers and never replace the full-frame cache',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'pilot-corner-'))
+  const helper=createFrameHelper(directory), request=helper.request
+  let offset=400
+  helper.request=async(cmd,args)=>{
+    const r=await request(cmd,args)
+    if(args?.readCorner && offset!==null)r.region={corner:'br',x:offset,y:300,width:400,height:300}
+    return r
+  }
+  const hub=new PerceptionHub({helper})
+  try{
+    await hub.start()
+    const initial=hub.latestFrame
+    const part=await hub.latest({readCorner:'br'})
+    assert.equal(part.width,400)
+    assert.equal(hub.latestFrame,initial)
+    for(offset of [null,401])await assert.rejects(hub.latest({readCorner:'br'}),/局部截图/)
+  }finally{await hub.dispose();rmSync(directory,{recursive:true,force:true})}
+})

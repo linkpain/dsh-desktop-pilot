@@ -1589,6 +1589,25 @@ function Convert-FrameCoordinates {
     }
 }
 
+# Crop only the already redacted capture. Keep the monitor size in the reply
+# for layout checks and return the cropped rectangle separately.
+function Save-ReadRegion {
+    param([string]$Path, [string]$Corner)
+    if ($Corner -cnotin @('tl','tr','bl','br')) { throw 'INVALID_REGION' }
+    $source = [System.Drawing.Bitmap]::FromFile($Path)
+    try {
+        $w = [int][Math]::Floor($source.Width / 2)
+        $h = [int][Math]::Floor($source.Height / 2)
+        $x = if ($Corner.EndsWith('r')) { $source.Width - $w } else { 0 }
+        $y = if ($Corner.StartsWith('b')) { $source.Height - $h } else { 0 }
+        $rect = [System.Drawing.Rectangle]::new($x,$y,$w,$h)
+        $part = $source.Clone($rect, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    } finally { $source.Dispose() }
+    try { $part.Save($Path, [System.Drawing.Imaging.ImageFormat]::Jpeg) }
+    finally { $part.Dispose() }
+    return @{ corner=$Corner; x=$x; y=$y; width=$w; height=$h }
+}
+
 function Protect-BitmapFile {
     param([string]$Path, $Regions, $Screen)
     if (($null -eq $Regions) -or ($Regions.Count -eq 0)) { return }
@@ -2141,8 +2160,13 @@ while ($true) {
                         Protect-BitmapFile $file $privacy.regions $screenBounds
                         $redacted = $true
                     }
+                    $region = $null
+                    if ($req.PSObject.Properties.Name -contains 'readCorner') {
+                        try { $region = Save-ReadRegion $file $req.readCorner }
+                        catch { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue; throw }
+                    }
                     Write-Reply @{
-                        id = $id; ok = $true; changed = $true; generation = $savedGeneration;
+                        id = $id; ok = $true; changed = $true; generation = $savedGeneration; region = $region;
                         path = $file; mime = 'image/jpeg'; width = $w; height = $h;
                         redacted = $redacted; browserView = (Get-BrowserView $privacy.window); app = (Get-AppId $privacy.window); foregroundHwnd = $privacy.window.hwnd; dialog = $dialog;
                         monitor = [DesktopPilotWatcher]::Monitor; displayKey = [DesktopPilotWatcher]::Layout;
