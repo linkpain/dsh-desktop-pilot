@@ -1565,7 +1565,7 @@ function Get-ControlCandidates {
                                         $toggle = [string]$statePattern.Current.ToggleState
                                         if ($toggle -in @('On','Off')) { $info.checkedState = ($toggle -eq 'On') }
                                     }
-                                    if ($info.role -eq 'ControlType.ListItem' -and $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$statePattern)) {
+                                    if ($info.role -in @('ControlType.ListItem','ControlType.TabItem') -and $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$statePattern)) {
                                         $info.checkedState = [bool]$statePattern.Current.IsSelected
                                     }
                                 } catch { }
