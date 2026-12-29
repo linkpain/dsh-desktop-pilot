@@ -280,3 +280,26 @@ test('planner can defer the startup JPEG until its first forced observation', as
     assert.equal(helper.calls.filter(c=>c.cmd==='frame').length,1)
   } finally { await hub.dispose();rmSync(dir,{recursive:true,force:true}) }
 })
+
+test('slow planner reads no idle JPEG, still observes feedback and can share a live stream',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'pilot-demand-'))
+  const helper=createFrameHelper(dir)
+  const hub=new PerceptionHub({helper,pollIntervalMs:12})
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+  try{
+    await hub.start({deferFrame:true})
+    const first=await hub.latest({force:true})
+    helper.state.pendingChange=true
+    await wait(60)
+    assert.equal(helper.calls.filter(c=>c.cmd==='frame').length,1)
+    assert.equal((await hub.waitForChange(first.generation,400)).generation,2)
+    await hub.start()
+    helper.state.pendingChange=true
+    assert.equal((await hub.waitForChange(2,800)).generation,3)
+    await hub.stop()
+    assert.ok(hub.running)
+    const waiting=hub.waitForChange(3,5000)
+    await hub.stop()
+    assert.equal(await waiting,null)
+  }finally{await hub.dispose();rmSync(dir,{recursive:true,force:true})}
+})

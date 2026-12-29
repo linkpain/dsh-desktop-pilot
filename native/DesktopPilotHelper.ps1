@@ -2254,6 +2254,7 @@ while ($true) {
                     $px = if ($hasPoint) { [int]$req.x } else { 0 }
                     $py = if ($hasPoint) { [int]$req.y } else { 0 }
                     $result = Scroll-Background $px $py ([int]$req.deltaY) $hasPoint
+                    if ($result.ok -and $hasPoint) { [DesktopPilotWatcher]::ObserveClick($px, $py) }
                     Write-Reply (Merge-Reply @{ id = $id; mode = $mode } $result)
                 }
                 else {
