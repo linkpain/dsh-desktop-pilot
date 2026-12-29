@@ -73,6 +73,7 @@ export function makeSession(send, options = {}) {
           (s.failureStage ? ' · 中断位置 ' + s.failureStage : '') +
           (Number.isFinite(s.inferenceMs) ? ' · 等待/执行 ' + s.inferenceMs + '/' + s.executionMs + ' ms' : '') +
           (Number.isFinite(s.startupMs) ? ' · 启动 ' + s.startupMs + ' ms' : '') +
+          (s.startupParts ? ' · 就绪/授权/本机 ' + [s.startupParts.ready,s.startupParts.approval,s.startupParts.native].join('/') + ' ms' : '') +
           (Number.isFinite(s.captureMs) ? ' · 采集/定位/附件 ' + [s.captureMs, s.locateMs, s.attachmentMs].join('/') + ' ms' + (s.reusedAttachment ? ' ↻' : '') : '') + (Number.isFinite(s.firstActionMs) ? ' · 首次操作 ' + s.firstActionMs + ' ms' : '') +
           (Number.isFinite(s.firstDeltaMs) ? ' · 首段 ' + s.firstDeltaMs + ' ms' : ''), step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         trail: s.actions.slice(-3).map(a => a.step + ' ' + a.label).join(' → '),
