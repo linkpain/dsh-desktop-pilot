@@ -161,6 +161,7 @@ sealed class Pilot {
         RevisionMode=mode;
         Label("TaskSpeechHint").Text="已撤销语音草稿，任务仍暂停。";
     }
+    bool liveDesktop;
     long liveSerial;
     LiveMic liveMic;
     readonly DispatcherTimer livePoll=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(35) };
@@ -169,6 +170,7 @@ sealed class Pilot {
         long serial=liveSerial;
         if(serial==0)return;
         liveSerial=0;
+        liveDesktop=false;
         livePoll.Stop();
         if(liveMic!=null)liveMic.Dispose();
         liveMic=null;
@@ -180,15 +182,19 @@ sealed class Pilot {
     }
     void PollLive() {
         if(liveSerial==0)return;
-        if(!main.IsActive || DateTime.UtcNow>=liveDeadline || !runtime.Online || running || quitting) {CloseLive();return;}
+        if((!liveDesktop && (!main.IsActive || running)) || DateTime.UtcNow>=liveDeadline || !runtime.Online || quitting) {
+            if(liveDesktop)End("实时共享已结束。");else CloseLive();return;
+        }
+
         if(liveMic==null)return;
         try {
             for(int i=0;i<8;i++) {
                 string frame=liveMic.Next();
                 if(frame==null)break;
+                if(liveDesktop && questionId!=null)continue;
                 runtime.Send(new {type="cloud.audio",serial=liveSerial,pcm=frame});
             }
-        } catch { CloseLive(); }
+        } catch { if(liveDesktop)End("实时音频已停止。");else CloseLive(); }
     }
     void OpenLive() {
         if(liveSerial!=0){CloseLive();return;}
@@ -198,29 +204,65 @@ sealed class Pilot {
             Notice("仅本机模式已禁用云端语音。");return;
         }
         var panel=new StackPanel { Margin=new Thickness(20) };
-        var dialog=new Window { Owner=main, Title="OpenAI Realtime · 语音草稿", Width=440, SizeToContent=SizeToContent.Height,
+        var dialog=new Window { Owner=main, Title="OpenAI Realtime · 语音模式", Width=440, SizeToContent=SizeToContent.Height,
             WindowStartupLocation=WindowStartupLocation.CenterOwner, Content=panel };
-        panel.Children.Add(new TextBlock { TextWrapping=TextWrapping.Wrap,Text="连接后立即向 api.openai.com 发送麦克风音频，最长两分钟，可能计费。使用耳机避免回声。回复由本机朗读。只追加听写草稿，不共享屏幕或执行任务。\n\n模型 ID 与临时 API Key（不保存）" });
+        panel.Children.Add(new TextBlock { TextWrapping=TextWrapping.Wrap,Text="连接后立即向 api.openai.com 发送麦克风音频，最长两分钟，可能计费。使用耳机避免回声。回复由本机朗读。默认只追加听写草稿，不共享屏幕或执行任务。\n\n模型 ID 与临时 API Key（不保存）" });
         var model=new TextBox {Text="gpt-realtime-2.1", Margin=new Thickness(0,10,0,6)};
         var key=new PasswordBox {MaxLength=512, Padding=new Thickness(6)};
         panel.Children.Add(model);panel.Children.Add(key);
+        var desktop=new CheckBox { Content="本次改为实时桌面控制（后台模式）",Margin=new Thickness(0,12,0,6) };
+        panel.Children.Add(desktop);
+        panel.Children.Add(new TextBlock {TextWrapping=TextWrapping.Wrap,Text="勾选后向 OpenAI 持续发送麦克风和所选屏幕 "+(Combo("Display").SelectedIndex+1)+" 的画面，切换窗口仍共享，允许后台点击、滚动和输入。仅在专用窗口使用，隐私内容请先关闭。最长两分钟，F9 或停止结束共享。"});
         var ok=new Button {Content="同意并开启云端语音", Margin=new Thickness(0,14,0,4), Padding=new Thickness(8)};
         ok.Click+=delegate{dialog.DialogResult=true;};
         panel.Children.Add(ok);
         if(dialog.ShowDialog()!=true || String.IsNullOrWhiteSpace(key.Password) || quitting || running)return;
+        int monitor=Combo("Display").SelectedIndex;
+        string displayKey=monitor<0?"":Selected(Combo("Display"));
+        if(desktop.IsChecked==true){
+            var displays=DesktopPilot.Display.All();
+            if(monitor<0 || monitor>=displays.Length || displays[monitor].Key!=displayKey){
+                ReloadDisplays(displays);Notice("显示器已变化，请重新选择。");return;
+            }
+            running=true;paused=false;taskId=null;pauseReady=false;
+            ResetQuestion();ResetRevision();
+            Label("State").Text="正在连接实时桌面…";
+            Label("Kind").Text="实时共享 · 后台";
+            Label("Turns").Text=Label("Count").Text=Label("History").Text=Label("Plan").Text="";
+            B("Stop").IsEnabled=true;
+            B("Pause").IsEnabled=false;
+            main.Hide();bar.ShowActivated=false;bar.Show();bar.ShowActivated=true;
+            hotkey=RegisterHotKey(barHandle,91,0x4000,0x78);
+            if(!hotkey){End("F9 注册失败，未启动共享。");return;}
+            liveDesktop=true;
+        }
         liveSerial=++speechSequence;
         B("Live").Content="停止云端语音";
         B("Live").Background=ColorOf("#FFD5DB");
         Label("HomeSpeechHint").Text="连接中，连接成功后将开麦…";
         liveDeadline=DateTime.UtcNow.AddSeconds(120);
-        Send(new {type="cloud.open",serial=liveSerial,consent=true,localOnly=false,key=key.Password,model=model.Text.Trim()});
+        Send(new {type="cloud.open",serial=liveSerial,consent=true,desktop=liveDesktop,desktopConsent=liveDesktop,monitor=monitor,displayKey=displayKey,localOnly=false,key=key.Password,model=model.Text.Trim()});
         key.Clear();
         if(liveSerial!=0)livePoll.Start();
     }
     void LiveMessage(Msg m) {
         if(liveSerial==0 || Value(m,"serial")!=liveSerial.ToString())return;
-        if(!main.IsActive || quitting || running) { CloseLive();return; }
+        if(!liveDesktop && (!main.IsActive || quitting || running)) { CloseLive();return; }
         string kind=Value(m,"kind"),text=Value(m,"text");
+        if(liveDesktop){
+            if(kind=="error" || kind=="timeout" || kind=="off"){
+                End(kind=="error"?"实时桌面连接异常，已停止共享。":"实时共享已结束。");return;
+            }
+            if(kind=="interrupt")speech.Interrupt();
+            if(kind=="heard" || kind=="reply")Label("State").Text=text;
+            if(kind=="reply")speech.Speak(text);
+            if(kind=="ready" && liveMic==null){
+                liveMic=new LiveMic();
+                try {liveMic.Begin();ShowVoice();Label("State").Text="正在共享屏幕与麦克风，F9 停止。";}
+                catch {End("无法启动麦克风，共享已停止。");}
+            }
+            return;
+        }
         if(kind=="ready" && liveMic==null) {
             liveMic=new LiveMic();
             try {liveMic.Begin();ShowVoice();}
@@ -238,6 +280,12 @@ sealed class Pilot {
     }
     bool Capturing { get { return liveSerial!=0 || speech.Listening || finalSent; } }
     void ShowVoice() {
+        if(liveDesktop){
+            Label("VoiceMode").Text="共享屏幕与麦克风 · F9 停止";
+            Find<StackPanel>("TaskVoice").Visibility=Visibility.Collapsed;
+            B("Pause").IsEnabled=false;
+            return;
+        }
         bool live=speech.Listening, playing=speech.Speaking;
         B("HomeMic").Content=live?"停止听写":retrySpeech?"重试听写":"开始听写";
         B("HomeMic").Background=ColorOf(live?"#FFE1E6":"#E9EFF9");
@@ -260,6 +308,7 @@ sealed class Pilot {
         EnableVoice();
     }
     void EnableVoice() {
+        if(liveDesktop){B("Pause").IsEnabled=false;return;}
         bool available=running && questionId==null && B("Stop").IsEnabled && !quitting;
         bool ready=available && pauseReady && !String.IsNullOrEmpty(taskId);
         // Do not resume the old goal while listening, waiting for the checkpoint,
@@ -488,7 +537,7 @@ sealed class Pilot {
         B("Models").Background = ColorOf(settings ? "#28446F" : "Transparent");
         if (settings) {
             loading=true;
-            TBox("Report").Text="Desktop Pilot 3.5.3 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
+            TBox("Report").Text="Desktop Pilot 3.5.4 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
                 "protocol="+profile.Protocol+" · localOnly="+profile.LocalOnly+" · review="+!String.IsNullOrEmpty(profile.ReviewModel))+
                 "\nhttps://github.com/linkpain/dsh-desktop-pilot/releases";
             Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
@@ -721,6 +770,7 @@ sealed class Pilot {
     }
     void Stop() {
         if (!running) return;
+        if(liveDesktop){ End("实时桌面已停止。");return; }
         B("Stop").IsEnabled=false;
         pauseReady=false;ResetQuestion();
         StopVoice(true);
@@ -830,7 +880,7 @@ sealed class Pilot {
                 if(!running || !B("Stop").IsEnabled || String.IsNullOrEmpty(Value(m,"id")))break;
                 string kind=Value(m,"kind");
                 questionId=Value(m,"id");
-                StopVoice();
+                if(!liveDesktop)StopVoice();
                 if(!running)break;
                 Label("PromptTitle").Text=kind=="consent"?"确认共享屏幕":kind=="guide"?"请按提示操作":"请确认这一步";
                 Label("Question").Text=Value(m,"question");
@@ -848,7 +898,7 @@ sealed class Pilot {
                 break;
             case "status":
                 if(Value(m,"phase")=="idle") { if(!running) Label("Result").Text=message;break; }
-                if(!running)break;
+                if(!running || liveDesktop)break;
                 if(taskId!=null && taskId!=Value(m,"runId")) {
                     StopVoice();
                     ResetRevision();
@@ -895,7 +945,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.5.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.5.4  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -1010,6 +1060,7 @@ sealed class Pilot {
             RefreshDraft();
         };
         B("Pause").Click+=delegate{
+            if(liveDesktop)return;
             if(!B("Pause").IsEnabled)return;
             pauseReady=false;
             StopVoice(paused);
@@ -1071,8 +1122,8 @@ sealed class Pilot {
         bar.SizeChanged+=delegate {bar.Top=Math.Max(SystemParameters.WorkArea.Top,Math.Min(bar.Top,SystemParameters.WorkArea.Bottom-bar.ActualHeight));};
         bar.Closing+=(s,e)=>{if(!quitting){e.Cancel=true;Stop();}};
         main.Deactivated+=delegate{if(!running)ReleaseCapture();};
-        bar.Deactivated+=delegate{if(running)ReleaseCapture();};
-        bar.StateChanged+=delegate{if(bar.WindowState==WindowState.Minimized)StopVoice();};
+        bar.Deactivated+=delegate{if(running && !liveDesktop)ReleaseCapture();};
+        bar.StateChanged+=delegate{if(bar.WindowState==WindowState.Minimized){if(liveDesktop)Stop();else StopVoice();}};
         main.StateChanged+=delegate{if(main.WindowState==WindowState.Minimized)StopVoice();};
         main.Closing+=delegate{quitting=true;StopVoice();speech.Dispose();runtime.Dispose();bar.Close();};
     }

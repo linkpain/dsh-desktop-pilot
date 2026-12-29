@@ -339,3 +339,50 @@ test('packaged self check runs an isolated consent, action and readback through 
   const {offlineWorkerCheck}=await import('../standalone/worker.mjs')
   await offlineWorkerCheck()
 })
+
+test('live desktop requires distinct consent and a spoken turn, binds display, cancels stale calls on close',async()=>{
+  let provider, key, captures=0
+  const seen=[],calls=[]
+  class Fake {
+    constructor(config){this.config=config; provider=this}
+    onEvent(fn){this.fire=fn;return ()=>{}}
+    async connect(){this.connected=true}
+    async close(){this.connected=false}
+    async sendAudio(){}
+    async sendFrame(){captures++;return true}
+    async sendToolResult(){}
+  }
+  const session=makeSession(m=>seen.push(m),{voiceProvider:Fake,
+    helper:{async request(cmd){calls.push(cmd)
+      if(cmd==='window.current')return {ok:true,hwnd:18,browserView:'a'}
+      if(cmd==='uia.info')return {ok:true,window:{hwnd:18},element:{role:'Button',password:false,runtimeId:'9',processId:8}}
+      return {ok:true}
+    }},
+    perception:{setMonitor(){},async start(o){key=o.displayKey},async stop(){},
+      async latest(){return {width:320,height:200,foregroundHwnd:18,browserView:'a',generation:1,bytes:Buffer.from([7])}}}})
+  const request={type:'cloud.open',serial:25,model:'demo',key:'fixture',consent:true,desktop:true,localOnly:false,monitor:0,displayKey:'display'}
+  try{
+    await session.receive(request)
+    assert.equal(provider,undefined)
+    await session.receive({...request,desktopConsent:true})
+    assert.equal(key,'display')
+    assert.deepEqual(provider.config.tools.map(t=>t.name),['act','say'])
+    assert.equal(captures,1)
+    const act=id=>provider.fire({type:'tool-call',id,name:'act',args:{action:'click',x:30,y:44}})
+    act('early')
+    await sleep(20)
+    assert.equal(calls.includes('click'),false)
+    provider.fire({type:'input-transcript',final:true,text:'点击按钮'})
+    act('spoken')
+    await sleep(30)
+    const ask=seen.find(m=>m.type==='ask')
+    if(ask)await session.receive({type:'answer',id:ask.id,approved:true})
+    await sleep(40)
+    assert.equal(calls.filter(c=>c==='click').length,1)
+    await session.receive({type:'cloud.stop',serial:25})
+    act('late')
+    await sleep(20)
+    assert.equal(calls.filter(c=>c==='click').length,1)
+    assert.equal(provider.connected,false)
+  }finally{await session.close()}
+})
