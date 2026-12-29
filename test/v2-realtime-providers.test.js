@@ -403,3 +403,17 @@ test('a backed up realtime socket stops accepting new microphone audio', async (
   assert.equal(sent,1)
   await provider.close()
 })
+
+test('OpenAI pending replies cannot speak after cancellation or barge-in', () => {
+  const p = new OpenAIRealtimeProvider({apiKey:'test'})
+  const finals=[]
+  p.onEvent(e=>{if(e.type==='output-transcript' && e.final) finals.push(e.text)})
+  for (const id of ['cancelled','interrupted','completed']) {
+    p._handleServerMessage({type:'response.created',response:{id}})
+    p._handleServerMessage({type:'response.output_text.done',response_id:id,text:id})
+    assert.deepEqual(finals,[])
+    if(id==='interrupted') p._handleServerMessage({type:'input_audio_buffer.speech_started',item_id:'s'})
+    p._handleServerMessage({type:'response.done',response:{id,status:id==='cancelled'?id:'completed'}})
+  }
+  assert.deepEqual(finals,['completed'])
+})

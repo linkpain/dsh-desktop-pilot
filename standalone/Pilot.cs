@@ -225,7 +225,9 @@ sealed class Pilot {
             liveMic=new LiveMic();
             try {liveMic.Begin();ShowVoice();}
             catch {CloseLive();Label("HomeSpeechHint").Text="麦克风不可用，可继续打字。";}
-        } else if(kind=="interrupt")speech.Interrupt();
+        } else if(kind=="interrupt") {speech.Interrupt();Label("HomeSpeechHint").Text="已打断回复，正在听…";}
+        else if(kind=="preview" && liveMic!=null)Label("HomeSpeechHint").Text="回复中 · "+text;
+
         else if(kind=="draft" && liveMic!=null && !String.IsNullOrWhiteSpace(text))SpeechWords(text);
         else if(kind=="reply" && liveMic!=null && !String.IsNullOrWhiteSpace(text))speech.Speak(text);
         else if(kind=="partial" && liveMic!=null)Label("HomeSpeechHint").Text="云端收音中 · "+text.Substring(0,Math.Min(text.Length,40));
@@ -486,7 +488,7 @@ sealed class Pilot {
         B("Models").Background = ColorOf(settings ? "#28446F" : "Transparent");
         if (settings) {
             loading=true;
-            TBox("Report").Text="Desktop Pilot 3.4.3 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
+            TBox("Report").Text="Desktop Pilot 3.4.4 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
                 "protocol="+profile.Protocol+" · localOnly="+profile.LocalOnly+" · review="+!String.IsNullOrEmpty(profile.ReviewModel))+
                 "\nhttps://github.com/linkpain/dsh-desktop-pilot/releases";
             Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
@@ -893,7 +895,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.4.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.4.4  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

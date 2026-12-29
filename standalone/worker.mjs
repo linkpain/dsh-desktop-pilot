@@ -121,10 +121,20 @@ export function makeSession(send, options = {}) {
       provider.onEvent(e => {
         if (live !== current) return
         if (['error', 'closed', 'reconnecting'].includes(e.type)) return disconnectVoice('error')
-        if (e.type === 'speech-start') relay('interrupt')
+        if (e.type === 'speech-start' || e.type === 'interrupted') {
+          current.preview = ''
+          relay('interrupt')
+        }
+        if (e.type === 'turn-start') current.preview = ''
         if (!current.ready || !e.text || typeof e.text !== 'string') return
         if (e.type === 'input-transcript') relay(e.final ? 'draft' : 'partial', e.text.slice(0, 2000))
-        if (e.type === 'output-transcript' && e.final) relay('reply', e.text.slice(0, 500))
+        if (e.type === 'output-transcript') {
+          if (e.final) relay('reply', e.text.slice(0, 500))
+          else {
+            current.preview = ((current.preview || '') + e.text).slice(-80)
+            relay('preview', current.preview)
+          }
+        }
       })
       await provider.connect()
       if (current === live) { live.ready = true; relay('ready') }
