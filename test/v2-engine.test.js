@@ -3014,3 +3014,24 @@ test('native process replacement invalidates the cached privacy configuration', 
     assert.equal(env.helper.calls.filter(c => c.cmd === 'privacy.configure').length, 2)
   } finally { await env.engine.dispose() }
 })
+
+test('control change envelope includes old, new and disappeared bounds without identifiers', async () => {
+  const { changedArea } = await import('../lib/v2/planning.js')
+  const a = new Map([['private', [5, 6, 8, 8]], ['gone', [0, 4, 4, 4]], ['same', [50, 60, 10, 10]]])
+  const b = new Map([['private', [11, 12, 8, 9]], ['same', [50, 60, 10, 10]], ['new', [20, 20, 3, 4]]])
+  assert.deepEqual(changedArea(a, b), [0, 4, 23, 20])
+  assert.equal(changedArea(a, a), null)
+  assert.equal(changedArea(null, b), null)
+})
+test('matching pixels cannot reuse an attachment across tabs', async () => {
+  const env = makeEnv({
+    frames: [{ ...makeFrame(1), browserView: 'first' }, { ...makeFrame(2), browserView: 'second' }],
+    scripts: ['{"action":"wait","ms":100}', '{"action":"finish","summary":"done"}'],
+    options: { settings: { streamingConsent: true, routeMode: 'economy' } },
+  })
+  try {
+    env.engine.startCommand('检查页面')
+    await env.engine.activeRun.promise
+    assert.equal(env.images.length, 2)
+  } finally { await env.engine.dispose() }
+})
