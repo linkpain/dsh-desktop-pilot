@@ -1357,7 +1357,7 @@ function Get-UiInfo {
 $script:browserView = $null
 function Get-BrowserView($win) {
     # Reuse the opaque view field for document windows. Titles stay in this process.
-    if ($win.process -notin @('chrome','msedge','excel','winword','powerpnt','code','wps','et','wpp')) { $script:browserView=$null; return $null }
+    if ($win.process -notin @('chrome','msedge','excel','winword','powerpnt','code','wps','et','wpp','cursor','devenv')) { $script:browserView=$null; return $null }
     if (-not $script:browserView -or $script:browserView.hwnd -ne $win.hwnd -or
         $script:browserView.title -cne $win.title) {
         $script:browserView = @{ hwnd=$win.hwnd; title=$win.title; token=[guid]::NewGuid().ToString('N') }

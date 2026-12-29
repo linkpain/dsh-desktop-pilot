@@ -3870,3 +3870,28 @@ test('WPS formula text and macros require approval',async()=>{
       assert.equal(riskForAction(action,{uiInfo:{window:{process}}}).level,3)
   }
 })
+
+test('editor tabs stay bound to a recognized workspace and guide refuses ambiguous tree nodes',async()=>{
+  for(const guide of [true,false]){
+    const item=withControl({role:guide?'ControlType.TreeItem':'ControlType.TabItem',name:'demo',checkedState:true})
+    const scope={hwnd:81,browserView:'workspace'}
+    const env=makeEnv({options:{settings:{mode:guide?'guide':'background',routeMode:'fast',streamingConsent:true}},
+      frames:[{...makeFrame(1),foregroundHwnd:81,app:'vscode',browserView:'workspace'}],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,...scope}
+        if(cmd==='uia.controls')return {ok:true,...scope,origin:{x:-800,y:-400},
+          controls:guide?[item,{...item,element:{...item.element,runtimeId:'other'}}]:[item]}
+      }})
+    try{
+      env.engine.startCommand(guide?'标出编辑器树节点「demo」':'编辑器标签「demo」选中了吗？')
+      await env.engine.activeRun.promise
+      assert.match(env.engine.snapshot().summary,guide?/唯一定位/:/已选中/)
+      assert.equal(env.images.length+env.model.requests.length+clicked(env).length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
+test('command palette invocation in an editor is reviewed',async()=>{
+  const {riskForAction}=await import('../lib/v2/safety.js')
+  for(const process of ['Code','devenv','Cursor'])
+    assert.equal(riskForAction({action:'key',keys:'ctrl+shift+p'},{uiInfo:{window:{process}}}).level,3)
+})
