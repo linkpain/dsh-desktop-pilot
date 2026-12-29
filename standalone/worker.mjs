@@ -67,7 +67,7 @@ export function makeSession(send, options = {}) {
         ...(s.canRevise ? { pausedGoal: s.transcript } : {}),
         metering: s.usage?.requests ? s.usage.requests + ' 次请求 · ' + s.usage.totalTokens + ' tokens' +
           (s.missingUsage ? ' · 用量不完整' : '') + (s.estimatedCents ? ' · 估计 ' + s.estimatedCents.toFixed(3) + ' 分' : '') : '',
-        activeModel: (s.modelRole === 'local' ? '本机控件查询' : s.activeModel || '') +
+        activeModel: (s.modelRole === 'local' ? '本机处理' : s.activeModel || '') +
           (s.failureStage ? ' · 中断位置 ' + s.failureStage : '') +
           (Number.isFinite(s.inferenceMs) ? ' · 等待/执行 ' + s.inferenceMs + '/' + s.executionMs + ' ms' : '') +
           (Number.isFinite(s.startupMs) ? ' · 启动 ' + s.startupMs + ' ms' : '') +

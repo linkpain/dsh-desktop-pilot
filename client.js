@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.4.7'
+    const VERSION = '3.4.8'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1924,7 +1924,7 @@ window.__ModuleLoader__.load({
                 (state.missingUsage ? (zh ? ' · 用量不完整' : ' · partial usage') : '') +
                 (state.estimatedCents > 0 ? (zh ? ' · 估计 ' : ' · est. ') + state.estimatedCents.toFixed(3) + (zh ? ' 分' : ' cents') : '')) : null,
               state?.activeModel && state.runId ? h('small', null, (state.modelRole === 'local'
-                ? (zh ? '本机控件查询' : 'Local control query') : (zh ? '当前模型 · ' : 'Active model · ') + state.activeModel) +
+                ? (zh ? '本机处理' : 'Local execution') : (zh ? '当前模型 · ' : 'Active model · ') + state.activeModel) +
                 (state.failureStage ? (zh ? ' · 中断位置 ' : ' · Failure ') + state.failureStage : '') +
                 (Number.isFinite(state.inferenceMs) ? (zh ? ' · 等待/执行 ' : ' · Wait/act ') + state.inferenceMs + '/' + state.executionMs + ' ms' : '') +
                 (Number.isFinite(state.startupMs) ? (zh ? ' · 启动 ' : ' · Startup ') + state.startupMs + ' ms' : '') +
