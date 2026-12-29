@@ -3748,3 +3748,26 @@ test('latency routing trials the approved fallback once per task after consecuti
     }finally{await env.engine.dispose()}
   }
 })
+
+test('busy post-action observation retries only the read in the same document',async()=>{
+  for(const issue of ['busy','document','blocked']){
+    let reads=0
+    const env=makeEnv({scripts:['{"action":"click","x":7,"y":13}','{"action":"finish","summary":"ok"}'],
+      helperHandler(cmd){if(cmd==='window.current')return {ok:true,hwnd:88,browserView:'same'}}})
+    env.perception.latest=async()=>{
+      if(++reads===2){
+        if(issue==='blocked')env.perception.privacyBlocked=true
+        throw Object.assign(Error('busy'),{code:'EBUSY'})
+      }
+      return {...makeFrame(reads,[reads]),foregroundHwnd:88,app:'edge',browserView:issue==='document'&&reads>2?'changed':'same'}
+    }
+    try{
+      env.engine.startCommand('点击一次后检查页面')
+      await env.engine.activeRun.promise
+      assert.equal(clicked(env).length,1)
+      assert.equal(reads,issue==='blocked'?2:3)
+      assert.equal(env.images.length,issue==='busy'?2:1)
+      assert.equal(env.engine.snapshot().phase,issue==='busy'?'done':'error')
+    }finally{await env.engine.dispose()}
+  }
+})
