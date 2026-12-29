@@ -782,6 +782,12 @@ test('stable spoken control cue only annotates, correction and late tab switch i
     partial('指出最右按钮')
     await waitFor(()=>cues.length===1)
     assert.equal(cues[0].x,35)
+    partial('统计可见按钮')
+    await waitFor(()=>cues.length===2)
+    assert.match(cues.pop().text,/1 个按钮/)
+    partial('点击最右按钮')
+    await waitFor(()=>cues.length===2)
+    assert.equal(cues.pop().kind,'guide')
     tab='b'
     partial('标出最左侧的按钮')
     await new Promise(r=>setTimeout(r,270))
@@ -802,5 +808,18 @@ test('static JPEGs with new generations stay local until the window changes',asy
     hwnd=41
     await waitFor(()=>provider.frames.length===2)
     assert.equal(provider.frames[1].foregroundHwnd,41)
+  }finally{await service.stop()}
+})
+
+test('exact spoken emergency command ends the live session before any tool dispatch',async()=>{
+  const {engine,service,provider}=makeService()
+  try{
+    await service.start()
+    provider.emit({type:'input-transcript',text:'不要停止共享',final:false})
+    assert.equal(service.connected,true)
+    provider.emit({type:'input-transcript',text:'紧急停止',final:true})
+    await waitFor(()=>engine.events('realtime.stopped').some(e=>e.data.reason==='voice-stop'))
+    assert.equal(engine.actions.length,0)
+    assert.equal(service.connected,false)
   }finally{await service.stop()}
 })
