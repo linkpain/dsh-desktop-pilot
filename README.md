@@ -10,13 +10,31 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.8.8/DesktopPilot-3.8.8-win-x64.exe"><strong>下载 3.8.8 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.8.8">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.8.9/DesktopPilot-3.8.9-win-x64.exe"><strong>下载 3.8.9 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.8.9">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v3.8.8 · 多步骤任务的本机首步加速**　快速、经济模式可先在本机处理明确的打开或切换指令，例如“切换到 Edge，然后查看标题”。核对前台窗口后将新画面交给规划模型，省去首次选应用的推理。
+**v3.8.9 · 双端场景回归与首动作覆盖统计**　按场景统计超时、未产生首次动作的任务和成功率。补充 3.8 系列使用示例，收紧窗口匹配失败和取消用语的处理。
+
+### 试用 3.8 系列
+
+以下用法面向规划模式。请先选择可看图的模型并确认共享范围。依赖 Windows 辅助功能的检查只覆盖本轮识别到的可见控件，页面重绘或重名可能导致无法确认。
+
+| 想做什么 | 指令或设置 |
+| --- | --- |
+| 分步传递结果 | 选“分阶段”，输入“先从记事本读取编号，再打开文件管理器查找这个编号”。可传递简单编号、日期或文件名，每阶段先核对再继续。 |
+| 指定已有窗口 | 输入“切换到 Edge 窗口「完整标题」”，把括号内换成实际完整标题。只切换唯一匹配的窗口。 |
+| 先切换再问模型 | 快速或经济模式试“切换到 Edge，然后查看标题”。第一步可在本机完成，复杂要求仍由模型处理。 |
+| 查控件状态 | 自动、快速或经济模式试“标签页「文档」选中了吗？”“下拉框「地区」展开了吗？”“单选框「自提」选中了吗？”。 |
+| 查资源管理器 | 同样模式下试“筛选扩展名「.txt」”。返回可见列表的匹配项数量，无法覆盖隐藏项。 |
+| 核对日期 | “填写日期「2028-02-29」”检查日历日期和拟输入的文字。日期选择器和特殊格式仍需人工核对。 |
+| 查看 Office 或 WPS | 打开目标文档后输入“只读提取当前可见内容”。截图交给所选模型，只允许回答或询问。 |
+| 看编辑器 | 在只指引模式试“标出编辑器树节点「src」”。可用“编辑器标签「index.js」选中了吗？”核对可见标签。 |
+
+文件复制、移动和重命名通过受监督的界面操作完成。请核对源文件、目标位置和覆盖提示。复杂表格、开发工具、长任务仍需在自己的软件版本和模型上验证。
+
 
 **Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。按 F9 可以停止任务。
 
@@ -26,10 +44,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.8.8 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.8.8) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.8.9 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.8.9) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-3.8.8-win-x64.exe'
+$file = 'DesktopPilot-3.8.9-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -39,7 +57,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.8.8/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.8.9/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -290,7 +308,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-3.8.8-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-3.8.9-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 

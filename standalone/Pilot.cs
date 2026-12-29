@@ -542,7 +542,7 @@ sealed class Pilot {
         B("Models").Background = ColorOf(settings ? "#28446F" : "Transparent");
         if (settings) {
             loading=true;
-            TBox("Report").Text="Desktop Pilot 3.8.8 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
+            TBox("Report").Text="Desktop Pilot 3.8.9 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
                 "protocol="+profile.Protocol+" · localOnly="+profile.LocalOnly+" · review="+!String.IsNullOrEmpty(profile.ReviewModel))+
                 "\nhttps://github.com/linkpain/dsh-desktop-pilot/releases";
             Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
@@ -951,7 +951,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.8.8  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.8.9  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

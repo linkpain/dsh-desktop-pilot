@@ -338,3 +338,18 @@ export async function measureHelperStartup(count=10) {
     return rows
   }finally{try{await engine.dispose()}finally{await native.dispose()}}
 }
+
+// Report coverage separately from latency to avoid hiding missed actions.
+export function scenarioCoverage(rows) {
+  return Object.fromEntries(['staged','conversation','files','form'].map(scenario => {
+    const group = rows.filter(r => r.scenario === scenario)
+    const tally = journeySummary(group)
+    const interactive = ['files','form'].includes(scenario)
+    return [scenario, {
+      attempted:group.length, passed:tally.passed,
+      timeouts:group.filter(r => r.timedOut === true).length,
+      missedFirstAction:interactive ? group.length - tally.first.n : null,
+      meets95:interactive && group.length ? tally.passed * 100 >= group.length * 95 : null,
+    }]
+  }))
+}
