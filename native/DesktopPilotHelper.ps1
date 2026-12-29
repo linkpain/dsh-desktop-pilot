@@ -1976,8 +1976,21 @@ function Invoke-AppActivation($Request,$Screen) {
         if ([DesktopPilotNative]::StopPressed()) { return @{ ok=$false; error='STOP_PRESSED' } }
         $windows = @([DesktopPilotNative]::AppWindows($spec[0],$spec[1]))
         $front = Get-ForegroundInfo
+        $named = $null -ne $Request.exactTitle
+        if ($named) {
+            if ($Request.launch -or [string]::IsNullOrWhiteSpace($Request.exactTitle)) {
+                return @{ ok=$false; error='APP_FOCUS' }
+            }
+            $windows = @($windows | Where-Object {
+                $candidate = Get-WindowInfo $_
+                [string]::Equals($candidate.title,$Request.exactTitle,[StringComparison]::Ordinal)
+            })
+            if ($windows.Count -ne 1) { return @{ ok=$false; error='APP_AMBIGUOUS' } }
+            if ($activated -and $activated -ne $windows[0]) { return @{ ok=$false; error='APP_FOCUS' } }
+        }
         $already = (Get-AppId $front) -ceq $Request.app
         if ($already -and ($windows -contains $front.hwnd -or $Request.app -in @('calculator','paint'))) {
+            if ($named -and -not [string]::Equals($front.title,$Request.exactTitle,[StringComparison]::Ordinal)) { return @{ ok=$false; error='APP_FOCUS' } }
             if (Test-SensitiveWindow $front.title $front.process) { return @{ ok=$false; error='APP_FOCUS' } }
             if (-not [DesktopPilotNative]::OnScreen($front.hwnd,$Screen)) { return @{ ok=$false; error='APP_MONITOR' } }
             return @{ ok=$true; hwnd=$front.hwnd; app=$Request.app; method='foreground' }
@@ -1985,6 +1998,7 @@ function Invoke-AppActivation($Request,$Screen) {
         if ($windows.Count -gt 1) { return @{ ok=$false; error='APP_AMBIGUOUS' } }
         if ($windows.Count -eq 1 -and -not $activated) {
             $target = Get-WindowInfo $windows[0]
+            if ($named -and -not [string]::Equals($target.title,$Request.exactTitle,[StringComparison]::Ordinal)) { return @{ ok=$false; error='APP_FOCUS' } }
             if ((Get-AppId $target) -cne $Request.app -or (Test-SensitiveWindow $target.title $target.process)) {
                 return @{ ok=$false; error='APP_FOCUS' }
             }
