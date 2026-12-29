@@ -3795,3 +3795,32 @@ test('tab selection requires the same browser view and a unique visible tab',asy
     }finally{await env.engine.dispose()}
   }
 })
+
+test('form inspection distinguishes expansion and selection without model calls',async()=>{
+  for(const [kind,role,verb] of [['下拉框','ComboBox','展开'],['单选框','RadioButton','选中']]){
+    const item=withControl({role:'ControlType.'+role,name:'demo',checkedState:false})
+    const env=makeEnv({options:{settings:{routeMode:'fast',streamingConsent:true}},
+      frames:[{...makeFrame(1),foregroundHwnd:81,app:'edge'}],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,hwnd:81}
+        if(cmd==='uia.controls')return {ok:true,hwnd:81,origin:{x:-800,y:-400},controls:[item]}
+      }})
+    try{
+      env.engine.startCommand(kind+'「demo」'+verb+'了吗？')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().summary,kind+'未'+verb+'。')
+      assert.equal(env.model.requests.length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
+
+test('form date rejects impossible days and model substitutions before typing',async()=>{
+  const env=makeEnv({options:{settings:{mode:'background',streamingConsent:true}},scripts:['{"action":"type","text":"2028-03-01"}']})
+  try{
+    assert.throws(()=>env.engine.startCommand('输入日期「2027-02-29」'),/不存在/)
+    env.engine.startCommand('填写日期「2028-02-29」')
+    await env.engine.activeRun.promise
+    assert.match(env.engine.snapshot().error,/日期不一致/)
+    assert.equal(env.helper.calls.some(c=>c.cmd==='type'),false)
+  }finally{await env.engine.dispose()}
+})
