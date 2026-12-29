@@ -7,7 +7,7 @@ if ($Browser -eq 'WebView2') { $SdkDir = (Resolve-Path $SdkDir).Path }
 if ($Fixture) {
     $env:PATH = $SdkDir + ';' + $env:PATH
     $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $WorkDir 'profile'
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-background-networking --disable-component-update --no-first-run'
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility=complete --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-background-networking --disable-component-update --no-first-run'
     Add-Type -AssemblyName System.Windows.Forms,System.Drawing
     Add-Type -Path (Join-Path $SdkDir 'Microsoft.Web.WebView2.Core.dll')
     Add-Type -Path (Join-Path $SdkDir 'Microsoft.Web.WebView2.WinForms.dll')
@@ -94,7 +94,8 @@ try {
         $profile = Join-Path $WorkDir 'profile'
         $flags = @('--no-first-run','--no-default-browser-check','--disable-background-networking',
             '--disable-sync','--disable-component-update','--disable-extensions','--force-renderer-accessibility',
-            '--disable-features=msEdgeFirstRunExperience,msEdgeWelcomePage',
+            '--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding','--disable-background-timer-throttling',
+            '--disable-features=msEdgeFirstRunExperience,msEdgeWelcomePage,CalculateNativeWinOcclusion',
             '--window-size=1080,920',('--user-data-dir="'+$profile+'"'),('--app="'+$url+'"'))
         $child = Start-Process -FilePath $exe -ArgumentList $flags -WindowStyle Hidden -PassThru
         Add-Type -TypeDefinition @'
@@ -131,6 +132,8 @@ public static class PilotBrowserWindow {
         }
         if (-not $hwnd) { throw 'No dedicated test browser window' }
         [void][PilotBrowserWindow]::ShowWindowAsync([IntPtr]$hwnd,4)
+        # The renderer tree may not have attached when the initial title appears.
+        Start-Sleep -Milliseconds 900
     } else {
     $child = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList @(
         '-NoProfile','-STA','-ExecutionPolicy','RemoteSigned','-File',('"'+$PSCommandPath+'"'),'-Fixture',
@@ -175,8 +178,12 @@ public static class PilotBrowserWindow {
         throw "Unexpected page state for $key"
     }
     function Find-Target([string]$Name) {
-        $deadline = [DateTime]::UtcNow.AddSeconds(7)
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
+            if ($Browser -ne 'WebView2') {
+                $script:root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$hwnd)
+                if ($script:root.Current.ProcessId -ne $child.Id) { throw 'Unexpected browser process' }
+            }
             Read-Page
             $found = @($script:controls | Where-Object { $_.element.automationId -ceq $Name })
             if ($found.Count -eq 1) { break }

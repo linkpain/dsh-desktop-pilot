@@ -2882,3 +2882,23 @@ test('new Office and editor IDs require explicit consent and ambiguous choices p
     } finally { await env.engine.dispose() }
   }
 })
+
+test('same browser HWND with a different view invalidates the old click without leaking the view ID', async () => {
+  for (const app of ['chrome','edge']) {
+    const env = makeEnv({
+      frames: [{ ...makeFrame(1), app, foregroundHwnd: 33, browserView: 'PRIVATE-VIEW' },
+        { ...makeFrame(2,[7]), app, foregroundHwnd: 33, browserView: 'new' }],
+      scripts: ['{"action":"click","x":10,"y":20}', '{"action":"finish","summary":"checked"}'],
+      helperHandler(cmd) {
+        if (cmd === 'window.current') return { ok: true, hwnd: 33, browserView: 'new' }
+      },
+    })
+    try {
+      env.engine.startCommand('检查当前页面')
+      await env.engine.activeRun.promise
+      assert.equal(clicked(env).length, 0)
+      assert.equal(env.model.requests.length, 2)
+      assert.doesNotMatch(JSON.stringify(env.model.requests), /PRIVATE-VIEW/)
+    } finally { await env.engine.dispose() }
+  }
+})
