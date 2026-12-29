@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.6.9'
+    const VERSION = '3.7.0'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1960,6 +1960,7 @@ window.__ModuleLoader__.load({
                 (state.failureStage ? (zh ? ' · 中断位置 ' : ' · Failure ') + state.failureStage : '') +
                 (Number.isFinite(state.inferenceMs) ? (zh ? ' · 等待/执行 ' : ' · Wait/act ') + state.inferenceMs + '/' + state.executionMs + ' ms' : '') +
                 (Number.isFinite(state.startupMs) ? (zh ? ' · 启动 ' : ' · Startup ') + state.startupMs + ' ms' : '') +
+                (state.startupKind && state.startupKind !== 'unknown' ? ' · ' + (zh ? ({warm:'热启动',cold:'冷启动',warming:'预热中',restarted:'助手重启'})[state.startupKind] : state.startupKind) : '') +
                 (state.startupParts ? (zh ? ' · 就绪/授权/本机 ' : ' · Ready/consent/native ') + [state.startupParts.ready,state.startupParts.approval,state.startupParts.native].join('/') + ' ms' : '') +
                 (Number.isFinite(state.firstActionMs) ? (zh ? ' · 首次操作 ' : ' · First action ') + state.firstActionMs + ' ms' : '') +
                 (Number.isFinite(state.captureMs) ? (zh ? ' · 采集/定位/附件 ' : ' · Capture/locate/attach ') +
