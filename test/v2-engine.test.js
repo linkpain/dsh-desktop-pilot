@@ -3568,3 +3568,24 @@ test('startup timing separates readiness, permission and native work on both col
     }
   } finally { await env.engine.dispose() }
 })
+
+test('short scroll checks native direction and window without attachments or replay',async()=>{
+  const {localScrollIntent,localAppIntent}=await import('../lib/v2/planning.js')
+  for (const text of ['别向下滚动','向上滚动9格','向上滚动再提交']) assert.equal(localScrollIntent(text),null)
+  assert.equal(localAppIntent('切换到谷歌浏览器').app,'chrome')
+  for(const outcome of ['ok','unverified','window']){
+    const env=makeEnv({options:{settings:{streamingConsent:true,mode:'background',routeMode:'fast'}},
+      frames:[{...makeFrame(1),foregroundHwnd:33},{...makeFrame(2,[7]),foregroundHwnd:outcome==='window'?40:33}],
+      helperHandler(cmd,args){
+        if(cmd==='window.current')return {ok:true,hwnd:33}
+        if(cmd==='scroll')return {ok:true,background:true,method:'scroll',verified:outcome==='unverified'?null:'scrolled'}
+      }})
+    try{
+      env.engine.startCommand('请向下滚动2格')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().phase,outcome==='ok'?'done':'error',env.engine.snapshot().message)
+      assert.deepEqual(env.helper.calls.filter(c=>c.cmd==='scroll').map(c=>c.args.deltaY),[-2])
+      assert.equal(env.model.requests.length+env.images.length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
