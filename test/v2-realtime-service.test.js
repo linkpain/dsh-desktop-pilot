@@ -813,6 +813,16 @@ test('stable spoken control cue only annotates, correction and late tab switch i
     partial('点击最右按钮')
     await waitFor(()=>cues.length===2)
     assert.equal(cues.pop().kind,'guide')
+    const before=commands.filter(c=>c==='uia.controls').length
+    partial('先指出最左按钮，然后')
+    partial('先指出最左按钮，然后看标题')
+    await waitFor(()=>cues.length===2)
+    assert.equal(cues.pop().label,'最左按钮')
+    assert.equal(commands.filter(c=>c==='uia.controls').length,before+1)
+    partial('先指出最左按钮，不对，改成指出最右按钮')
+    await waitFor(()=>cues.length===2)
+    assert.equal(cues.pop().label,'最右按钮')
+    partial('先指出最左按钮，然后不要点击')
     tab='b'
     partial('标出最左侧的按钮')
     await new Promise(r=>setTimeout(r,270))
