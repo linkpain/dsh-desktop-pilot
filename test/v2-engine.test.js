@@ -3584,3 +3584,25 @@ test('a short first-content deadline only applies before the first delta and hon
     assert.equal(clicked(env).length,0)
   }finally{await env.engine.dispose()}
 })
+
+test('literal input proof needs exact native readback and the original document',async()=>{
+  for(const result of ['ok','missing','window','compound']){
+    const env=makeEnv({options:{settings:{streamingConsent:true,routeMode:'fast',mode:'background'}},
+      frames:[{...makeFrame(1),foregroundHwnd:81},{...makeFrame(2,[8]),foregroundHwnd:result==='window'?82:81}],
+      scripts:['{"action":"type","text":"abc"}','{"action":"finish","summary":"remote"}'],
+      helperHandler(cmd,args){
+        if(cmd==='window.current')return {ok:true,hwnd:81}
+        if(cmd==='uia.info')return {...withControl({role:'ControlType.Edit'}),targetRef:'edit'}
+        if(cmd==='type')return {ok:true,background:true,method:'value',verified:result==='missing'?null:'text-matched'}
+      }})
+    try{
+      env.engine.startCommand('输入「abc」'+(result==='compound'?'然后查看':''))
+      await env.engine.activeRun.promise
+      const state=env.engine.snapshot()
+      assert.equal(env.helper.calls.filter(c=>c.cmd==='type').length,1,state.message)
+      assert.equal(env.model.requests.length,['ok','window'].includes(result)?1:2,state.message)
+      if(result==='ok')assert.match(state.summary,/本机回读/)
+      if(result==='window')assert.equal(state.phase,'error')
+    }finally{await env.engine.dispose()}
+  }
+})
