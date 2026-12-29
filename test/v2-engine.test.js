@@ -3771,3 +3771,8 @@ test('busy post-action observation retries only the read in the same document',a
     }finally{await env.engine.dispose()}
   }
 })
+
+test('helper startup measurement rejects out of bounds sample sizes before spawning',async()=>{
+  const {measureHelperStartup}=await import('../scripts/accept-journey.mjs')
+  for(const n of [0,51,1.1,NaN])await assert.rejects(measureHelperStartup(n),/Invalid sample/)
+})

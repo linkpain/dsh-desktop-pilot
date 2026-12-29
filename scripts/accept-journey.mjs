@@ -303,3 +303,38 @@ export function journeySummary(rows) {
     withinThreeSeconds,
   }
 }
+
+// Windows-only diagnostic. The helper sees ping requests only: the screen,
+// pointer, microphone and provider are all excluded from this benchmark.
+export async function measureHelperStartup(count=10) {
+  if(!Number.isSafeInteger(count)||count<1||count>50)throw Error('Invalid sample count')
+  const {HelperClient}=await import('../lib/helper-client.js')
+  const native=new HelperClient({scriptPath:fileURLToPath(new URL('../native/DesktopPilotHelper.ps1',import.meta.url))})
+  const helper={
+    get child(){return native.child},get starting(){return native.starting},
+    running:()=>native.running(),ensure:()=>native.ensure(),
+    async request(cmd,args){
+      if(cmd==='ping')return native.request(cmd,args)
+      if(['poll','overlay.show','overlay.hide'].includes(cmd))return {ok:true}
+      throw Error('Unexpected helper command: '+cmd)
+    }
+  }
+  const ctx={llm:{async resolveModelInfo(){return {inputModalities:['text','image']}},stream(){throw Error('Unexpected inference')}},
+    agentDefaultModel:{currentSelection:()=>({provider:'synthetic',model:'local-test'})}}
+  const perception={async start(){},async stop(){},async latest(){
+    return {generation:1,width:800,height:600,app:'edge',bytes:Uint8Array.of(1),mime:'image/jpeg'}
+  }}
+  const engine=createV2Engine(ctx,{helper,perception,logger:{},settings:{streamingConsent:true,routeMode:'fast'}})
+  const rows=[]
+  try{
+    for(let i=0;i<=count;i++){
+      const begin=performance.now()
+      engine.startCommand('当前是哪个应用')
+      await engine.activeRun.promise
+      const s=engine.snapshot()
+      if(s.phase!=='done'||s.usage.requests||s.startupKind!==(i?'warm':'cold'))throw Error('Unexpected diagnostic state: '+s.phase+' '+s.startupKind)
+      rows.push({kind:s.startupKind,startupMs:s.startupMs,elapsedMs:Math.round(performance.now()-begin)})
+    }
+    return rows
+  }finally{try{await engine.dispose()}finally{await native.dispose()}}
+}
