@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.2.2'
+    const VERSION = '3.2.3'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1274,7 +1274,7 @@ window.__ModuleLoader__.load({
             }))
           } else if (event.type === 'transcript.partial') {
             if (typeof event.data?.text !== 'string' || !aliveRef.current) return
-            setVoiceText(event.data.text)
+            setVoiceText(zh && event.data.cue ? event.data.cue + ' · ' + event.data.text : event.data.text)
           } else if (event.type === 'transcript.final') {
             if (!aliveRef.current) return
             setVoiceText('')
