@@ -285,9 +285,20 @@ export function journeySummary(rows) {
     const n = values.length
     return {n, median:n ? (values[(n-1)>>1]+values[n>>1])/2 : null, p95:n ? values[Math.ceil(n*.95)-1] : null}
   }
+  const first = stats('firstActionMs')
+  const startup = stats('startupMs')
+  const passed = rows.filter(r=>r.passed===true).length
+  const withinThreeSeconds = rows.filter(r=>Number.isFinite(r.firstActionMs) && r.firstActionMs>=0 && r.firstActionMs<=3000).length
+  // Null means insufficient evidence. Keep all attempts in the reliability denominator.
+  const targets = {
+    success: rows.length ? passed * 100 >= rows.length * 98 : null,
+    startup: startup.n ? startup.median <= 1000 : null,
+    first: first.n ? first.median <= 5000 : null,
+    fastShare: first.n ? withinThreeSeconds * 2 >= first.n : null,
+  }
   return {
-    total:rows.length, passed:rows.filter(r=>r.passed===true).length,
-    first:stats('firstActionMs'), startup:stats('startupMs'), wait:stats('inferenceMs'), execution:stats('executionMs'),
-    withinThreeSeconds:rows.filter(r=>Number.isFinite(r.firstActionMs) && r.firstActionMs>=0 && r.firstActionMs<=3000).length,
+    total:rows.length, passed, failed:rows.length-passed, targets,
+    first, startup, wait:stats('inferenceMs'), execution:stats('executionMs'),
+    withinThreeSeconds,
   }
 }
