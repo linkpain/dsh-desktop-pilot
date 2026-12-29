@@ -310,3 +310,21 @@ test('optional cloud dictation needs consent, relays PCM only to active session 
     assert.doesNotMatch(JSON.stringify(seen), /secret-fixture|迟到/)
   } finally { await worker.close() }
 })
+
+test('stop during connection cannot enable the microphone after a delayed handshake', async () => {
+  let resolve
+  const events = []
+  class Slow {
+    onEvent(cb) { this.cb = cb }
+    connect() { return new Promise(r => {resolve = r}) }
+    async close() {}
+  }
+  const worker = makeSession(m => events.push(m), {voiceProvider: Slow})
+  try {
+    const open = worker.receive({type:'cloud.open', serial: 8, key:'temporary', model:'demo', consent:true, localOnly:false})
+    await worker.receive({type:'cloud.stop', serial:8})
+    resolve()
+    await open
+    assert.deepEqual(events.map(e => e.kind), ['off'])
+  } finally { await worker.close() }
+})

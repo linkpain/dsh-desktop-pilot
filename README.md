@@ -10,13 +10,13 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.3.8/DesktopPilot-3.3.8-win-x64.exe"><strong>下载 3.3.8 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.3.8">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.3.9/DesktopPilot-3.3.9-win-x64.exe"><strong>下载 3.3.9 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.3.9">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v3.3.8 · 推理卡顿恢复与写后只读复核**　规划模型长时间没有有效输出时中断当前请求，远端默认 45 秒、本机回环接口 90 秒。沿用调用预算和重试上限，已派发写操作时只读复核，不重复点击。
+**v3.3.9 · 双端稳定性与跨应用回归**　增加 36 组本机控件查询组合测试，并在跨窗口和网页任务中单独记录启动耗时。真实模型回归结果和测试边界见验收记录。
 
 **Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。按 F9 可以停止任务。
 
@@ -26,10 +26,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.3.8 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.3.8) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.3.9 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.3.9) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-3.3.8-win-x64.exe'
+$file = 'DesktopPilot-3.3.9-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -39,7 +39,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.3.8/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.3.9/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -63,7 +63,19 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | 后台操作 | 使用 Windows UI Automation 或窗口消息。部分控件无法操作，快捷键仍可能进入前台窗口。 |
 | 直接控制 | 使用真实鼠标和键盘，请全程监督。 |
 
-## 3.2 快速上手
+## 3.3 快速上手
+
+| 想做什么 | 可以这样试 |
+| --- | --- |
+| 看清当前页面 | 开启控件定位辅助，选「自动」「极速」或「经济」，输入「统计可见按钮」。命中本机规则时，首轮只统计识别到的控件，不上传图片。仍需屏幕授权，匹配失败会交给所选模型。 |
+| 学习软件 | 选择「指引」，输入「标出输入框」。黄色指示主目标，蓝绿色字母 A、B、C 标出对照控件。你自己操作后再让模型复核。 |
+| 拆解复合目标 | 试「查找本周订单并整理报告」。任务提纲会先在本机生成，规划模型可细化步骤。提纲只表示计划，完成情况以实际结果为准。 |
+| 跨应用核对日期 | 启用「分阶段」，第一行写「从记事本读取日期，只回答 YYYY-MM-DD」，第二行写「在 Excel 中查找 {{上一步日期}}」。核对替换结果后再继续。 |
+| 使用云端语音草稿 | 独立版在任务页单击「云端语音」。输入临时 OpenAI Realtime 密钥并明确同意后才向 api.openai.com 发送音频，可能计费。戴耳机使用，确认草稿后手动开始任务。 |
+
+跨阶段还可用 {{上一步文件名}} 传递简单文件名，例如 review-42.xlsx。仅允许以英文字母或数字开头的短文件名，主体可含下划线、连字符，扩展名限 csv、txt、xlsx、docx、pptx、md、pdf。不能包含目录或增加应用授权。一次交接一种内容，核对后再继续。
+
+**读懂耗时**　「启动」涵盖模型检查、必要的人工授权、助手准备和开始观察。「首次操作」从任务启动算起，包含启动耗时。「首段」为本轮等待首段模型输出的时间。规划请求长时间没有有效输出会中断，远程默认 45 秒，回环接口 90 秒。重试仍受预算限制，可能消耗额外额度。
 
 - **跨应用操作**　启用「分阶段」，输入「检查记事本，然后打开计算器，最后核对结果」。每次继续前核对上一段结果。含引号、条件或写入内容时请手动分行。
 - **控件对照**　在「指引」模式开启控件定位辅助，试试「指出收件人、通知选项和预览按钮」。黄色主目标用于当前操作，蓝色对照框只帮助定位。
@@ -83,7 +95,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | 更换显示器或调整缩放 | 结束共享，选择目标屏幕并重新授权。检测到布局异常后，旧帧失效。 |
 | 检查安装 | 在设置中展开「更新与本机诊断」。对外反馈前先核对摘要，无需提供配置文件。 |
 
-3.1.5 单机真实模型小样本首测通过 7/8。独立版引擎的文件任务首次超时，复测通过。详见[双端验收范围与限制](VALIDATION.md)。
+本轮覆盖分阶段识别、连续追问、跨窗口选文件和本地网页预览。详见[双端验收范围与限制](VALIDATION.md)。
 
 ## 3.0 桌面协作
 
@@ -91,7 +103,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 | --- | --- |
 | 让助手指路 | 选择「只指引」，启用控件定位辅助。可识别的控件移动时，标记会跟随位置。窗口、弹窗或控件身份变化后请重新观察。 |
 | 填写普通输入框 | 选择「极速」和「后台」。如果模型连续给出选框和输入，只有虚拟选框和控件复核都成功才会继续写入。请先用练习页测试。 |
-| 说话时提前指位置 | 插件用 Native Live，独立版在暂停任务时听写。试说「先标出右上角，然后……」。识别服务必须能返回中间转写。提前执行只限四角和中央的标记。 |
+| 说话时提前指位置 | 插件用 Native Live，独立版在暂停任务时听写。试说「先标出右上角，然后……」。识别服务必须能返回中间转写。可说「指出左侧，然后标出正下方」。临时转写只做提示和预热。 |
 | 修改正在执行的要求 | 在规划模式中说「先停一下，把任务改成核对金额」。核对替换草稿，再手动继续。F9 可以急停。 |
 | 了解耗时 | 首段耗时从发起模型请求开始。首次操作从任务开始或恢复计时，包含授权和模型等待，直到第一个有效桌面操作成功返回。 |
 | 在插件和 EXE 之间切换 | 两端升级到 3.0.5 或更高版本后，先结束另一端的共享，释放控制权，再开始任务。 |
@@ -235,7 +247,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-3.3.8-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-3.3.9-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 

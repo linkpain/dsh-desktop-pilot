@@ -390,3 +390,16 @@ test('duplicate transcript and response completion speak only once per turn', ()
   }
   assert.equal(events.filter(e => e.type === 'output-transcript' && e.final).length, 2)
 })
+
+test('a backed up realtime socket stops accepting new microphone audio', async () => {
+  const provider = new OpenAIRealtimeProvider({ apiKey: 'test' })
+  let sent = 0
+  provider.socket = { bufferedBytes: 4*1024*1024, sendJson() { sent++ } }
+  provider.connected = true
+  await assert.rejects(provider.sendAudio(Buffer.alloc(1600)),/积压/)
+  assert.equal(sent,0)
+  provider.socket.bufferedBytes = 0
+  await provider.sendAudio(Buffer.alloc(1600))
+  assert.equal(sent,1)
+  await provider.close()
+})

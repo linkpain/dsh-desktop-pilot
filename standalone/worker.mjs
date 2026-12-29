@@ -67,7 +67,8 @@ export function makeSession(send, options = {}) {
         ...(s.canRevise ? { pausedGoal: s.transcript } : {}),
         metering: s.usage?.requests ? s.usage.requests + ' 次请求 · ' + s.usage.totalTokens + ' tokens' +
           (s.missingUsage ? ' · 用量不完整' : '') + (s.estimatedCents ? ' · 估计 ' + s.estimatedCents.toFixed(3) + ' 分' : '') : '',
-        activeModel: (s.activeModel || '') +
+        activeModel: (s.modelRole === 'local' ? '本机控件查询' : s.activeModel || '') +
+          (Number.isFinite(s.startupMs) ? ' · 启动 ' + s.startupMs + ' ms' : '') +
           (Number.isFinite(s.captureMs) ? ' · 采集/定位/附件 ' + [s.captureMs, s.locateMs, s.attachmentMs].join('/') + ' ms' + (s.reusedAttachment ? ' ↻' : '') : '') + (Number.isFinite(s.firstActionMs) ? ' · 首次操作 ' + s.firstActionMs + ' ms' : '') +
           (Number.isFinite(s.firstDeltaMs) ? ' · 首段 ' + s.firstDeltaMs + ' ms' : ''), step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         trail: s.actions.slice(-3).map(a => a.step + ' ' + a.label).join(' → '),
@@ -95,8 +96,11 @@ export function makeSession(send, options = {}) {
       if (type !== 'cloud.audio' || !live.ready || typeof input.pcm !== 'string' ||
           !/^[A-Za-z0-9+/]{2134}==$/.test(input.pcm)) return
       const current = live
+      if (current.sending) return disconnectVoice('error')
+      current.sending = true
       try { await current.provider.sendAudio(Buffer.from(input.pcm, 'base64')) }
       catch { if (current === live) disconnectVoice('error') }
+      finally { current.sending = false }
       return
     }
     disconnectVoice()
@@ -122,6 +126,7 @@ export function makeSession(send, options = {}) {
       })
       await provider.connect()
       if (current === live) { live.ready = true; relay('ready') }
+      else await provider.close()
     } catch {
       if (!current) error()
       else if (current === live) disconnectVoice('error')

@@ -72,7 +72,7 @@ export async function runJourney(ctx, selection, { row, voice = false, offline =
     const state = engine.snapshot()
     // A failed shell read-back should not erase evidence of earlier actions.
     const outcome = await helper.request('outcome').catch(() => null)
-    const metrics = { row: row + 1, firstActionMs: state.firstActionMs, turns: state.turn, requests: state.usage.requests,
+    const metrics = { row: row + 1, firstActionMs: state.firstActionMs, startupMs: state.startupMs, turns: state.turn, requests: state.usage.requests,
       preflight: state.usage.requests === 0 && state.phase === 'error',
       read: reference === target, selected: outcome?.selected?.length === 1 && outcome.selected[0] === target + '.txt',
       clicks: events.filter(x => x === 'click').length, claimed: Boolean(answer), exact: answer === target }
@@ -83,6 +83,7 @@ export async function runJourney(ctx, selection, { row, voice = false, offline =
       metrics.passed = true
     } catch { metrics.passed = false }
     if (offline && !metrics.passed) throw Error(state.message)
+    metrics.stage = failureStage(state, metrics)
     report(metrics)
     return metrics
   } finally {
@@ -94,6 +95,20 @@ export async function runJourney(ctx, selection, { row, voice = false, offline =
 if (process.argv[1] === fileURLToPath(import.meta.url) && ['--calibrate-journey', '--calibrate-voice'].includes(process.argv[2])) {
   await runJourney(null, { provider: 'fixture', model: 'offline' },
     { row: 1, offline: true, voice: process.argv[2] === '--calibrate-voice' })
+}
+
+// Per-run diagnostics use fixed codes only. Never persist an endpoint, screenshot,
+// transcript, provider response, raw error or the document's identifiers.
+export function failureStage(state, result) {
+  if (result.passed) return 'done'
+  if (result.preflight) return 'preflight'
+  if (state.phase === 'done') return result.exact ? 'outcome' : 'answer'
+  if (state.phase === 'limit') return 'limit'
+  if (/未执行|控件|键盘|输入框/.test(state.error)) return 'target'
+  if (/画面|抓屏|截图|窗口|Fixture|frame/i.test(state.error)) return 'observation'
+  if (/模型|请求|连接|超时/.test(state.error)) return 'inference'
+  if (result.previews === 1 || result.selected) return 'verification'
+  return 'incomplete'
 }
 
 export async function runForm(ctx, selection, { row, voice = false, report = console.log } = {}) {
@@ -115,7 +130,7 @@ export async function runForm(ctx, selection, { row, voice = false, report = con
     // A fixture that failed before inference must remain visible in the denominator.
     // Never log provider errors, the answer, DOM text, or screenshot data.
     const preflight = state.usage.requests === 0 && state.phase === 'error'
-    const result = { preflight, firstActionMs: state.firstActionMs, turns: state.turn, requests: state.usage.requests, claimed: Boolean(answer),
+    const result = { preflight, firstActionMs: state.firstActionMs, startupMs: state.startupMs, turns: state.turn, requests: state.usage.requests, claimed: Boolean(answer),
       exact: answer === target, typed: outcome.state.recipient === target, toggles: outcome.state.changed,
       previews: outcome.state.opened, submitted: outcome.state.accepted, outside: outcome.state.outside }
     try {
@@ -123,6 +138,7 @@ export async function runForm(ctx, selection, { row, voice = false, report = con
       verifyStage('browser', target, answer, outcome)
       result.passed = true
     } catch { result.passed = false }
+    result.stage = failureStage(state, result)
     report(result)
     return result
   } finally { await engine.dispose() }

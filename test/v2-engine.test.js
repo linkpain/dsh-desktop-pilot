@@ -3162,3 +3162,31 @@ test('a timeout after a click enters read-only review and never repeats input', 
     assert.equal(env.engine.snapshot().reviews,1)
   } finally { await env.engine.dispose() }
 })
+
+test('36 local counts across execution modes count only permitted controls with no inference or input', async () => {
+  for (const routeMode of ['fast','economy','auto']) for (const mode of ['background','drive','guide','dry-run']) {
+    for (const [role,label] of [['Button','按钮'],['Edit','输入框'],['CheckBox','复选框']]) {
+      const env = makeEnv({ options:{ mode, settings:{ ...indexedSettings.settings, mode, routeMode } },
+        helperHandler(cmd) {
+          if (cmd === 'uia.controls') return indexedControls(withControl({role:'ControlType.' + role}),
+            withControl({role:'ControlType.' + role, runtimeId:'private',password:true}))
+        } })
+      try {
+        env.engine.startCommand('统计可见' + label)
+        await env.engine.activeRun.promise
+        const state = env.engine.snapshot()
+        assert.equal(state.summary,'本轮控件列表中识别到 1 个' + label + '。')
+        assert.ok(state.startupMs >= 0)
+        assert.deepEqual([state.usage.requests,env.images.length,clicked(env).length],[0,0,0])
+      } finally { await env.engine.dispose() }
+    }
+  }
+})
+
+test('journey diagnostics expose fixed stages only', async () => {
+  const {failureStage} = await import('../scripts/accept-journey.mjs')
+  assert.equal(failureStage({phase:'error',error:'private-value'},{previews:1}), 'verification')
+  assert.equal(failureStage({phase:'error',error:'private-value'},{preflight:true}), 'preflight')
+  assert.equal(failureStage({phase:'done'},{exact:false}), 'answer')
+  assert.equal(failureStage({phase:'done'},{passed:true}), 'done')
+})
