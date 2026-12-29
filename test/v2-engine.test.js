@@ -3211,3 +3211,20 @@ test('journey diagnostics expose fixed stages only', async () => {
   assert.equal(failureStage({phase:'done'},{exact:false}), 'answer')
   assert.equal(failureStage({phase:'done'},{passed:true}), 'done')
 })
+
+test('diagnostic phases distinguish native dispatch from missing observations without retaining raw data', async () => {
+  for (const expected of ['dispatch', 'observation', 'attachment']) {
+    const env = makeEnv({scripts:['{"action":"click","x":22,"y":23}'],
+      helperHandler(cmd) { if (cmd === 'click') throw Error('fixture fault') } })
+    try {
+      const fail = async () => { throw Error('fixture fault') }
+      if (expected === 'attachment') env.ctx.attachments.saveImage = fail
+      if (expected === 'observation') env.perception.latest = fail
+      env.engine.startCommand('观察')
+      await env.engine.activeRun.promise
+      const snapshot = env.engine.snapshot()
+      assert.equal(snapshot.failureStage, expected)
+      assert.ok(snapshot.executionMs >= 0 && snapshot.inferenceMs >= 0)
+    } finally { await env.engine.dispose() }
+  }
+})
