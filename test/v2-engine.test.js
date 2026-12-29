@@ -3542,3 +3542,15 @@ test('a new view or window after a click requires a fresh target before typing',
     }
   }
 })
+
+test('journey targets distinguish missing samples, boundary values and failures',async()=>{
+  const {journeySummary}=await import('../scripts/accept-journey.mjs')
+  assert.deepEqual(journeySummary([]).targets,{success:null,startup:null,first:null,fastShare:null})
+  const rows = Array.from({length:50},(_,i)=>({passed:i>0,firstActionMs:[3000,7000,-1,Infinity][i],startupMs:1000}))
+  const atLimit = journeySummary(rows)
+  assert.equal(atLimit.failed,1)
+  assert.deepEqual(atLimit.targets,{success:true,startup:true,first:true,fastShare:true})
+  rows.push({passed:false,firstActionMs:7000,startupMs:1001})
+  assert.deepEqual(journeySummary(rows).targets,{success:false,startup:true,first:false,fastShare:false})
+  assert.equal(journeySummary([{startupMs:1001}]).targets.startup,false)
+})
