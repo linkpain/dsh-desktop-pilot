@@ -535,9 +535,31 @@ public static class DesktopPilotWatcher
 
     // Only compare a small tile locally during idle periods. This tile
     // never reaches SaveLatest, the host, or a model.
+    static Point? lastClick;
+    static long lastClickAt;
+    public static void ObserveClick(int x, int y)
+    {
+        lock (gate)
+        {
+            if (!running) return;
+            lastClick = new Point(x, y);
+            lastClickAt = Stopwatch.GetTimestamp();
+        }
+    }
     static bool PointerChanged(Rectangle screen)
     {
-        Point p = System.Windows.Forms.Cursor.Position;
+        Point pointer = System.Windows.Forms.Cursor.Position;
+        if (TileChanged(screen, pointer)) return true;
+        Point? click;
+        lock (gate)
+        {
+            if (Stopwatch.GetTimestamp() - lastClickAt > 8L * Stopwatch.Frequency) lastClick = null;
+            click = lastClick;
+        }
+        return click.HasValue && click.Value != pointer && TileChanged(screen, click.Value);
+    }
+    static bool TileChanged(Rectangle screen, Point p)
+    {
         if (!screen.Contains(p)) return false;
         Rectangle tile = Rectangle.Intersect(screen, new Rectangle(p.X - 80, p.Y - 48, 160, 96));
         using (Bitmap sample = new Bitmap(tile.Width, tile.Height, PixelFormat.Format24bppRgb))
@@ -617,6 +639,7 @@ public static class DesktopPilotWatcher
         lock (gate)
         {
             if (latest != null) { latest.Dispose(); latest = null; }
+            lastClick = null;
             generation = 0;
             lastHash = "";
         }
@@ -2194,11 +2217,13 @@ while ($true) {
                 }
                 elseif ($mode -eq 'background') {
                     $result = Invoke-BackgroundClick ([int]$req.x) ([int]$req.y) $button $count ([string]$req.targetRef)
+                    if ($result.ok) { [DesktopPilotWatcher]::ObserveClick([int]$req.x, [int]$req.y) }
                     Write-Reply (Merge-Reply @{ id = $id; mode = $mode } $result)
                 }
                 else {
                     Mark-AiInput
                     [DesktopPilotNative]::Click([int]$req.x, [int]$req.y, $button, $count)
+                    [DesktopPilotWatcher]::ObserveClick([int]$req.x, [int]$req.y)
                     Mark-AiInput
                     Write-Reply @{ id = $id; ok = $true; mode = $mode }
                 }
