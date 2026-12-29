@@ -1289,6 +1289,17 @@ function Get-UiInfo {
     catch { return $null }
 }
 
+# Keep the title local. Only an opaque, short-lived observation ID crosses IPC.
+$script:browserView = $null
+function Get-BrowserView($win) {
+    if ($win.process -notin @('chrome','msedge')) { $script:browserView=$null; return $null }
+    if (-not $script:browserView -or $script:browserView.hwnd -ne $win.hwnd -or
+        $script:browserView.title -cne $win.title) {
+        $script:browserView = @{ hwnd=$win.hwnd; title=$win.title; token=[guid]::NewGuid().ToString('N') }
+    }
+    return $script:browserView.token
+}
+
 function Get-ForegroundInfo {
     return Get-WindowInfo ([long][DesktopPilotNative]::GetForegroundWindow())
 }
@@ -2063,7 +2074,7 @@ while ($true) {
                     Write-Reply @{
                         id = $id; ok = $true; changed = $true; generation = $savedGeneration;
                         path = $file; mime = 'image/jpeg'; width = $w; height = $h;
-                        redacted = $redacted; app = (Get-AppId $privacy.window); foregroundHwnd = $privacy.window.hwnd; dialog = $dialog;
+                        redacted = $redacted; browserView = (Get-BrowserView $privacy.window); app = (Get-AppId $privacy.window); foregroundHwnd = $privacy.window.hwnd; dialog = $dialog;
                         monitor = [DesktopPilotWatcher]::Monitor; displayKey = [DesktopPilotWatcher]::Layout;
                         cursor = @{ x = ($cursor.X - $screenBounds.X); y = ($cursor.Y - $screenBounds.Y) }
                     }
@@ -2244,13 +2255,13 @@ while ($true) {
             }
             'window.current' {
                 $scope = Get-UiScope $screenBounds -DialogOnly
-                Write-Reply @{ id = $id; ok = $true; hwnd = $scope.window.hwnd; dialog = $scope.dialog }
+                Write-Reply @{ id = $id; ok = $true; hwnd = $scope.window.hwnd; dialog = $scope.dialog; browserView = (Get-BrowserView $scope.window) }
             }
             'uia.controls' {
                 $scope = Get-UiScope $screenBounds
                 $candidates = @(Get-ControlCandidates $screenBounds $scope)
                 $current = Get-UiScope $screenBounds -DialogOnly
-                Write-Reply @{ id = $id; ok = $true; hwnd = $current.window.hwnd; dialog = $current.dialog; controls = $candidates; origin = @{ x = $screenBounds.X; y = $screenBounds.Y } }
+                Write-Reply @{ id = $id; ok = $true; hwnd = $current.window.hwnd; browserView = (Get-BrowserView $current.window); dialog = $current.dialog; controls = $candidates; origin = @{ x = $screenBounds.X; y = $screenBounds.Y } }
             }
             'uia.info' {
                 $hasPoint = ($req.PSObject.Properties.Name -contains 'x') -and ($req.PSObject.Properties.Name -contains 'y')
