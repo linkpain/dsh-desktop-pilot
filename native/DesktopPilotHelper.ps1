@@ -1014,6 +1014,16 @@ public static class DesktopPilotOverlay
                         g.DrawRectangle(outline,box);
                         g.DrawRectangle(edge,box);
                         if (hasPoint) DrawArrow(g,box.Left+box.Width/2,box.Top+box.Height/2,x,y,cyan,ink);
+                        int badgeX = Clamp(box.Right-11, 0, Math.Max(0, W-22));
+                        int badgeY = Clamp(box.Top>24 ? box.Top-23 : box.Bottom+1, 0, Math.Max(0, H-22));
+                        using (SolidBrush fill = new SolidBrush(ink))
+                        using (SolidBrush letters = new SolidBrush(cyan))
+                        using (Font badge = new Font("Segoe UI", 10f, FontStyle.Bold))
+                        using (StringFormat align = new StringFormat()) {
+                            align.Alignment = align.LineAlignment = StringAlignment.Center;
+                            g.FillEllipse(fill,badgeX,badgeY,22,22);
+                            g.DrawString("ABC".Substring(i/4,1),badge,letters,new RectangleF(badgeX,badgeY,22,22),align);
+                        }
                     }
                 }
                 Rectangle r = Rectangle.Empty;

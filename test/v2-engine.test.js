@@ -3106,3 +3106,29 @@ test('a reference remains bound to the destination after the initial focus check
     assert.equal(env.images.length,2)
   } finally { await env.engine.dispose() }
 })
+
+test('lesson overlays filter sensitive notes and vanish after a tab change', async () => {
+  for (const note of ['检查主目标与 A', '验证码 928376']) {
+    let view = 'first'
+    const env = makeEnv({
+      options: { mode: 'guide', settings: { controlHints: true, streamingConsent: true } },
+      frames: [{ ...makeFrame(1), foregroundHwnd: 81, browserView: 'first' }],
+      scripts: [JSON.stringify({action:'click',controlId:'t1-1',say:note})],
+      helperHandler(cmd) {
+        if (cmd === 'uia.controls') return { ...indexedControls(demoControl), hwnd:81, browserView:view }
+        if (cmd === 'window.current') return { ok:true, hwnd:81, browserView:view }
+        if (cmd === 'uia.info') return demoControl
+      },
+    })
+    try {
+      env.engine.startCommand('指引')
+      await waitFor(() => env.engine.snapshot().confirm?.kind === 'guide')
+      const show = env.helper.calls.find(c => c.cmd === 'overlay.show' && c.args.kind === 'guide')
+      assert.equal(show.args.label.includes(note), note.includes('主目标'))
+      const prior = env.helper.calls.length
+      view = 'other'
+      await waitFor(() => env.helper.calls.slice(prior).some(c => c.cmd === 'overlay.hide'), {timeout: 2000})
+      assert.equal(clicked(env).length, 0)
+    } finally { await env.engine.dispose() }
+  }
+})
