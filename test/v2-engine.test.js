@@ -3224,3 +3224,29 @@ test('layout query can acknowledge the exact privacy mask, older helpers still c
     } finally { await env.engine.dispose() }
   }
 })
+
+test('fast app route uses no model or attachments and checks the actual foreground', async () => {
+  const {localAppIntent} = await import('../lib/v2/planning.js')
+  for (const text of ['不要打开记事本','启动 Word 并写字','打开 Chrome.exe','切换到 Edge https://example.org','打开记事本或计算器']) assert.equal(localAppIntent(text),null)
+  for (const mismatch of [false,true]) {
+    let hwnd = 30
+    const env = makeEnv({ options:{settings:{streamingConsent:true,routeMode:'fast',mode:'background'}},
+      frames:[{...makeFrame(1),foregroundHwnd:30},{...makeFrame(2,[9]),foregroundHwnd:40,app:mismatch?'chrome':'edge'}],
+      helperHandler(cmd,args) {
+        if(cmd==='window.current') return {ok:true,hwnd}
+        if(cmd==='app.activate') {
+          assert.equal(args.launch,false)
+          hwnd=40
+          return {ok:true,hwnd,app:'edge'}
+        }
+      }
+    })
+    try {
+      env.engine.startCommand('切换到 Edge')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().phase,mismatch?'error':'done')
+      assert.equal(env.images.length,0)
+      assert.equal(env.helper.calls.filter(c=>c.cmd==='app.activate').length,1)
+    } finally { await env.engine.dispose() }
+  }
+})
