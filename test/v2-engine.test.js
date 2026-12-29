@@ -3895,3 +3895,27 @@ test('command palette invocation in an editor is reviewed',async()=>{
   for(const process of ['Code','devenv','Cursor'])
     assert.equal(riskForAction({action:'key',keys:'ctrl+shift+p'},{uiInfo:{window:{process}}}).level,3)
 })
+
+test('extended redraw recovery retries only the observation and stops on view drift',async()=>{
+  for(const drift of [false,true]){
+    let reads=0, changed=false
+    const env=makeEnv({scripts:['{"action":"click","x":7,"y":13}','{"action":"finish","summary":"ok"}'],
+      helperHandler(cmd){if(cmd==='window.current')return {ok:true,hwnd:88,browserView:changed?'other':'same'}}})
+    env.perception.latest=async()=>{
+      reads++
+      if(reads===2 || reads===3){
+        changed=drift && reads===3
+        throw Object.assign(Error('busy'),{code:'EBUSY'})
+      }
+      return {...makeFrame(reads,[reads]),foregroundHwnd:88,app:'edge',browserView:'same'}
+    }
+    try{
+      env.engine.startCommand('点击一次后检查页面')
+      await env.engine.activeRun.promise
+      assert.equal(clicked(env).length,1)
+      assert.equal(reads,drift?3:4)
+      assert.equal(env.engine.snapshot().phase,drift?'error':'done')
+      assert.equal(env.model.requests.length,drift?1:2)
+    }finally{await env.engine.dispose()}
+  }
+})
