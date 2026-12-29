@@ -3525,13 +3525,13 @@ test('a new view or window after a click requires a fresh target before typing',
 test('journey targets distinguish missing samples, boundary values and failures',async()=>{
   const {journeySummary}=await import('../scripts/accept-journey.mjs')
   assert.deepEqual(journeySummary([]).targets,{success:null,startup:null,first:null,fastShare:null})
-  const rows = Array.from({length:50},(_,i)=>({passed:i>0,firstActionMs:[3000,7000,-1,Infinity][i],startupMs:1000}))
+  const rows = Array.from({length:50},(_,i)=>({passed:i>1,firstActionMs:[3000,13000,-1,Infinity][i],startupMs:1500}))
   const atLimit = journeySummary(rows)
-  assert.equal(atLimit.failed,1)
+  assert.equal(atLimit.failed,2)
   assert.deepEqual(atLimit.targets,{success:true,startup:true,first:true,fastShare:true})
-  rows.push({passed:false,firstActionMs:7000,startupMs:1001})
+  rows.push({passed:false,firstActionMs:13000,startupMs:1501},{passed:false,firstActionMs:13500})
   assert.deepEqual(journeySummary(rows).targets,{success:false,startup:true,first:false,fastShare:false})
-  assert.equal(journeySummary([{startupMs:1001}]).targets.startup,false)
+  assert.equal(journeySummary([{startupMs:1501}]).targets.startup,false)
 })
 
 test('startup timing separates readiness, permission and native work on both cold and warm runs', async () => {
@@ -3646,4 +3646,15 @@ test('corner requests reject full frames and prevent writes across document appl
       }finally{await env.engine.dispose()}
     }
   }
+})
+
+test('preparation durations are reported independently and the 30 percent fast boundary is inclusive',async()=>{
+  const {journeySummary}=await import('../scripts/accept-journey.mjs')
+  const rows=Array.from({length:10},(_,i)=>({firstActionMs:i<3?3000:8000,nativeMs:i,approvalMs:0,readyMs:i?null:141}))
+  const s=journeySummary(rows)
+  assert.equal(s.preparation.ready.n,1)
+  assert.equal(s.preparation.approval.median,0)
+  assert.equal(s.preparation.native.median,4.5)
+  assert.equal(s.targets.fastShare,true)
+  assert.equal(s.targets.first,true)
 })
