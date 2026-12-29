@@ -41,6 +41,13 @@ sealed class PilotSpeech : IDisposable {
     int generation;
     // Accessed only on the serialized audio worker.
     long quietUntil;
+    string lastPlayback;
+    long echoDeadline;
+    bool PlaybackTail(string value) {
+        if (System.Diagnostics.Stopwatch.GetTimestamp()>echoDeadline || String.IsNullOrEmpty(lastPlayback)) return false;
+        string phrase=value.Trim();
+        return phrase.Length>=6 && String.Equals(phrase,lastPlayback,StringComparison.OrdinalIgnoreCase);
+    }
     bool outputDevice;
     bool disposed;
 
@@ -113,10 +120,22 @@ sealed class PilotSpeech : IDisposable {
                 device = create();
                 outputDevice = !listen;
                 if (listen) {
+                    string previous=null;
                     device.Listen(live,
                         () => deliver(() => { if (Detected != null) Detected(); }),
-                        draft => deliver(() => { if (Partial != null) Partial(draft); }),
+                        draft => {
+                            if(String.IsNullOrWhiteSpace(draft) || draft.Length>2000 || PlaybackTail(draft))return;
+                            string part=draft.Trim();
+                            if(previous==part)return;
+                            previous=part;
+                            deliver(() => { if (Partial != null) Partial(part); });
+                        },
                         (value, confidence) => {
+                            previous=null;
+                            if(value!=null && PlaybackTail(value)) {
+                                deliver(() => { if(SignalHint!=null)SignalHint("疑似扬声器回声，请重新说出指令或改用文字。"); });
+                                return;
+                            }
                             if (!(confidence >= 0f && confidence <= 1f) || value == null || value.Length > 2000) return;
                             if (confidence < 0.45f || String.IsNullOrWhiteSpace(value)) {
                                 // A tentative phrase may only be reviewed in the idle editor.
@@ -133,6 +152,7 @@ sealed class PilotSpeech : IDisposable {
                         advice => deliver(() => { if(SignalHint != null)SignalHint(advice); }),
                         () => finish(true));
                 } else {
+                    lastPlayback=text.Trim();
                     device.Speak(live, text, finish);
                 }
             } catch {
@@ -148,6 +168,7 @@ sealed class PilotSpeech : IDisposable {
         device = null;
         if (previous != null) {
             previous.Dispose();
+            if (outputDevice) echoDeadline=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency;
             if (outputDevice) quietUntil=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency*15/100;
         }
     }
@@ -321,12 +342,12 @@ sealed class PilotSpeech : IDisposable {
     sealed class FakeDevice : IDevice {
         public Action Detected, Failed;
         public Action<string,float> Words;
-        public Action<string> Rejected;
+        public Action<string> Rejected, Draft;
         public Action<bool> Finished;
         public bool Closed, Broken;
         public void Listen(Func<bool> live, Action detect, Action<string> partial, Action<string,float> words, Action<string> rejected, Action<string> advice, Action fail) {
             if (Broken) throw new InvalidOperationException();
-            Detected = detect; Words = words; Rejected = rejected; Failed = fail;
+            Detected = detect; Draft=partial; Words = words; Rejected = rejected; Failed = fail;
         }
         public void Speak(Func<bool> live, string text, Action<bool> finish) { Finished = finish; }
         public void Dispose() { Closed = true; }
@@ -371,6 +392,10 @@ sealed class PilotSpeech : IDisposable {
         if (active != null || voice.Listening) return false;
         voice.Start(); drain();
         var mic = active;
+        int previews=0;
+        voice.Partial+=s=>previews++;
+        mic.Draft("测试");mic.Draft(" 测试 ");mic.Draft(new String('a',2001));drain();
+        if(previews!=1)return false;
         mic.Detected(); mic.Words("noise", 0.1f); mic.Words("停止任务", 0.28f); mic.Words(" 一 ", 0.9f);
         mic.Detected(); mic.Words("二", 0.8f); drain();
         if (onsets != 2 || received != "一二" || tentative != "停止任务") return false;
@@ -380,13 +405,15 @@ sealed class PilotSpeech : IDisposable {
         if (hints != 1 || uncertainties != 3 || received != "一二") return false;
         mic.Rejected("停止");
         mic.Detected(); mic.Words("late", 1);
-        voice.Speak("local"); drain();
+        voice.Speak("本机播报内容。"); drain();
         if (!mic.Closed || !voice.Speaking || voice.Listening) return false;
         var speaker = active;
         mic.Failed(); mic.Words("echo", 1);
         speaker.Finished(false);
         voice.Start(); drain();
         if (!speaker.Closed || voice.Speaking || !voice.Listening) return false;
+        active.Words("本机播报内容。",1);drain();
+        if(received!="一二")return false;
         active.Failed(); drain();
         if (!active.Closed || voice.Listening || problems != 1) return false;
         broken = true;
