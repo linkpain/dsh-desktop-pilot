@@ -68,3 +68,16 @@ test('no checkpoint at an exhausted budget or while an interrupted write may sti
     assert.throws(() => nextStageCheckpoint({ ...finished(), ...patch }, limits))
   }
 })
+
+test('explicit sequence connectors split only opted-in, unambiguous goals', () => {
+  const text = '检查记事本，然后打开计算器，最后核对结果'
+  assert.equal(prepareCommand(text).stages, null)
+  const plan = prepareCommand(text, staged)
+  assert.equal(plan.command, '检查记事本')
+  assert.deepEqual(plan.stages.remaining, ['打开计算器', '核对结果'])
+  assert.equal(prepareCommand('Read, then check', staged).stages.total, 2)
+  for (const input of ['如果窗口存在，然后打开画图', '输入“你好，然后再见”', '检查，然后', '检查，然后停止']) {
+    assert.throws(() => prepareCommand(input, staged))
+  }
+  assert.equal(prepareCommand('查看，然后核实\n打开记事本', staged).command, '查看，然后核实')
+})

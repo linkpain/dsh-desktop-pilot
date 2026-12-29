@@ -2947,3 +2947,15 @@ test('guide annotations accept only this observation and never dispatch secondar
     assert.equal(clicked(env).length, 0)
   } finally { await env.engine.dispose() }
 })
+
+test('repeated stale targets pause with no dispatch instead of retrying indefinitely', async () => {
+  const env = makeEnv({ options: { settings: { controlHints: true, streamingConsent: true } }, scripts: Array(4).fill('{"action":"click","controlId":"old-view"}') })
+  try {
+    env.engine.startCommand('检查窗口')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().canResume, true)
+    assert.match(env.engine.snapshot().message, /目标连续变化/)
+    assert.equal(env.model.requests.length, 3)
+    assert.equal(clicked(env).length, 0)
+  } finally { await env.engine.dispose() }
+})

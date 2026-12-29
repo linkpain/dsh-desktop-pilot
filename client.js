@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.2.7'
+    const VERSION = '3.2.8'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1786,7 +1786,7 @@ window.__ModuleLoader__.load({
       const voiceHint = reviewFirst && !textOnly
         ? (zh ? '空闲时语音只生成新任务草稿，核对后手动发送。' : 'Review your new task draft before sending.')
         : voiceInfo?.streaming ? TEXT.micHint : TEXT.micBatchHint
-      const commandHint = handoff ? (zh ? '例如，我已选中第二行' : 'What did you change?') : staged && !paused && !following ? (zh ? '每行一个完整目标，Shift + Enter 换行' : 'One goal per line · Shift + Enter') : appending ? (zh ? '仅填写新增约束或更正' : 'Add a requirement or correction') : paused ? (zh ? '输入完整新目标，替换原任务' : 'Replace the current goal')
+      const commandHint = handoff ? (zh ? '例如，我已选中第二行' : 'What did you change?') : staged && !paused && !following ? (zh ? '手动分行，或用「，然后」连接独立目标' : 'One goal per line · Shift + Enter') : appending ? (zh ? '仅填写新增约束或更正' : 'Add a requirement or correction') : paused ? (zh ? '输入完整新目标，替换原任务' : 'Replace the current goal')
         : following && state?.awaitingReply ? (zh ? '回答上轮问题，补充要求' : 'Answer the previous question')
         : following ? (zh ? '输入追问或补充说明' : 'Ask a follow-up')
         : textOnly ? TEXT.typeCommand : TEXT.placeholder
@@ -1965,7 +1965,7 @@ window.__ModuleLoader__.load({
                 voiceMode ? h('small', null, zh ? '切换会关麦' : 'Switching stops mic') : null) : null,
               !running && !paused && !voiceMode && !following && !staleFollow && !status?.realtime?.active ? h('button', {
                 type: 'button', className: 'dsh-dp-mainbtn', 'aria-pressed': staged, onClick: () => setStaged(!staged),
-              }, (staged ? '✓ ' : '') + (zh ? '分阶段 · 2～5 行，逐段确认' : 'Stages · 2–5 lines, confirm each')) : null,
+              }, (staged ? '✓ ' : '') + (zh ? '分阶段 · 2～5 步，逐段确认' : 'Stages · 2–5 lines, confirm each')) : null,
               state?.stage ? h('div', { className: 'dsh-dp-hint' },
                 (zh ? '阶段 ' : 'Stage ') + state.stage.current + '/' + state.stage.total +
                 (zh ? ' · 总轮次 ' : ' · Turns ') + state.turn + '/' + state.maxTurns +
