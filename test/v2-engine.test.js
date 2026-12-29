@@ -3797,3 +3797,22 @@ test('named window selection keeps the literal title local and forbids launch',a
     assert.equal(hwnd,40)
   }finally{await env.engine.dispose()}
 })
+
+test('tab selection requires the same browser view and a unique visible tab',async()=>{
+  for(const app of ['chrome','edge','notepad']){
+    const item=withControl({role:'ControlType.TabItem',name:'demo',checkedState:true})
+    const scope={hwnd:81,browserView:'view'}
+    const env=makeEnv({options:{settings:{routeMode:'auto',streamingConsent:true}},
+      frames:[{...makeFrame(1),foregroundHwnd:81,app,browserView:'view'}],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,...scope}
+        if(cmd==='uia.controls')return {ok:true,...scope,origin:{x:-800,y:-400},controls:[item]}
+      }})
+    try{
+      env.engine.startCommand('标签页「demo」选中了吗？')
+      await env.engine.activeRun.promise
+      assert.match(env.engine.snapshot().summary,app==='notepad'?/未能唯一/:/标签页已选中/)
+      assert.equal(env.images.length+env.model.requests.length+clicked(env).length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
