@@ -3458,3 +3458,35 @@ test('fast lookup overlaps UIA and falls back to the approved primary without a 
     }finally{await env.engine.dispose()}
   }
 })
+
+test('guide takeover only reopens consent for the unchanged window and never after stop',async()=>{
+  for (const outcome of ['same','tab','stop']) {
+    let polls=0
+    const env=makeEnv({frames:[{...makeFrame(1),foregroundHwnd:4,browserView:'a'}],
+      scripts:['{"action":"wait","ms":800}'],
+      options:{guideQuietMs:20,settings:{mode:'guide',streamingConsent:true,guideAutoReview:true}},
+      helperHandler(cmd){
+        if(cmd==='poll')return {ok:true,userInput:++polls===2}
+        if(cmd==='window.current')return {ok:true,hwnd:4,browserView:outcome==='tab'?'b':'a'}
+      }})
+    try{
+      const e=env.engine
+      e.startCommand('指引')
+      await e.activeRun.promise
+      assert.equal(e.snapshot().phase,'paused')
+      if(outcome==='stop')e.stop()
+      if(outcome==='same'){
+        await waitFor(()=>e.snapshot().confirm?.kind==='consent')
+        const resumed=e.activeRun
+        e.confirmAnswer(e.snapshot().confirm.id,false)
+        await resumed.promise
+      }else{
+        await new Promise(resolve=>setTimeout(resolve,310))
+        assert.ok(!e.activeRun)
+        assert.equal(e.snapshot().canResume,outcome==='tab')
+      }
+      assert.equal(env.images.length,1)
+      assert.equal(clicked(env).length,0)
+    }finally{await env.engine.dispose()}
+  }
+})

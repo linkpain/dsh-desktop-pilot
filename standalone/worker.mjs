@@ -36,7 +36,7 @@ export function configuration(input) {
     priceRate: input.priceRate ?? 0,
     costLimit: input.costLimit ?? 0,
     plannerStream: stream === true, mode, monitor, controlHints: true,
-    confirmSideEffects: true, streamingConsent: false, physicalInputInterrupt: true, emergencyKey: 'F9',
+    guideAutoReview: input.guideAutoReview === true, confirmSideEffects: true, streamingConsent: false, physicalInputInterrupt: true, emergencyKey: 'F9',
   }
 }
 
