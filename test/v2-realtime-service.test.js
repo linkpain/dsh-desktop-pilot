@@ -889,3 +889,20 @@ test('correction with no preceding speech-start cancels queued tools',async()=>{
     assert.ok(engine.events('voice.bargein').length)
   }finally{await service.stop()}
 })
+
+test('live window inspection detects modal changes even with identical image bytes',async()=>{
+  const {engine,provider,service}=makeService()
+  let gen=1
+  engine.perception.latest=async({force})=>({foregroundHwnd:7,generation:gen,width:400,height:300,
+    bytes:Buffer.from('same'),dialog:force&&gen===2?{id:'private',x:4,y:4,width:80,height:80}:null})
+  try{
+    await service.start()
+    await waitFor(()=>provider.frames.length===1)
+    gen=2
+    await waitFor(()=>provider.frames.length===2)
+    assert.equal(provider.frames[1].dialog.id,'private')
+    assert.equal(engine.events('realtime.notice').length,1)
+    assert.doesNotMatch(JSON.stringify(engine.events('realtime.notice')),/private/)
+    assert.equal(engine.actions.length,0)
+  }finally{await service.stop()}
+})

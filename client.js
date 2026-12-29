@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.7.3'
+    const VERSION = '3.7.4'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1279,7 +1279,7 @@ window.__ModuleLoader__.load({
             if (!aliveRef.current) return
             setVoiceText('')
           } else if (event.type === 'realtime.notice') {
-            if (aliveRef.current) setVoiceText(zh ? event.data.message : 'Live session ends in under 30 seconds.')
+            if (aliveRef.current) setVoiceText(zh ? event.data.message : event.data.message?.includes('30') ? 'Live session ends in under 30 seconds.' : 'Window or dialog changed. Rechecking the screen.')
           } else if (event.type === 'voice.error') {
             if (!aliveRef.current) return
             const code = event.data?.code
