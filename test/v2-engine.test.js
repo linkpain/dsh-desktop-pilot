@@ -3403,3 +3403,21 @@ test('one unsupported completion can be corrected by an observed write without r
     assert.equal(env.model.requests.length,4)
   }finally{await env.engine.dispose()}
 })
+
+test('cold capture retries once for a busy frame, never for a privacy or layout refusal', async () => {
+  for (const failure of ['EBUSY','DISPLAY_CHANGED','sensitive-window','persistent']) {
+    const env=makeEnv()
+    let attempts=0
+    try {
+      env.perception.latest=async()=>{
+        if (++attempts===1 || failure==='persistent')
+          throw Object.assign(Error('not available'),{code:failure==='persistent'?'EBUSY':failure})
+        return makeFrame(1)
+      }
+      env.engine.startCommand('查看页面')
+      await env.engine.activeRun.promise
+      assert.equal(env.model.requests.length,Number(failure==='EBUSY'))
+      assert.equal(attempts,['persistent','EBUSY'].includes(failure)?2:1)
+    } finally { await env.engine.dispose() }
+  }
+})

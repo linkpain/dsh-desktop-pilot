@@ -268,3 +268,15 @@ test('display faults latch across idle frames and FPS restarts until a new captu
     assert.deepEqual(readdirSync(dir), [])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('planner can defer the startup JPEG until its first forced observation', async () => {
+  const dir=mkdtempSync(join(tmpdir(),'pilot-first-'))
+  const helper=createFrameHelper(dir)
+  const hub=new PerceptionHub({helper,pollIntervalMs:5000})
+  try {
+    await hub.start({deferFrame:true})
+    assert.equal(helper.calls.length,1)
+    assert.ok((await hub.latest({force:true})).bytes.length)
+    assert.equal(helper.calls.filter(c=>c.cmd==='frame').length,1)
+  } finally { await hub.dispose();rmSync(dir,{recursive:true,force:true}) }
+})
