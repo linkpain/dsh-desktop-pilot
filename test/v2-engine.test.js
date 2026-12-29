@@ -3714,3 +3714,16 @@ test('local selection checks require a matching name, role, window and unambiguo
     }finally{await env.engine.dispose()}
   }
 })
+
+test('latency routing trials the approved fallback once per task after consecutive slow starts',async()=>{
+  for(const mode of ['auto','fast']){
+    const env=makeEnv({options:{slowResponseMs:0,settings:{routeMode:mode,backupModel:'spare'}},
+      frames:[makeFrame(1),makeFrame(2,[4]),makeFrame(3,[5]),makeFrame(4,[6])],
+      scripts:[...Array(3).fill('{"action":"wait","ms":10}'),'{"action":"finish","summary":"ok"}']})
+    try{
+      await approveTeam(env)
+      assert.deepEqual(env.model.requests.map(r=>r.model),['fake-vision','fake-vision','spare','fake-vision'])
+      assert.equal(env.engine.snapshot().summary,'ok')
+    }finally{await env.engine.dispose()}
+  }
+})
