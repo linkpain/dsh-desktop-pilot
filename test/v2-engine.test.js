@@ -3014,3 +3014,21 @@ test('matching pixels cannot reuse an attachment across tabs', async () => {
     assert.equal(env.images.length, 2)
   } finally { await env.engine.dispose() }
 })
+
+test('a local count does not create an attachment or call a model', async () => {
+  const env = makeEnv({ options: { settings: { ...indexedSettings.settings, routeMode: 'auto' } },
+    helperHandler(cmd) { if (cmd === 'uia.controls') return indexedControls(demoControl) } })
+  try {
+    env.engine.startCommand('统计可见按钮')
+    await env.engine.activeRun.promise
+    assert.match(env.engine.snapshot().summary, /1 个按钮/)
+    assert.deepEqual([env.images.length, env.model.requests.length, clicked(env).length], [0, 0, 0])
+  } finally { await env.engine.dispose() }
+})
+test('local guide grammar never dispatches in input mode or with trailing commands', async () => {
+  const { localControlQuery } = await import('../lib/v2/planning.js')
+  const items = [{ id: 'a', role: 'Button' }, { id: 'b', role: 'Button' }]
+  assert.equal(localControlQuery('标出按钮', items, 'background'), null)
+  assert.equal(localControlQuery('标出按钮然后点击', items, 'guide'), null)
+  assert.deepEqual(localControlQuery('标出按钮', items, 'guide').also, ['b'])
+})
