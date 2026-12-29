@@ -3845,3 +3845,27 @@ test('form date rejects impossible days and model substitutions before typing',a
     assert.equal(env.helper.calls.some(c=>c.cmd==='type'),false)
   }finally{await env.engine.dispose()}
 })
+
+test('file filter counts visible names without model requests or file changes',async()=>{
+  const item=withControl({role:'ControlType.ListItem',name:'Report.TXT'})
+  for(const [text,count] of [['筛选扩展名「.txt」',1],['查找文件「report.txt」',1],['查找文件「report」',0]]){
+    const env=makeEnv({options:{settings:{routeMode:'fast',streamingConsent:true}},
+      frames:[{...makeFrame(1),foregroundHwnd:81,app:'explorer'}],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,hwnd:81}
+        if(cmd==='uia.controls')return {ok:true,hwnd:81,origin:{x:-800,y:-400},controls:[item]}
+      }})
+    try{
+      env.engine.startCommand(text)
+      await env.engine.activeRun.promise
+      assert.ok(env.engine.snapshot().summary.includes('匹配 '+count+' 项'))
+      assert.equal(env.images.length+env.model.requests.length+clicked(env).length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
+test('Explorer clipboard, rename and drag actions require explicit review',async()=>{
+  const {riskForAction}=await import('../lib/v2/safety.js')
+  for(const action of [{action:'drag'},...['ctrl+c','ctrl+x','ctrl+v','f2'].map(keys=>({action:'key',keys}))]){
+    assert.equal(riskForAction(action,{uiInfo:{window:{process:'Explorer.exe'}}}).level,3)
+  }
+})
