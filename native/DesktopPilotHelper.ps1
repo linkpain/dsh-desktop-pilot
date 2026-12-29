@@ -1565,7 +1565,11 @@ function Get-ControlCandidates {
                                         $toggle = [string]$statePattern.Current.ToggleState
                                         if ($toggle -in @('On','Off')) { $info.checkedState = ($toggle -eq 'On') }
                                     }
-                                    if ($info.role -in @('ControlType.ListItem','ControlType.TabItem') -and $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$statePattern)) {
+                                    if ($info.role -eq 'ControlType.ComboBox' -and $item.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$statePattern)) {
+                                        $expansion = [string]$statePattern.Current.ExpandCollapseState
+                                        if ($expansion -in @('Expanded','Collapsed')) { $info.checkedState = ($expansion -eq 'Expanded') }
+                                    }
+                                    if ($info.role -in @('ControlType.ListItem','ControlType.TabItem','ControlType.RadioButton') -and $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$statePattern)) {
                                         $info.checkedState = [bool]$statePattern.Current.IsSelected
                                     }
                                 } catch { }
