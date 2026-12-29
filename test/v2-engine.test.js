@@ -3627,3 +3627,27 @@ test('literal input proof needs exact native readback and the original document'
     }finally{await env.engine.dispose()}
   }
 })
+
+test('exhausted transport retries after a click offer window-bound read-only recovery',async()=>{
+  for(const changed of [false,true]){
+    const failed={finish:{kind:'error',failure:{status:503}}}
+    const env=makeEnv({options:{retryDelayMs:1,maxTurns:10},
+      frames:[{...makeFrame(1),foregroundHwnd:81},{...makeFrame(2,[6]),foregroundHwnd:81}],
+      scripts:['{"action":"click","x":23,"y":25}',failed,failed,failed,'{"action":"finish","summary":"checked"}'],
+      helperHandler(cmd){if(cmd==='window.current')return {ok:true,hwnd:81}}})
+    try{
+      const e=env.engine
+      const {runId}=e.startCommand('检查窗口按钮')
+      await e.activeRun.promise
+      assert.equal(e.snapshot().phase,'paused',e.snapshot().message)
+      assert.throws(()=>e.resume(runId,'重新点击'),{statusCode:409})
+      const count=env.images.length
+      env.perception.latest=async()=>({...makeFrame(3,[8]),foregroundHwnd:changed?82:81})
+      e.resume(runId)
+      await e.activeRun.promise
+      assert.equal(e.snapshot().phase,changed?'error':'done',e.snapshot().message)
+      assert.equal(env.images.length,count+Number(!changed))
+      assert.equal(clicked(env).length,1)
+    }finally{await env.engine.dispose()}
+  }
+})
