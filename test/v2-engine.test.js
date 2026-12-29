@@ -3153,3 +3153,33 @@ test('lesson overlays filter sensitive notes and vanish after a tab change', asy
     } finally { await env.engine.dispose() }
   }
 })
+
+test('a stuck model read cancels only its attempt and ignores late actions', async () => {
+  const late = deferred()
+  const env = makeEnv({ scripts: [async function* () {
+    await late.promise
+    yield { type: 'text-delta', text: '{"action":"click","x":10,"y":20}\n' }
+  }, '{"action":"finish","summary":"recovered"}'], options: {streamIdleMs: 60, retryDelayMs: 1} })
+  try {
+    env.engine.startCommand('检查状态')
+    await env.engine.activeRun.promise
+    assert.equal(env.model.requests[0].signal.aborted, true)
+    assert.equal(env.engine.snapshot().summary, 'recovered')
+    late.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(clicked(env).length, 0)
+  } finally { late.resolve(); await env.engine.dispose() }
+})
+test('a timeout after a click enters read-only review and never repeats input', async () => {
+  const env = makeEnv({ frames:[makeFrame(1),makeFrame(2,[10])], scripts: [async function* (options) {
+    yield { type: 'text-delta', text: '{"action":"click","x":10,"y":20}\n' }
+    await new Promise(resolve => options.signal.addEventListener('abort',resolve,{once:true}))
+  }, '{"action":"click","x":12,"y":25}'], options:{streamIdleMs: 60, retryDelayMs:1} })
+  try {
+    env.engine.startCommand('点一次')
+    await env.engine.activeRun.promise
+    assert.equal(clicked(env).length,1)
+    assert.match(env.engine.snapshot().error,/只读/)
+    assert.equal(env.engine.snapshot().reviews,1)
+  } finally { await env.engine.dispose() }
+})
