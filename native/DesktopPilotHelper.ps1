@@ -697,14 +697,21 @@ public static class DesktopPilotWatcher
         try
         {
             int stride = Math.Abs(data.Stride);
-            byte[] bytes = new byte[stride * bitmap.Height];
-            Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+            // Compare local strips. Bound scratch space even on 4K displays.
+            int length = checked(stride * bitmap.Height);
+            byte[] bytes = new byte[Math.Min(length, 65536)];
             ulong hash = 1469598103934665603UL;
             int step = 16;
-            for (int i = 0; i + 7 < bytes.Length; i += step)
+            for (int offset = 0; offset < length; offset += bytes.Length)
             {
-                for (int j = 0; j < 8; j++) { hash ^= bytes[i + j]; hash *= 1099511628211UL; }
+                int count = Math.Min(length - offset, bytes.Length);
+                Marshal.Copy(IntPtr.Add(data.Scan0, offset), bytes, 0, count);
+                for (int i = 0; i < count; i += step)
+                {
+                    for (int j = 0; j < 8 && i + j < count; j++) { hash ^= bytes[i + j]; hash *= 1099511628211UL; }
+                }
             }
+            Array.Clear(bytes, 0, bytes.Length);
             return hash.ToString("x16");
         }
         finally { bitmap.UnlockBits(data); }
