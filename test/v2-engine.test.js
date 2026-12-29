@@ -3589,3 +3589,19 @@ test('short scroll checks native direction and window without attachments or rep
     }finally{await env.engine.dispose()}
   }
 })
+
+test('a short first-content deadline only applies before the first delta and honors the approved backup',async()=>{
+  const env=makeEnv({options:{settings:{routeMode:'fast',backupModel:'spare'},firstContentMs:40,streamIdleMs:1500,retryDelayMs:1},
+    scripts:[async function*(){
+      yield {type:'text-delta',text:' '}
+      await new Promise(r=>setTimeout(r,160))
+      yield {type:'text-delta',text:'{"action":"click","x":23,"y":24}'}
+    },'{"action":"finish","summary":"backup ok"}']})
+  try{
+    await approveTeam(env)
+    assert.deepEqual(env.model.requests.map(r=>r.model),['fake-vision','spare'])
+    assert.equal(env.model.requests[0].signal.aborted,true)
+    assert.equal(env.engine.snapshot().summary,'backup ok')
+    assert.equal(clicked(env).length,0)
+  }finally{await env.engine.dispose()}
+})
