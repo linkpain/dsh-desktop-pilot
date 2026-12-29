@@ -3335,3 +3335,24 @@ test('workflow change after a click pauses before attaching another app and can 
     } finally { await env.engine.dispose() }
   }
 })
+
+test('a changing background cannot turn a virtual target or failed click into proof of completion',async()=>{
+  for(const virtual of [true,false]){
+    const env=makeEnv({
+      frames:[makeFrame(1),makeFrame(2,[8])],
+      scripts:['{"action":"click","x":20,"y":40}','{"action":"finish","summary":"已填好"}','{"action":"finish","summary":"已填好"}'],
+      helperHandler(cmd){if(cmd==='click')return virtual?{ok:true,background:true,method:'text-target'}:{ok:false,error:'UIA_ACTION_UNSUPPORTED'}}
+    })
+    try{
+      env.engine.startCommand('填写表单')
+      await env.engine.activeRun.promise
+      const s=env.engine.snapshot()
+      assert.equal(s.phase,'error')
+      assert.equal(s.failureStage,'verification')
+      assert.equal(clicked(env).length,1)
+      assert.equal(env.model.requests.length,3)
+      assert.match(turnPrompt(env,2),/尚未写入|动作执行失败/)
+      assert.doesNotMatch(s.summary,/已填好/)
+    }finally{await env.engine.dispose()}
+  }
+})
