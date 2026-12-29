@@ -2807,3 +2807,17 @@ test('direct capture layout failures revoke session consent before any model cal
     assert.equal(env.engine.snapshot().canResume, false)
   } finally { await env.engine.dispose() }
 })
+
+test('fast mode measures preparation and bounds identical wait requests per run', async () => {
+  const env = makeEnv({ options: { settings: { routeMode: 'fast', streamingConsent: true } },
+    scripts: Array(4).fill('{"action":"wait","ms":10}') })
+  try {
+    env.engine.startCommand('等待应用')
+    await env.engine.activeRun.promise
+    const s = env.engine.snapshot()
+    assert.equal(env.model.requests.length, 2)
+    assert.equal(env.images.length, 1)
+    assert.equal(s.reusedAttachment, true)
+    for (const ms of [s.captureMs, s.locateMs, s.attachmentMs]) assert.ok(Number.isInteger(ms) && ms >= 0)
+  } finally { await env.engine.dispose() }
+})
