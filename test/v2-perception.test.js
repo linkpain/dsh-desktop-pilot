@@ -323,3 +323,20 @@ test('corner reads validate offsets, reject old helpers and never replace the fu
     for(offset of [null,401])await assert.rejects(hub.latest({readCorner:'br'}),/局部截图/)
   }finally{await hub.dispose();rmSync(directory,{recursive:true,force:true})}
 })
+
+test('half and center regions use checked monitor offsets and never contaminate full frames',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'pilot-half-'))
+  const helper=createFrameHelper(dir), source=helper.request
+  const hub=new PerceptionHub({helper})
+  try{
+    await hub.start()
+    const initial=hub.latestFrame
+    for(const [corner,x,y,width,height] of [['cc',200,150,400,300],['mr',400,0,400,600],['ml',0,0,400,600],['bc',0,300,800,300],['tc',0,0,800,300]]){
+      helper.request=async(cmd,args)=>({...await source(cmd,args),region:{corner,x,y,width,height}})
+      const part=await hub.latest({readCorner:corner})
+      assert.deepEqual(part.regionOrigin,{x,y})
+      assert.equal(part.width*part.height,width*height)
+      assert.equal(hub.latestFrame,initial)
+    }
+  }finally{await hub.dispose();rmSync(dir,{recursive:true,force:true})}
+})

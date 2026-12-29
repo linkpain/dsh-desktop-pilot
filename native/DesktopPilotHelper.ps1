@@ -1593,13 +1593,19 @@ function Convert-FrameCoordinates {
 # for layout checks and return the cropped rectangle separately.
 function Save-ReadRegion {
     param([string]$Path, [string]$Corner)
-    if ($Corner -cnotin @('tl','tr','bl','br')) { throw 'INVALID_REGION' }
+    if ($Corner -cnotin @('tl','tr','bl','br','ml','mr','tc','bc','cc')) { throw 'INVALID_REGION' }
     $source = [System.Drawing.Bitmap]::FromFile($Path)
     try {
         $w = [int][Math]::Floor($source.Width / 2)
         $h = [int][Math]::Floor($source.Height / 2)
+        if ($Corner -in @('tc','bc')) { $w = $source.Width }
+        if ($Corner -in @('ml','mr')) { $h = $source.Height }
         $x = if ($Corner.EndsWith('r')) { $source.Width - $w } else { 0 }
         $y = if ($Corner.StartsWith('b')) { $source.Height - $h } else { 0 }
+        if ($Corner -eq 'cc') {
+            $x = [int][Math]::Floor(($source.Width - $w) / 2)
+            $y = [int][Math]::Floor(($source.Height - $h) / 2)
+        }
         $rect = [System.Drawing.Rectangle]::new($x,$y,$w,$h)
         $part = $source.Clone($rect, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
     } finally { $source.Dispose() }
