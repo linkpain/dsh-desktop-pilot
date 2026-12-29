@@ -3310,3 +3310,28 @@ test('each stage plans only the active instruction, including repeated steps aft
     assert.equal(env.model.requests.length,1)
   } finally { await env.engine.dispose() }
 })
+
+test('workflow change after a click pauses before attaching another app and can resume at source',async()=>{
+  for(const app of ['chrome','edge','explorer','document','sheet','slides','vscode','notepad']){
+    let hwnd=30
+    const env=makeEnv({
+      frames:[{...makeFrame(1),app,foregroundHwnd:30},{...makeFrame(2,[8]),app:'paint',foregroundHwnd:45},
+        {...makeFrame(3,[9]),app,foregroundHwnd:30}],
+      scripts:['{"action":"click","x":42,"y":43}','{"action":"finish","summary":"核对完成"}'],
+      helperHandler(cmd){if(cmd==='window.current')return {ok:true,hwnd}}
+    })
+    try{
+      const e=env.engine
+      const {runId}=e.startCommand('定位并检查')
+      await e.activeRun.promise
+      assert.equal(e.snapshot().phase,'paused',app)
+      assert.match(e.snapshot().message,/前台应用/)
+      assert.equal(env.images.length,1)
+      env.perception.latest=async()=>({...makeFrame(3,[9]),app,foregroundHwnd:30})
+      e.resume(runId)
+      await e.activeRun.promise
+      assert.equal(e.snapshot().summary,'核对完成')
+      assert.equal(clicked(env).length,1)
+    } finally { await env.engine.dispose() }
+  }
+})
