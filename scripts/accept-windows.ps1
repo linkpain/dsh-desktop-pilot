@@ -109,9 +109,16 @@ function Start-Web {
 }
 function Read-Web {
     if ($child.HasExited -or $root.Current.ProcessId -ne $child.Id) { throw 'Browser changed' }
-    $doc = Find-VisibleUiRole $root ([System.Windows.Automation.ControlType]::Document)
-    $b = Get-UiBounds $doc
-    if (-not $b) { throw 'No test page' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(6)
+    do {
+        $script:root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$hwnd)
+        if ($child.HasExited -or $root.Current.ProcessId -ne $child.Id) { throw 'Browser changed' }
+        $doc = Find-VisibleUiRole $root ([System.Windows.Automation.ControlType]::Document)
+        $b = Get-UiBounds $doc
+        if ($b -and $b.width -gt 0 -and $b.height -gt 0) { break }
+        Start-Sleep -Milliseconds 120
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (-not $b -or $b.width -le 0 -or $b.height -le 0) { throw 'No test page' }
     $script:bounds = [Drawing.Rectangle]::new($b.x,$b.y,$b.width,$b.height)
     $page = Get-UiScope $bounds $window $root
     $script:dialog = $page.dialog

@@ -2959,3 +2959,28 @@ test('repeated stale targets pause with no dispatch instead of retrying indefini
     assert.equal(clicked(env).length, 0)
   } finally { await env.engine.dispose() }
 })
+
+test('release matrix: no extra dispatch after moving browser targets or view changes across strategies', async () => {
+  for (const app of ['chrome', 'edge']) for (const routeMode of ['standard', 'auto', 'fast', 'economy']) {
+    for (const issue of ['tab', 'window', 'dialog']) {
+      const current = { ok: true, hwnd: 31, browserView: 'start' }
+      if (issue === 'tab') current.browserView = 'new'
+      if (issue === 'window') current.hwnd++
+      if (issue === 'dialog') current.dialog = { id: 'x', x: 0, y: 0, width: 80, height: 60 }
+      const env = makeEnv({
+        frames: [{ ...makeFrame(1), app, foregroundHwnd: 31, browserView: 'start' },
+          { ...makeFrame(2,[5]), app, foregroundHwnd: current.hwnd, browserView: current.browserView, dialog: current.dialog }],
+        scripts: ['{"action":"click","x":10,"y":20}', '{"action":"finish","summary":"checked"}'],
+        options: { settings: { routeMode, streamingConsent: true } },
+        helperHandler(cmd) { if (cmd === 'window.current') return current },
+      })
+      try {
+        env.engine.startCommand('检查页面')
+        await env.engine.activeRun.promise
+        assert.equal(clicked(env).length, 0)
+        assert.equal(env.model.requests.length, 2)
+        assert.equal(env.engine.snapshot().summary, 'checked')
+      } finally { await env.engine.dispose() }
+    }
+  }
+})

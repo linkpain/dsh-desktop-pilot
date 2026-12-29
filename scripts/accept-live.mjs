@@ -107,7 +107,7 @@ const stages = [
     '.txt，不要打开。看到该行高亮后停止，finish 的 summary 只写选中的编号（不含扩展名）。'],
 ]
 
-async function stage(app, maxTurns, command, test, getContext, selection, report) {
+async function stage(app, maxTurns, command, test, getContext, selection, report, offline) {
   const { helper, perception, controls } = fixture(test.dir, app)
   const engine = createV2Engine(getContext(app, controls), {
     helper, perception, maxTurns, hasUi: false, logger: {},
@@ -163,7 +163,7 @@ export async function runAcceptance(ctx, selection, { limit, report = console.lo
   for (const [app, turns, prompt] of stages) {
     if (filesOnly && app === 'browser') continue
     if (requests >= limit) throw Error('Request budget exhausted')
-    code = await stage(app, turns, prompt(code), test, getContext, selection, report)
+    code = await stage(app, turns, prompt(code), test, getContext, selection, report, offline)
   }
   return { code, requests, offline, filesOnly }
 }
