@@ -393,3 +393,15 @@ test('Gemini draft joins deltas, accepts snapshots and clears on interruption', 
   provider._handleServerMessage({ serverContent: { turnComplete: true } })
   assert.deepEqual(events.filter(e => e.type === 'input-transcript' && e.final).map(e => e.text), ['请打开表格', '新句'])
 })
+
+test('duplicate transcript and response completion speak only once per turn', () => {
+  const p = new OpenAIRealtimeProvider({ apiKey: 'test' })
+  const events = listen(p)
+  for (const id of ['one', 'two']) {
+    p._handleServerMessage({ type: 'response.created', response: { id } })
+    p._handleServerMessage({ type: 'response.output_text.delta', response_id: id, delta: '确认' })
+    for (let i = 0; i < 2; i++) p._handleServerMessage({ type: 'response.output_text.done', response_id: id, text: '确认' })
+    p._handleServerMessage({ type: 'response.done', response: { id, status: 'completed' } })
+  }
+  assert.equal(events.filter(e => e.type === 'output-transcript' && e.final).length, 2)
+})
