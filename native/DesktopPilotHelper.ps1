@@ -788,7 +788,7 @@ public static class DesktopPilotOverlay
     public static void Show(string kind, string label, string text, string mode, string action,
         int x, int y, int toX, int toY, int step,
         int tx, int ty, int tw, int th,
-        bool hasPoint, bool hasTarget, bool hasTo)
+        bool hasPoint, bool hasTarget, bool hasTo, int[] related)
     {
         Ensure();
         OverlayForm f = form;
@@ -797,7 +797,7 @@ public static class DesktopPilotOverlay
         {
             f.Invoke(new Action(delegate()
             {
-                f.Apply(kind, label, text, mode, action, x, y, toX, toY, step, tx, ty, tw, th, hasPoint, hasTarget, hasTo);
+                f.Apply(kind, label, text, mode, action, x, y, toX, toY, step, tx, ty, tw, th, hasPoint, hasTarget, hasTo, related);
             }));
         }
         catch { }
@@ -859,6 +859,7 @@ public static class DesktopPilotOverlay
         private int tw;
         private int th;
         private bool hasPoint;
+        private int[] comparisons;
         private bool hasTarget;
         private bool hasTo;
 
@@ -934,7 +935,7 @@ public static class DesktopPilotOverlay
         public void Apply(string kindValue, string labelValue, string textValue, string modeValue, string actionValue,
             int px, int py, int qx, int qy, int stepValue,
             int bx, int by, int bw, int bh,
-            bool hp, bool ht, bool hto)
+            bool hp, bool ht, bool hto, int[] related)
         {
             kind = kindValue ?? "";
             label = labelValue ?? "";
@@ -951,6 +952,7 @@ public static class DesktopPilotOverlay
             tw = bw;
             th = bh;
             hasPoint = hp;
+            comparisons = related;
             hasTarget = ht;
             hasTo = hto;
             active = true;
@@ -1003,6 +1005,17 @@ public static class DesktopPilotOverlay
 
             if (kind == "guide")
             {
+                if (comparisons != null)
+                {
+                    using (Pen edge = new Pen(cyan, 3f))
+                    using (Pen outline = new Pen(ink, 6f))
+                    for (int i=0; i+3<comparisons.Length && i<12; i+=4) {
+                        Rectangle box=new Rectangle(comparisons[i],comparisons[i+1],comparisons[i+2],comparisons[i+3]);
+                        g.DrawRectangle(outline,box);
+                        g.DrawRectangle(edge,box);
+                        if (hasPoint) DrawArrow(g,box.Left+box.Width/2,box.Top+box.Height/2,x,y,cyan,ink);
+                    }
+                }
                 Rectangle r = Rectangle.Empty;
                 if (hasTarget && tw > 0 && th > 0)
                 {
@@ -2342,7 +2355,15 @@ while ($true) {
                 $toY -= $virtual.Y
                 $tx -= $virtual.X
                 $ty -= $virtual.Y
-                [DesktopPilotOverlay]::Show($kind, $label, $text, $mode, $action, $px, $py, $toX, $toY, $step, $tx, $ty, $tw, $th, [bool]$hasPoint, [bool]$hasTarget, [bool]$hasTo)
+                [int[]]$related = @()
+                if ($kind -eq 'guide' -and $req.PSObject.Properties.Name -contains 'related') {
+                    foreach ($box in @($req.related | Select-Object -First 3)) {
+                        if ($box.width -gt 0 -and $box.height -gt 0) {
+                            $related += @(([int]$box.x-$virtual.X),([int]$box.y-$virtual.Y),[int]$box.width,[int]$box.height)
+                        }
+                    }
+                }
+                [DesktopPilotOverlay]::Show($kind, $label, $text, $mode, $action, $px, $py, $toX, $toY, $step, $tx, $ty, $tw, $th, [bool]$hasPoint, [bool]$hasTarget, [bool]$hasTo, $related)
                 Write-Reply @{ id = $id; ok = $true; shown = [bool][DesktopPilotOverlay]::IsActive(); ready = [bool][DesktopPilotOverlay]::IsReady(); kind = $kind }
             }
             'overlay.hide' {
