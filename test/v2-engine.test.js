@@ -2963,3 +2963,33 @@ test('release matrix: no extra dispatch after moving browser targets or view cha
     }
   }
 })
+
+test('warmup overlaps lookup only with prior consent and cannot capture before verification', async () => {
+  for (const granted of [true, false]) {
+    const env = makeEnv({ options: { settings: { streamingConsent: granted } } })
+    const lookup = deferred()
+    let warm = 0
+    env.helper.ensure = async () => { warm++ }
+    env.model.resolveModelInfo = () => lookup.promise
+    try {
+      env.engine.startCommand('检查界面')
+      const finished = env.engine.activeRun.promise
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(warm, Number(granted))
+      assert.deepEqual(env.perception.calls, [])
+      lookup.resolve({ inputModalities: ['text'] })
+      await finished
+      assert.equal(env.images.length, 0)
+    } finally { lookup.resolve({}); await env.engine.dispose() }
+  }
+})
+test('native process replacement invalidates the cached privacy configuration', async () => {
+  const env = makeEnv()
+  try {
+    for (const child of [1, 1, 2]) {
+      env.helper.child = child
+      await env.engine.syncPrivacy()
+    }
+    assert.equal(env.helper.calls.filter(c => c.cmd === 'privacy.configure').length, 2)
+  } finally { await env.engine.dispose() }
+})
