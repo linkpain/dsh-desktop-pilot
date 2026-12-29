@@ -275,6 +275,7 @@ sealed class Pilot {
         if(!speech.Listening || quitting || finalSent || questionId!=null ||
            (running && !CurrentSpeech) || String.IsNullOrWhiteSpace(text))return;
         if(CurrentSpeech && speechSerial>0) {
+            if(text.Length<=2000)sendVoice(new {type="speech.partial",runId=speechRun,serial=speechSerial,text=text});
             var region=System.Text.RegularExpressions.Regex.Match(text.Trim(),@"^(?:请)?(?:先)?标出(?:屏幕)?(左上角|右上角|左下角|右下角|中央|中心)");
             if(region.Success)sendVoice(new {type="speech.marker",runId=speechRun,serial=speechSerial,region=region.Groups[1].Value});
         }
@@ -412,7 +413,7 @@ sealed class Pilot {
         B("Models").Background = ColorOf(settings ? "#28446F" : "Transparent");
         if (settings) {
             loading=true;
-            TBox("Report").Text="Desktop Pilot 3.2.2 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
+            TBox("Report").Text="Desktop Pilot 3.2.3 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
                 "protocol="+profile.Protocol+" · localOnly="+profile.LocalOnly+" · review="+!String.IsNullOrEmpty(profile.ReviewModel))+
                 "\nhttps://github.com/linkpain/dsh-desktop-pilot/releases";
             Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
@@ -702,6 +703,13 @@ sealed class Pilot {
     void Receive(Msg m) {
         string message=Value(m,"message");
         switch(Value(m,"type")) {
+            case "speech.cue":
+                if(speech.Listening && !finalSent && CurrentSpeech && Value(m,"runId")==speechRun &&
+                    Value(m,"serial")==speechSerial.ToString() && questionId==null) {
+                    var hint=Label("TaskSpeechHint");
+                    if(hint.Text.StartsWith("识别中 · "))hint.Text=Value(m,"cue")+" · "+hint.Text.Substring(6);
+                }
+                break;
             case "dictation":
             case "speech.notice": SpeechReply(m);break;
             case "history":
@@ -811,7 +819,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.2.2  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.2.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();

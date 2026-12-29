@@ -144,6 +144,12 @@ export function makeSession(send, options = {}) {
         speech = { serial, runId, controller: new AbortController(), token: engine.beginSpeech() }
         return
       }
+      case 'speech.partial':
+        if (speech && !speech.used && input.runId === speech.runId && input.serial === speech.serial) {
+          const cue = engine.speechPreview(speech.token, input.text)
+          if (cue) emit({ type: 'speech.cue', runId: speech.runId, serial: speech.serial, cue })
+        }
+        return
       case 'speech.marker':
         if (speech && !speech.used && input.runId === speech.runId && input.serial === speech.serial &&
             typeof input.region === 'string' && input.region.length <= 3) {

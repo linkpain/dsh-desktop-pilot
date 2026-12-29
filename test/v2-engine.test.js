@@ -2815,3 +2815,25 @@ test('visual geometry hints track motion without exposing identity or accepting 
   assert.equal(scan(-650, next.geometry, 3, 88).items[0].moved, undefined)
   assert.doesNotMatch(JSON.stringify([next.items, ...next.geometry]), /PRIVATE/)
 })
+
+test('partial speech previews a revision only for the interrupted task and expires at final', async () => {
+  const env = makeEnv({ scripts: [{ hang: true }] })
+  const e = env.engine
+  try {
+    e.startCommand('检查窗口')
+    await waitFor(() => env.model.requests.length === 1)
+    const run = e.activeRun
+    const token = e.beginSpeech()
+    await run.promise
+    assert.equal(e.speechPreview(token, '重新改为只读'), '准备替换目标')
+    assert.equal(e.speechPreview(token, '同意'), '需手动确认')
+    assert.equal(e.speechPreview({}, '交接'), '')
+    assert.equal(e.snapshot().transcript, '检查窗口')
+    const draft = await e.finishSpeech(token, '还要核对标题')
+    assert.equal(draft.revision, 'append')
+    assert.equal(draft.text, '核对标题')
+    assert.equal(e.speechPreview(token, '交接'), '')
+    assert.equal(env.model.requests.length, 1)
+    assert.equal(e.snapshot().canResume, true)
+  } finally { await e.dispose() }
+})
