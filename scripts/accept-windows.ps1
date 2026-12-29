@@ -137,7 +137,10 @@ function Save-Web {
     $ready = Join-Path $WorkDir 'captured'
     for ($i=0;$i -lt 100;$i++) {
         Start-Sleep -Milliseconds 60
-        if ((Test-Path $ready) -and [IO.File]::ReadAllText($ready) -ceq $key) { return }
+        # The WebView timer may still hold the completion file open.
+        try {
+            if ((Test-Path $ready) -and [IO.File]::ReadAllText($ready) -ceq $key) { return }
+        } catch [IO.IOException] { continue }
     }
     throw 'No browser frame'
 }
