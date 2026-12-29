@@ -1508,7 +1508,7 @@ function Test-DialogMember {
 }
 
 function Get-ControlCandidates {
-    param($Screen, $Scope)
+    param($Screen, $Scope, [bool]$InspectState = $false)
     if ($null -eq $Scope) { $Scope = Get-UiScope $Screen }
     $window = $Scope.window
     $root = $Scope.root
@@ -1558,6 +1558,18 @@ function Get-ControlCandidates {
                         $visibleBox = [System.Drawing.Rectangle]::Intersect($clip, [System.Drawing.Rectangle]::new($box.x,$box.y,$box.width,$box.height))
                         $info = Get-UiInfo $item
                         if (($visibleBox.Width -ge 6) -and ($visibleBox.Height -ge 6) -and ($null -ne $info) -and (-not $info.password) -and $info.runtimeId) {
+                            if ($InspectState) {
+                                try {
+                                    $statePattern = $null
+                                    if ($info.role -eq 'ControlType.CheckBox' -and $item.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$statePattern)) {
+                                        $toggle = [string]$statePattern.Current.ToggleState
+                                        if ($toggle -in @('On','Off')) { $info.checkedState = ($toggle -eq 'On') }
+                                    }
+                                    if ($info.role -eq 'ControlType.ListItem' -and $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$statePattern)) {
+                                        $info.checkedState = [bool]$statePattern.Current.IsSelected
+                                    }
+                                } catch { }
+                            }
                             # Names and identifiers stay at the Host for hit testing.
                             @{ ok = $true; window = $window; element = $info;
                                visibleBox = @{ x=$visibleBox.X; y=$visibleBox.Y; width=$visibleBox.Width; height=$visibleBox.Height } }
@@ -2352,7 +2364,8 @@ while ($true) {
             }
             'uia.controls' {
                 $scope = Get-UiScope $screenBounds
-                $candidates = @(Get-ControlCandidates $screenBounds $scope)
+                $inspect = ($req.PSObject.Properties.Name -contains 'inspectState') -and ($req.inspectState -eq $true)
+                $candidates = @(Get-ControlCandidates $screenBounds $scope $inspect)
                 $current = Get-UiScope $screenBounds -DialogOnly
                 Write-Reply @{ id = $id; ok = $true; hwnd = $current.window.hwnd; browserView = (Get-BrowserView $current.window); dialog = $current.dialog; controls = $candidates; origin = @{ x = $screenBounds.X; y = $screenBounds.Y } }
             }

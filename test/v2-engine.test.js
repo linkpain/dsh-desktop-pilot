@@ -3690,3 +3690,27 @@ test('local screen questions never upload, infer or leak unknown foreground iden
     }finally{await env.engine.dispose()}
   }
 })
+
+test('local selection checks require a matching name, role, window and unambiguous native state',async()=>{
+  for(const file of [true,false])for(const value of [true,false,'unknown','ambiguous']){
+    const role=file?'ListItem':'CheckBox'
+    const item=withControl({role:'ControlType.'+role,name:'demo',checkedState:value==='ambiguous'?true:value})
+    const env=makeEnv({options:{settings:{routeMode:'fast',streamingConsent:true}},
+      frames:[{...makeFrame(1),foregroundHwnd:81,app:file?'explorer':'edge'}],
+      helperHandler(cmd,args){
+        if(cmd==='window.current')return {ok:true,hwnd:81}
+        if(cmd==='uia.controls'){
+          assert.equal(args.inspectState,true)
+          return {ok:true,hwnd:81,origin:{x:-800,y:-400},controls:value==='ambiguous'?
+            [item,{...item,element:{...item.element,runtimeId:'other'}}]:[item]}
+        }
+      }})
+    try{
+      env.engine.startCommand(file?'文件「demo」选中了吗？':'复选框「demo」勾选了吗？')
+      await env.engine.activeRun.promise
+      const s=env.engine.snapshot()
+      assert.match(s.summary,typeof value==='boolean'?(value?/已选中|已勾选/:/未选中|未勾选/):/未能唯一/)
+      assert.equal(env.images.length+env.model.requests.length+clicked(env).length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
