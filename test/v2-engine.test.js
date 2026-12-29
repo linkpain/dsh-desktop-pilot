@@ -3057,3 +3057,22 @@ test('spoken regional sequence advances only a transient overlay', async () => {
     assert.equal(clicked(env).length, 0)
   } finally { await env.engine.dispose() }
 })
+
+test('local outline is ready before inference and the first valid plan may refine it', async () => {
+  const env = makeEnv({ scripts: ['{"action":"move","x":2,"y":2,"planStep":1,"plan":["找资料","核对结果"]}', '{"action":"finish","summary":"ok"}'],
+    frames: [makeFrame(1), makeFrame(2,[7])] })
+  try {
+    env.engine.startCommand('查找 R-8976 并整理报告')
+    const plan = env.engine.snapshot().plan
+    assert.deepEqual(plan.steps, ['查找目标内容','整理信息','核实最终结果'])
+    assert.doesNotMatch(JSON.stringify(plan), /R-8976/)
+    await env.engine.activeRun.promise
+    assert.deepEqual(env.engine.snapshot().plan.steps, ['找资料','核对结果'])
+    assert.match(env.model.requests[0].messages[0].content[0].text, /本机拟定/)
+  } finally { await env.engine.dispose() }
+})
+test('outline respects verb order and stays off for conditional, quoted or negative goals', async () => {
+  const { taskOutline } = await import('../lib/v2/planning.js')
+  for (const text of ['如果打开就输入','不要保存报告','读取「打开并保存」']) assert.equal(taskOutline(text),null)
+  assert.deepEqual(taskOutline('读取订单再打开表格填写').steps.slice(0,2), ['读取所需信息','定位指定应用'])
+})
