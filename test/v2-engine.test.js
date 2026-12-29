@@ -3053,3 +3053,28 @@ test('local guide grammar never dispatches in input mode or with trailing comman
   assert.equal(localControlQuery('标出按钮然后点击', items, 'guide'), null)
   assert.deepEqual(localControlQuery('标出按钮', items, 'guide').also, ['b'])
 })
+
+test('speech preheats at most once and never observes the screen', async () => {
+  for (const granted of [true,false]) {
+    const env = makeEnv({ options: { settings: { streamingConsent: granted } } })
+    let starts = 0
+    env.helper.ensure = async () => { starts++ }
+    try {
+      const token = env.engine.beginSpeech()
+      for (const t of ['打开', '打开浏览器']) env.engine.speechMarker(t, token)
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(starts, Number(granted))
+      assert.equal(env.perception.calls.length, 0)
+      assert.equal(env.model.requests.length, 0)
+    } finally { await env.engine.dispose() }
+  }
+})
+test('spoken regional sequence advances only a transient overlay', async () => {
+  const env = makeEnv()
+  env.perception.frameSize = [1000, 500]
+  try {
+    for (const text of ['指出左侧', '指出左侧，然后标出正下方']) assert.ok(env.engine.speechMarker(text))
+    assert.deepEqual(env.helper.calls.filter(c => c.cmd === 'overlay.show').map(c => [c.args.x,c.args.y]), [[100,250],[500,450]])
+    assert.equal(clicked(env).length, 0)
+  } finally { await env.engine.dispose() }
+})
