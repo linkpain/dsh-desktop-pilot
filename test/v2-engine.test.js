@@ -3695,3 +3695,19 @@ test('warm helper skips duplicate ensure but still validates display layout each
     assert.equal(env.helper.calls.filter(c=>c.cmd==='ping').length,2)
   }finally{await env.engine.dispose()}
 })
+
+test('local screen questions never upload, infer or leak unknown foreground identities',async()=>{
+  const {localAppIntent,localScreenQuery}=await import('../lib/v2/planning.js')
+  assert.equal(localAppIntent('切回 Chrome').action,'switch_app')
+  assert.equal(localScreenQuery('有没有弹窗然后关闭',{}),null)
+  for (const [cmd,app,re] of [['当前是哪个应用','edge',/Edge/],['当前屏幕分辨率是多少？','chrome',/800 × 600/],['有弹窗吗','chrome',/未检测到/],['现在是什么软件','private',/未能/]]){
+    const env=makeEnv({options:{settings:{streamingConsent:true,routeMode:'fast',controlHints:true}},frames:[{...makeFrame(1),app}]})
+    try{
+      env.engine.startCommand(cmd)
+      await env.engine.activeRun.promise
+      assert.match(env.engine.snapshot().summary,re)
+      assert.equal(env.images.length+env.model.requests.length,0)
+      assert.equal(env.helper.calls.some(c=>c.cmd==='uia.controls'),false)
+    }finally{await env.engine.dispose()}
+  }
+})
