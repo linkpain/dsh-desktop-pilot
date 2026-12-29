@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.3.8'
+    const VERSION = '3.3.9'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1953,7 +1953,9 @@ window.__ModuleLoader__.load({
                 state.usage.requests + (zh ? ' 次请求 · ' : ' calls · ') + state.usage.totalTokens + ' tokens' +
                 (state.missingUsage ? (zh ? ' · 用量不完整' : ' · partial usage') : '') +
                 (state.estimatedCents > 0 ? (zh ? ' · 估计 ' : ' · est. ') + state.estimatedCents.toFixed(3) + (zh ? ' 分' : ' cents') : '')) : null,
-              state?.activeModel && state.runId ? h('small', null, (zh ? '当前模型 · ' : 'Active model · ') + state.activeModel +
+              state?.activeModel && state.runId ? h('small', null, (state.modelRole === 'local'
+                ? (zh ? '本机控件查询' : 'Local control query') : (zh ? '当前模型 · ' : 'Active model · ') + state.activeModel) +
+                (Number.isFinite(state.startupMs) ? (zh ? ' · 启动 ' : ' · Startup ') + state.startupMs + ' ms' : '') +
                 (Number.isFinite(state.firstActionMs) ? (zh ? ' · 首次操作 ' : ' · First action ') + state.firstActionMs + ' ms' : '') +
                 (Number.isFinite(state.captureMs) ? (zh ? ' · 采集/定位/附件 ' : ' · Capture/locate/attach ') +
                   [state.captureMs, state.locateMs, state.attachmentMs].join('/') + ' ms' + (state.reusedAttachment ? ' ↻' : '') : '') +

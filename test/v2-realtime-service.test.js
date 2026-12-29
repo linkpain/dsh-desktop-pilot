@@ -767,3 +767,20 @@ test('an interruption during or just after dispatch still checks the result befo
     } finally { release?.(); await service.stop() }
   }
 })
+
+test('a congested realtime session stops screen capture and refuses further audio', async () => {
+  const { engine, provider, service } = makeService()
+  let attempts = 0
+  provider.sendAudio = async () => {
+    attempts++
+    throw Object.assign(new Error('backlog'), { code:'AUDIO_BACKLOG' })
+  }
+  try {
+    await service.start()
+    for (let i = 0; i < 2; i++) await service.sendAudio(Buffer.alloc(1600))
+    assert.equal(attempts, 1)
+    assert.equal(service.status().connected,false)
+    assert.equal(engine.perception.stops,1)
+    assert.equal(engine.events('realtime.stopped').at(-1).data.reason,'audio-backlog')
+  } finally { await service.stop() }
+})
