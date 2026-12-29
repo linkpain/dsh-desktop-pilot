@@ -81,3 +81,24 @@ test('explicit sequence connectors split only opted-in, unambiguous goals', () =
   }
   assert.equal(prepareCommand('查看，然后核实\n打开记事本', staged).command, '查看，然后核实')
 })
+
+test('natural dependencies compile into validated, private stage references', () => {
+  for (const [kind, value] of [['编号','AB-42'],['日期','2028-02-29'],['文件名','demo.txt']]) {
+    const text = '先从记事本读取' + kind + '，再打开文件管理器查找刚才的' + kind
+    const task = prepareCommand(text, staged)
+    assert.match(task.command, /只回答/)
+    assert.doesNotMatch(JSON.stringify(task), /文件管理器/)
+    const run = { ...finished(), ...task, terminal:{action:'finish',summary:value} }
+    assert.equal(nextStageCheckpoint(run,limits).command, '打开文件管理器查找' + value)
+    assert.throws(() => nextStageCheckpoint({...run, terminal:{action:'finish',summary:'../bad'}},limits))
+    assert.equal(prepareCommand(text).command,text)
+  }
+})
+
+test('ambiguous, sensitive and missing predecessors cannot bind', () => {
+  for (const text of ['查看标题，再查找该日期','读取编号，然后查看这个编号与该日期',
+    '读取验证码编号，再查找该编号','查看该编号，然后打开文件','读取编号，先别打开，再查找该编号']) {
+    assert.throws(() => prepareCommand(text,staged))
+  }
+  assert.equal(prepareCommand('读取编号\n查找该编号',staged).stages.remaining[0],'查找该编号')
+})
