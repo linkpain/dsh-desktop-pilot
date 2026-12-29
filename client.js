@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.5.5'
+    const VERSION = '3.5.6'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -2777,7 +2777,9 @@ window.__ModuleLoader__.load({
             draft.brainMode === 'planner'
               ? S.brainPlannerNote
               : (realtime.available ? S.brainReady : S.brainFallback)),
-          checkField('physicalInputInterrupt', S.physicalInterrupt, S.physicalInterruptHint)),
+          checkField('physicalInputInterrupt', S.physicalInterrupt, S.physicalInterruptHint),
+          checkField('guideAutoReview', zh ? '指引模式接管后自动申请复核' : 'Request guide review after takeover',
+            zh ? '同一窗口静止 2 秒后重新申请授权。不会自动点击。' : 'Ask to review after 2 seconds idle in the same window. No automatic click.')),
         h('section', { className: 'dsh-dp-settings-card' },
           h('h3', null, S.modelsTitle),
           h('div', { className: 'dsh-dp-settings-hint' }, S.modelsHint),
