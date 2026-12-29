@@ -3207,3 +3207,20 @@ test('diagnostic phases distinguish native dispatch from missing observations wi
     } finally { await env.engine.dispose() }
   }
 })
+
+test('layout query can acknowledge the exact privacy mask, older helpers still configure explicitly', async () => {
+  for (const applied of [true,false]) {
+    const env = makeEnv({helperHandler(cmd,args){
+      if (cmd === 'ping') {
+        assert.ok(args.privacy.apps.length)
+        return { ok:true, screen:{width:800,height:600}, privacyApplied:applied }
+      }
+    }})
+    try {
+      env.engine.startCommand('观察')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().phase,'done')
+      assert.equal(env.helper.calls.filter(c=>c.cmd==='privacy.configure').length, applied ? 0 : 1)
+    } finally { await env.engine.dispose() }
+  }
+})
