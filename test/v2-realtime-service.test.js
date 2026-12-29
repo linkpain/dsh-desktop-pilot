@@ -383,6 +383,14 @@ test('RealtimeService executes act/task/say tool calls and records HUD state', a
     assert.equal(engine.events('overlay').some(event => event.data.kind === 'answer' && event.data.text === '你好'), true)
     assert.equal(provider.toolResults.find(item => item.id === 'c3').result.ok, true)
 
+    for (const text of [' 把音量 ', '把音量', 'a'.repeat(2001)]) {
+      provider.emit({ type: 'input-transcript', text, final: false })
+    }
+    assert.equal(engine.events('transcript.partial').length, 1)
+    provider.emit({ type: 'input-transcript', text: '', final: true })
+    assert.equal(engine.transcript, '')
+    provider.emit({ type: 'input-transcript', text: '把音量', final: false })
+    assert.equal(engine.events('transcript.partial').length, 2)
     provider.emit({ type: 'input-transcript', text: '把音量调大', final: true })
     assert.equal(engine.transcript, '把音量调大')
     assert.equal(engine.events('transcript.final').some(event => event.data.text === '把音量调大'), true)
