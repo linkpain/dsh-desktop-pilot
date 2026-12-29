@@ -3940,3 +3940,32 @@ test('extended redraw recovery retries only the observation and stops on view dr
     }finally{await env.engine.dispose()}
   }
 })
+
+test('first app fast path sends only the post-switch frame and still completes via planner',async()=>{
+  const {firstAppStep}=await import('../lib/v2/planning.js')
+  for(const command of ['不要打开记事本，再读取内容','打开记事本，然后查看标题，不要真的打开',
+    '打开记事本，然后查看标题？','打开记事本，再查看「abc」','打开记事本，再输入内容','打开未知程序，再查看标题']){
+    assert.equal(firstAppStep(command),null)
+  }
+  let hwnd=30
+  const env=makeEnv({options:{settings:{streamingConsent:true,routeMode:'fast',mode:'background'}},
+    frames:[{...makeFrame(1),foregroundHwnd:30},{...makeFrame(2,[9]),foregroundHwnd:40,app:'edge'}],
+    scripts:['{"action":"finish","summary":"verified"}'],
+    helperHandler(cmd,args){
+      if(cmd==='window.current')return {ok:true,hwnd}
+      if(cmd==='app.activate'){
+        assert.equal(args.app,'edge')
+        assert.equal(args.launch,false)
+        hwnd=40
+        return {ok:true,hwnd,app:'edge'}
+      }
+    }})
+  try{
+    env.engine.startCommand('切换到 Edge，然后查看标题')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().summary,'verified')
+    assert.equal(env.model.requests.length,1)
+    assert.equal(env.images.length,1)
+    assert.equal(hwnd,40)
+  }finally{await env.engine.dispose()}
+})
