@@ -278,3 +278,35 @@ test('desktop speech stays bound to the current paused task and never submits a 
   assert.equal(f.bodies.length, 1)
   assert.doesNotMatch(JSON.stringify(f.bodies), /只看标题/)
 })
+
+test('optional cloud dictation needs consent, relays PCM only to active session and ignores late transcripts', async () => {
+  let stream
+  class Fake {
+    constructor(config) { this.config = config; stream = this }
+    onEvent(cb) { this.cb = cb }
+    async connect() {}
+    async close() { this.closed = true }
+    async sendAudio(pcm) { this.n = pcm.length }
+  }
+  const seen = []
+  const worker = makeSession(m => seen.push(m), { voiceProvider: Fake })
+  const start = { type: 'cloud.open', consent: true, serial: 73, localOnly: false, key: 'secret-fixture', model: 'demo' }
+  try {
+    await worker.receive({ ...start, consent: false })
+    await worker.receive({ ...start, localOnly: true })
+    assert.equal(stream, undefined)
+    await worker.receive(start)
+    assert.deepEqual(stream.config.tools, [])
+    const mic = { type: 'cloud.audio', serial: 73, pcm: Buffer.alloc(1600).toString('base64') }
+    await worker.receive({ ...mic, serial: 74 })
+    assert.equal(stream.n, undefined)
+    await worker.receive(mic)
+    assert.equal(stream.n, 1600)
+    stream.cb({ type: 'input-transcript', text: '草稿', final: true })
+    assert.equal(seen.at(-1).kind, 'draft')
+    await worker.receive({ type: 'cloud.stop', serial: 73 })
+    stream.cb({ type: 'input-transcript', text: '迟到', final: true })
+    assert.equal(stream.closed, true)
+    assert.doesNotMatch(JSON.stringify(seen), /secret-fixture|迟到/)
+  } finally { await worker.close() }
+})

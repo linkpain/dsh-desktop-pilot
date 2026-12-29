@@ -378,3 +378,15 @@ test('Native Live tool list excludes the Planner handoff', () => {
   assert.equal(NATIVE_REALTIME_TOOLS.some(tool => tool.name === 'task'), false)
   assert.deepEqual(NATIVE_REALTIME_TOOLS.map(tool => tool.name), ['act', 'say'])
 })
+
+test('duplicate transcript and response completion speak only once per turn', () => {
+  const p = new OpenAIRealtimeProvider({ apiKey: 'test' })
+  const events = listen(p)
+  for (const id of ['one', 'two']) {
+    p._handleServerMessage({ type: 'response.created', response: { id } })
+    p._handleServerMessage({ type: 'response.output_text.delta', response_id: id, delta: '确认' })
+    for (let i = 0; i < 2; i++) p._handleServerMessage({ type: 'response.output_text.done', response_id: id, text: '确认' })
+    p._handleServerMessage({ type: 'response.done', response: { id, status: 'completed' } })
+  }
+  assert.equal(events.filter(e => e.type === 'output-transcript' && e.final).length, 2)
+})

@@ -1,4 +1,5 @@
 // Private stdin/stdout bridge. No local HTTP service, browser or DSH profile.
+import { OpenAIRealtimeProvider } from '../lib/v2/realtime/openai-realtime.js'
 import { suggestIntent } from '../lib/v2/intent.js'
 import { createHmac, randomBytes } from 'node:crypto'
 import { createInterface } from 'node:readline'
@@ -75,9 +76,63 @@ export function makeSession(send, options = {}) {
       if (s.phase === 'idle' || (s.finishedAt && !s.canResume && !s.memoryCount)) account = undefined
     }
   })
+  // Voice-only channel. No desktop tools, task context, screen frames, profile or planner key.
+  let live
+  function disconnectVoice(reason = 'off') {
+    const current = live
+    if (!current) return
+    live = undefined
+    clearTimeout(current.timer)
+    void current.provider.close().catch(() => {})
+    emit({ type: 'cloud', serial: current.serial, kind: reason })
+  }
+  async function cloud(input) {
+    const { serial, type } = input
+    if (!Number.isSafeInteger(serial) || serial <= 0) return
+    if (type !== 'cloud.open') {
+      if (!live || live.serial !== serial) return
+      if (type === 'cloud.stop') return disconnectVoice()
+      if (type !== 'cloud.audio' || !live.ready || typeof input.pcm !== 'string' ||
+          !/^[A-Za-z0-9+/]{2134}==$/.test(input.pcm)) return
+      const current = live
+      try { await current.provider.sendAudio(Buffer.from(input.pcm, 'base64')) }
+      catch { if (current === live) disconnectVoice('error') }
+      return
+    }
+    disconnectVoice()
+    const error = () => emit({ type: 'cloud', serial, kind: 'error' })
+    if (input.consent !== true || input.localOnly !== false || engine.activeRun || engine.snapshot().canResume || probing ||
+        typeof input.key !== 'string' || !/^[!-~]{1,512}$/.test(input.key) ||
+        typeof input.model !== 'string' || !/^[\w.-]{1,120}$/.test(input.model)) return error()
+    let current
+    try {
+      const provider = new (options.voiceProvider ?? OpenAIRealtimeProvider)({
+        apiKey: input.key, model: input.model, speak: false, tools: [], reconnect: { maxReconnects: 0 },
+        systemPrompt: '请用中文简短回应用户，协助准备桌面任务。你无法看到桌面，不可声称已执行任何操作。',
+      })
+      current = live = { provider, serial, ready: false, timer: setTimeout(() => disconnectVoice('timeout'), 120000) }
+      const relay = (kind, text) => emit({ type: 'cloud', serial, kind, text })
+      provider.onEvent(e => {
+        if (live !== current) return
+        if (['error', 'closed', 'reconnecting'].includes(e.type)) return disconnectVoice('error')
+        if (e.type === 'speech-start') relay('interrupt')
+        if (!current.ready || !e.text || typeof e.text !== 'string') return
+        if (e.type === 'input-transcript') relay(e.final ? 'draft' : 'partial', e.text.slice(0, 2000))
+        if (e.type === 'output-transcript' && e.final) relay('reply', e.text.slice(0, 500))
+      })
+      await provider.connect()
+      if (current === live) { live.ready = true; relay('ready') }
+    } catch {
+      if (!current) error()
+      else if (current === live) disconnectVoice('error')
+    }
+  }
+
   async function handle(input) {
     if (ended) return
     const { type } = input
+    if (typeof type === 'string' && type.startsWith('cloud.')) return cloud(input)
+    disconnectVoice()
     switch (type) {
       case 'history': {
         if (probing) throw Error('请等待模型检测结束')
@@ -209,6 +264,7 @@ export function makeSession(send, options = {}) {
     async close() {
       if (ended) return
       ended = true
+      disconnectVoice()
       cancelSpeech()
       secret = ''
       await engine.dispose()

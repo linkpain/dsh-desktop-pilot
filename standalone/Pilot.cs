@@ -161,7 +161,80 @@ sealed class Pilot {
         RevisionMode=mode;
         Label("TaskSpeechHint").Text="已撤销语音草稿，任务仍暂停。";
     }
-    bool Capturing { get { return speech.Listening || finalSent; } }
+    long liveSerial;
+    LiveMic liveMic;
+    readonly DispatcherTimer livePoll=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(35) };
+    DateTime liveDeadline;
+    void CloseLive() {
+        long serial=liveSerial;
+        if(serial==0)return;
+        liveSerial=0;
+        livePoll.Stop();
+        if(liveMic!=null)liveMic.Dispose();
+        liveMic=null;
+        speech.Interrupt();
+        B("Live").Content="云端语音";
+        B("Live").Background=ColorOf("#E9EFF9");
+        if(runtime.Online)try { runtime.Send(new {type="cloud.stop",serial=serial}); } catch {}
+        Label("HomeSpeechHint").Text="云端语音已关闭。";
+    }
+    void PollLive() {
+        if(liveSerial==0)return;
+        if(!main.IsActive || DateTime.UtcNow>=liveDeadline || !runtime.Online || running || quitting) {CloseLive();return;}
+        if(liveMic==null)return;
+        try {
+            for(int i=0;i<8;i++) {
+                string frame=liveMic.Next();
+                if(frame==null)break;
+                runtime.Send(new {type="cloud.audio",serial=liveSerial,pcm=frame});
+            }
+        } catch { CloseLive(); }
+    }
+    void OpenLive() {
+        if(liveSerial!=0){CloseLive();return;}
+        if(quitting || running || questionId!=null)return;
+        StopVoice();
+        if(Find<CheckBox>("LocalOnly").IsChecked==true || (profile!=null && profile.LocalOnly)) {
+            Notice("仅本机模式已禁用云端语音。");return;
+        }
+        var panel=new StackPanel { Margin=new Thickness(20) };
+        var dialog=new Window { Owner=main, Title="OpenAI Realtime · 语音草稿", Width=440, SizeToContent=SizeToContent.Height,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner, Content=panel };
+        panel.Children.Add(new TextBlock { TextWrapping=TextWrapping.Wrap,Text="连接后立即向 api.openai.com 发送麦克风音频，最长两分钟，可能计费。使用耳机避免回声。回复由本机朗读。只追加听写草稿，不共享屏幕或执行任务。\n\n模型 ID 与临时 API Key（不保存）" });
+        var model=new TextBox {Text="gpt-realtime-2.1", Margin=new Thickness(0,10,0,6)};
+        var key=new PasswordBox {MaxLength=512, Padding=new Thickness(6)};
+        panel.Children.Add(model);panel.Children.Add(key);
+        var ok=new Button {Content="同意并开启云端语音", Margin=new Thickness(0,14,0,4), Padding=new Thickness(8)};
+        ok.Click+=delegate{dialog.DialogResult=true;};
+        panel.Children.Add(ok);
+        if(dialog.ShowDialog()!=true || String.IsNullOrWhiteSpace(key.Password) || quitting || running)return;
+        liveSerial=++speechSequence;
+        B("Live").Content="停止云端语音";
+        B("Live").Background=ColorOf("#FFD5DB");
+        Label("HomeSpeechHint").Text="连接中，连接成功后将开麦…";
+        liveDeadline=DateTime.UtcNow.AddSeconds(120);
+        Send(new {type="cloud.open",serial=liveSerial,consent=true,localOnly=false,key=key.Password,model=model.Text.Trim()});
+        key.Clear();
+        if(liveSerial!=0)livePoll.Start();
+    }
+    void LiveMessage(Msg m) {
+        if(liveSerial==0 || Value(m,"serial")!=liveSerial.ToString())return;
+        if(!main.IsActive || quitting || running) { CloseLive();return; }
+        string kind=Value(m,"kind"),text=Value(m,"text");
+        if(kind=="ready" && liveMic==null) {
+            liveMic=new LiveMic();
+            try {liveMic.Begin();ShowVoice();}
+            catch {CloseLive();Label("HomeSpeechHint").Text="麦克风不可用，可继续打字。";}
+        } else if(kind=="interrupt")speech.Interrupt();
+        else if(kind=="draft" && liveMic!=null && !String.IsNullOrWhiteSpace(text))SpeechWords(text);
+        else if(kind=="reply" && liveMic!=null && !String.IsNullOrWhiteSpace(text))speech.Speak(text);
+        else if(kind=="partial" && liveMic!=null)Label("HomeSpeechHint").Text="云端收音中 · "+text.Substring(0,Math.Min(text.Length,40));
+        else if(kind=="error" || kind=="timeout" || kind=="off") {
+            CloseLive();
+            if(kind=="error")Label("HomeSpeechHint").Text="云端连接失败，请检查模型和密钥。可继续打字。";
+        }
+    }
+    bool Capturing { get { return liveSerial!=0 || speech.Listening || finalSent; } }
     void ShowVoice() {
         bool live=speech.Listening, playing=speech.Speaking;
         B("HomeMic").Content=live?"停止听写":retrySpeech?"重试听写":"开始听写";
@@ -170,6 +243,7 @@ sealed class Pilot {
         B("HomeSpeak").Content=playing?"停止朗读":"朗读结果";
         Label("HomeSpeechHint").Text=live?"听写中 · 90 秒无新句子会关麦。请核对后手动开始。":
             playing?"正在本机朗读，麦克风已关。":"本机听写只填写草稿，请核对后手动开始。";
+        if(liveMic!=null)Label("HomeSpeechHint").Text="云端收音中 · 仅追加草稿，失焦关麦。";
         Find<StackPanel>("TaskVoice").Visibility=questionId==null?Visibility.Visible:Visibility.Collapsed;
         B("TaskMic").Content=finalSent?"取消听写":live?"关闭麦克风":retrySpeech?"重试听写":"开启麦克风";
         B("TaskMic").Background=ColorOf(Capturing?"#B93448":"#354E75");
@@ -195,6 +269,7 @@ sealed class Pilot {
         B("InterruptSpeech").IsEnabled=ready && !paused && !Capturing;
     }
     void StopVoice(bool forceCancel=false) {
+        CloseLive();
         string run=speechRun ?? (forceCancel ? taskId : null);
         speechRun=null;
         speechSerial=0;
@@ -293,7 +368,7 @@ sealed class Pilot {
         VoiceProblem("未听清，麦克风已关。可点「重试听写」或改用文字。");
     }
     void SpeechWords(string text) {
-        if(!speech.Listening || quitting)return;
+        if((!speech.Listening && liveMic==null) || quitting)return;
         if(!running && speechRun==null && Find<StackPanel>("Home").Visibility==Visibility.Visible) {
             var goal=TBox("Goal");
             string separator=goal.Text.Length==0?"":Find<CheckBox>("Staged").IsChecked==true?"\r\n":" ";
@@ -413,7 +488,7 @@ sealed class Pilot {
         B("Models").Background = ColorOf(settings ? "#28446F" : "Transparent");
         if (settings) {
             loading=true;
-            TBox("Report").Text="Desktop Pilot 3.3.2 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
+            TBox("Report").Text="Desktop Pilot 3.3.3 · Windows x64 · profile v1 · "+(profile==null?"无可用配置":
                 "protocol="+profile.Protocol+" · localOnly="+profile.LocalOnly+" · review="+!String.IsNullOrEmpty(profile.ReviewModel))+
                 "\nhttps://github.com/linkpain/dsh-desktop-pilot/releases";
             Combo("Protocol").SelectedIndex=profile==null ? 0 : profile.Protocol;
@@ -703,6 +778,7 @@ sealed class Pilot {
     void Receive(Msg m) {
         string message=Value(m,"message");
         switch(Value(m,"type")) {
+            case "cloud": LiveMessage(m); break;
             case "speech.cue":
                 if(speech.Listening && !finalSent && CurrentSpeech && Value(m,"runId")==speechRun &&
                     Value(m,"serial")==speechSerial.ToString() && questionId==null) {
@@ -819,7 +895,7 @@ sealed class Pilot {
     }
     void ShowLicenses() {
         StopVoice();
-        var w=new Window {Owner=main,Title="Desktop Pilot 3.3.2  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Owner=main,Title="Desktop Pilot 3.3.3  ·  MIT",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         w.Content=new TextBox {Text=Resources.Read("MIT")+"\n\nNode.js 24.19.0\n\n"+Resources.Read("NODE_LICENSE"),
             IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Padding=new Thickness(18)};
         w.ShowDialog();
@@ -827,6 +903,8 @@ sealed class Pilot {
     public Pilot(PilotSpeech source=null, Action<object> voiceSender=null) {
         speech=source ?? new PilotSpeech();
         sendVoice=voiceSender ?? Send;
+        livePoll.Tick+=delegate{PollLive();};
+        B("Live").Click+=delegate{OpenLive();};
         speech.Changed+=ShowVoice;
         speech.SignalHint+=msg=>{
             if(speech.Listening && !finalSent && questionId==null)
@@ -1312,5 +1390,58 @@ sealed class Pilot {
             else MessageBox.Show("启动失败，请检查 Windows 和 .NET Framework 环境。","Desktop Pilot");
             return 1;
         }
+    }
+}
+
+// x64 capture for the explicit voice-only session. Poll prepared buffers on
+// the dispatcher so shutdown and queueing are serialized without native callbacks.
+sealed class LiveMic : IDisposable {
+    [StructLayout(LayoutKind.Sequential,Pack=2)]
+    struct Format { public ushort format, channels; public uint rate, bytes; public ushort block, bits, extra; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Header { public IntPtr data; public uint length, recorded; public IntPtr user; public uint flags, loops; public IntPtr next, reserved; }
+    [DllImport("winmm.dll")] static extern int waveInOpen(out IntPtr h, uint device, ref Format format, IntPtr cb, IntPtr ctx, uint flags);
+    [DllImport("winmm.dll")] static extern int waveInPrepareHeader(IntPtr h, IntPtr b, int size);
+    [DllImport("winmm.dll")] static extern int waveInAddBuffer(IntPtr h, IntPtr b, int size);
+    [DllImport("winmm.dll")] static extern int waveInStart(IntPtr h);
+    [DllImport("winmm.dll")] static extern int waveInReset(IntPtr h);
+    [DllImport("winmm.dll")] static extern int waveInUnprepareHeader(IntPtr h, IntPtr b, int size);
+    [DllImport("winmm.dll")] static extern int waveInClose(IntPtr h);
+    IntPtr handle;
+    readonly IntPtr[] chunks=new IntPtr[8];
+    readonly int size=Marshal.SizeOf(typeof(Header));
+    int head, prepared;
+    static void Check(int code) { if(code!=0)throw new IOException("无法读取麦克风"); }
+    public void Begin() {
+        Format f=new Format { format=1, channels=1, rate=16000, bytes=32000, block=2, bits=16 };
+        Check(waveInOpen(out handle,UInt32.MaxValue,ref f,IntPtr.Zero,IntPtr.Zero,0));
+        for(int i=0;i<chunks.Length;i++) {
+            var p=chunks[i]=Marshal.AllocHGlobal(size+1600);
+            Marshal.StructureToPtr(new Header { data=IntPtr.Add(p,size), length=1600 },p,false);
+            Check(waveInPrepareHeader(handle,p,size));
+            prepared++;
+            Check(waveInAddBuffer(handle,p,size));
+        }
+        Check(waveInStart(handle));
+    }
+    public string Next() {
+        IntPtr p=chunks[head];
+        var header=(Header)Marshal.PtrToStructure(p,typeof(Header));
+        if((header.flags & 1)==0)return null;
+        if(header.recorded!=1600)throw new IOException();
+        byte[] pcm=new byte[1600];
+        Marshal.Copy(header.data,pcm,0,pcm.Length);
+        Check(waveInAddBuffer(handle,p,size));
+        head=(head+1)%chunks.Length;
+        return Convert.ToBase64String(pcm);
+    }
+    public void Dispose() {
+        if(handle==IntPtr.Zero)return;
+        waveInReset(handle);
+        for(int i=0;i<chunks.Length;i++)
+            if(chunks[i]!=IntPtr.Zero && (i>=prepared || waveInUnprepareHeader(handle,chunks[i],size)==0))
+                Marshal.FreeHGlobal(chunks[i]);
+        waveInClose(handle);
+        handle=IntPtr.Zero;
     }
 }

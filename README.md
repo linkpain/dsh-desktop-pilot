@@ -10,13 +10,13 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.3.2/DesktopPilot-3.3.2-win-x64.exe"><strong>下载 3.3.2 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.3.2">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v3.3.3/DesktopPilot-3.3.3-win-x64.exe"><strong>下载 3.3.3 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.3.3">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v3.3.2 · 简单控件查询在本机处理**　启用控件定位辅助后，在自动、极速或经济模式试「统计可见按钮」。只指引模式可试「标出按钮」。匹配时首轮不上传图片，不调用推理。仅统计本轮识别的控件。
+**v3.3.3 · 云端语音草稿与实时打断**　双端去除 OpenAI 实时回复的重复终稿。独立版可单独同意发送麦克风音频，使用临时密钥实时转写并由 Windows 朗读回复。仅生成草稿，失焦关麦。未进行真人或付费语音服务验收。
 
 **Desktop Pilot 是我受 Skydive 启发，独立开发的开源 Windows 桌面助手。** 遇到不熟悉的软件，你可以直接问「下一步点哪里？」它会根据你授权共享的画面，标出该点击的位置。按 F9 可以停止任务。
 
@@ -26,10 +26,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.3.2 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.3.2) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。3.3.3 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v3.3.3) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-3.3.2-win-x64.exe'
+$file = 'DesktopPilot-3.3.3-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -39,7 +39,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.3.2/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v3.3.3/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -159,7 +159,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 - **暂停和结束**　「暂停」保留可继续的任务，「停止任务」结束任务。「继续」不会代替手动确认。遇到写入状态不明，请先核实。需要立即停止时，使用浮窗的「停止」或 F9。
 - **听取进度**　点「朗读进度」或「朗读结果」，最多朗读前 600 个字符。朗读会关闭听写，可点「停止朗读」或重新开启麦克风打断。朗读结束后麦克风保持关闭。
 
-语音使用 Windows 本机识别器和语音包。检查系统语言包、默认录音设备与麦克风权限。如果本机识别器不可用，仍可输入文字。独立版不会将录音上传给模型。提交任务后，文字和已授权的屏幕画面会发到你配置的接口。需要云端实时语音时可以使用 DSH 插件。
+语音使用 Windows 本机识别器和语音包。检查系统语言包、默认录音设备与麦克风权限。如果本机识别器不可用，仍可输入文字。默认听写不会将录音上传给模型。可选的「云端语音」使用单独输入的 OpenAI Realtime 模型和临时密钥。确认后麦克风音频实时发送到 api.openai.com，可能计费。请使用耳机，本机朗读回复，插话会中断朗读。转写只追加至草稿，须核对后手动开始。失焦、切页、两分钟到期或点击停止会关闭收音。本机限制开启时无法使用。提交任务后，文字和已授权的屏幕画面会发到你配置的接口。任务执行中的云端语音控制请使用 DSH 插件。
 
 | 开启麦克风 | 暂停后核对草稿 |
 | --- | --- |
@@ -235,7 +235,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-3.3.2-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-3.3.3-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 
