@@ -3755,3 +3755,24 @@ test('helper startup measurement rejects out of bounds sample sizes before spawn
   const {measureHelperStartup}=await import('../scripts/accept-journey.mjs')
   for(const n of [0,51,1.1,NaN])await assert.rejects(measureHelperStartup(n),/Invalid sample/)
 })
+
+test('named window selection keeps the literal title local and forbids launch',async()=>{
+  let hwnd=30
+  const env=makeEnv({options:{settings:{streamingConsent:true,mode:'background'}},
+    frames:[{...makeFrame(1),foregroundHwnd:30},{...makeFrame(2,[9]),foregroundHwnd:40,app:'edge'}],
+    helperHandler(cmd,args){
+      if(cmd==='window.current') return {ok:true,hwnd}
+      if(cmd==='app.activate'){
+        assert.deepEqual(args,{app:'edge',launch:false,sourceHwnd:30,exactTitle:'Demo [1] - Edge'})
+        hwnd=40
+        return {ok:true,hwnd,app:'edge'}
+      }
+    }})
+  try{
+    env.engine.startCommand('切换到 Edge 窗口「Demo [1] - Edge」')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().phase,'done')
+    assert.equal(env.images.length,0)
+    assert.equal(hwnd,40)
+  }finally{await env.engine.dispose()}
+})
