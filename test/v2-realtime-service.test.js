@@ -860,3 +860,32 @@ test('exact spoken emergency command ends the live session before any tool dispa
     assert.equal(service.connected,false)
   }finally{await service.stop()}
 })
+
+test('spoken pause revokes pending actions and a spoken continue cannot grant control',async()=>{
+  const {engine,provider,service}=makeService()
+  try{
+    await service.start()
+    const speak=text=>provider.emit({type:'input-transcript',text,final:true})
+    speak('不要暂停操作')
+    assert.equal(service.status().actionsPaused,false)
+    provider.emit({type:'tool-call',id:'queued',name:'act',args:{action:'click',x:7,y:5}})
+    speak('等一下，先别点')
+    assert.equal(service.status().actionsPaused,true)
+    speak('继续')
+    assert.equal(service.status().actionsPaused,true)
+    await new Promise(r=>setImmediate(r))
+    assert.equal(engine.actions.length,0)
+    assert.equal(engine.helperCalls.some(c=>c.cmd==='click'),false)
+  }finally{await service.stop()}
+})
+test('correction with no preceding speech-start cancels queued tools',async()=>{
+  const {engine,provider,service}=makeService()
+  try{
+    await service.start()
+    provider.emit({type:'tool-call',id:'old',name:'act',args:{action:'click',x:7,y:5}})
+    provider.emit({type:'input-transcript',text:'不对，改成只看',final:false})
+    await new Promise(r=>setImmediate(r))
+    assert.equal(engine.actions.length,0)
+    assert.ok(engine.events('voice.bargein').length)
+  }finally{await service.stop()}
+})
