@@ -3356,3 +3356,71 @@ test('a changing background cannot turn a virtual target or failed click into pr
     }finally{await env.engine.dispose()}
   }
 })
+
+test('journey summaries exclude missing timing samples and never retain task text',async()=>{
+  const {journeySummary}=await import('../scripts/accept-journey.mjs')
+  const summary=journeySummary([{passed:true,firstActionMs:null,goal:'private'}, {passed:false,firstActionMs:3001},
+    {passed:true,firstActionMs:2999,executionMs:0}])
+  assert.deepEqual(summary.first,{n:2,median:3000,p95:3001})
+  assert.equal(summary.withinThreeSeconds,1)
+  assert.equal(summary.execution.median,0)
+  assert.equal(summary.wait.median,null)
+  assert.doesNotMatch(JSON.stringify(summary),/private/)
+})
+
+test('local launch and switch matrix keeps approvals, model budget and foreground verification intact', async () => {
+  const {desktopApps} = await import('../lib/protocol.js')
+  for (const [app, [name]] of Object.entries(desktopApps)) {
+    for (const routeMode of ['fast','economy']) for (const launch of [true,false]) {
+      let hwnd = 30
+      const calls = []
+      const env = makeEnv({
+        options:{settings:{streamingConsent:true,routeMode,mode:'background'}},
+        frames:[{...makeFrame(1),foregroundHwnd:30},{...makeFrame(2,[7]),foregroundHwnd:40,app}],
+        helperHandler(cmd,args){
+          if(cmd==='window.current')return {ok:true,hwnd}
+          if(cmd==='app.activate'){
+            calls.push(args)
+            hwnd=40
+            return {ok:true,hwnd,app}
+          }
+        }
+      })
+      try {
+        const e=env.engine
+        let asked=0
+        e.subscribe(({type,data})=>{
+          if(type==='confirm.request' && data.kind==='confirm'){
+            asked++
+            queueMicrotask(()=>e.confirmAnswer(data.id,true))
+          }
+        })
+        e.startCommand((launch?'打开':'切换到')+name)
+        await e.activeRun.promise
+        assert.equal(e.snapshot().phase,'done',name)
+        assert.deepEqual(calls,[{app,launch,sourceHwnd:30}],name)
+        assert.equal(env.images.length,0)
+        assert.equal(env.model.requests.length,0)
+        if(['sheet','document','slides','vscode'].includes(app)) assert.equal(asked,1)
+      } finally {await env.engine.dispose()}
+    }
+  }
+})
+
+test('one unsupported completion can be corrected by an observed write without replaying selection',async()=>{
+  const env=makeEnv({frames:[makeFrame(1),makeFrame(2,[8]),makeFrame(3,[9])],
+    scripts:['{"action":"click","x":20,"y":40}','{"action":"finish","summary":"premature"}',
+      '{"action":"type","text":"abc"}','{"action":"finish","summary":"verified"}'],
+    helperHandler(cmd){
+      if(cmd==='click')return {ok:true,background:true,method:'text-target'}
+      if(cmd==='type')return {ok:true,background:true,method:'value',verified:'text-matched'}
+    }})
+  try{
+    env.engine.startCommand('填写 abc')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().summary,'verified')
+    assert.equal(clicked(env).length,1)
+    assert.equal(env.helper.calls.filter(c=>c.cmd==='type').length,1)
+    assert.equal(env.model.requests.length,4)
+  }finally{await env.engine.dispose()}
+})

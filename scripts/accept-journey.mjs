@@ -276,3 +276,18 @@ export async function runConversation(ctx, selection, { voice = false, report = 
     return result
   } finally { await engine.dispose() }
 }
+
+// Keep denominators visible. A read-only task has no first action, which
+// must never be reported as zero latency.
+export function journeySummary(rows) {
+  const stats = key => {
+    const values = rows.map(r=>r[key]).filter(v=>Number.isFinite(v) && v>=0).sort((a,b)=>a-b)
+    const n = values.length
+    return {n, median:n ? (values[(n-1)>>1]+values[n>>1])/2 : null, p95:n ? values[Math.ceil(n*.95)-1] : null}
+  }
+  return {
+    total:rows.length, passed:rows.filter(r=>r.passed===true).length,
+    first:stats('firstActionMs'), startup:stats('startupMs'), wait:stats('inferenceMs'), execution:stats('executionMs'),
+    withinThreeSeconds:rows.filter(r=>Number.isFinite(r.firstActionMs) && r.firstActionMs>=0 && r.firstActionMs<=3000).length,
+  }
+}
