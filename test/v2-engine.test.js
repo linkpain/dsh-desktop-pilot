@@ -3271,3 +3271,18 @@ test('fast app route uses no model or attachments and checks the actual foregrou
     } finally { await env.engine.dispose() }
   }
 })
+
+test('partial corrections move or withdraw only the spoken overlay',async()=>{
+  const env=makeEnv()
+  env.perception.frameSize=[1000,500]
+  try {
+    for(const text of ['标出左上角','标出左上角，不对，改成右下','标出左上角，不对，改成右下角','取消标记'])
+      assert.equal(env.engine.speechMarker(text),true)
+    const calls=env.helper.calls
+    assert.deepEqual(calls.map(c=>c.cmd),['overlay.show','overlay.hide','overlay.show','overlay.hide'])
+    assert.equal(calls[2].args.x,900)
+    assert.equal(calls[2].args.y,450)
+    assert.equal(env.engine.speechMarker('点击左上角改成右上角'),false)
+    assert.equal(env.images.length,0)
+  }finally{await env.engine.dispose()}
+})
