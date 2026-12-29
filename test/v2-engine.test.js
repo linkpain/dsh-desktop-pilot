@@ -3869,3 +3869,25 @@ test('Explorer clipboard, rename and drag actions require explicit review',async
     assert.equal(riskForAction(action,{uiInfo:{window:{process:'Explorer.exe'}}}).level,3)
   }
 })
+
+test('strict read-only extraction refuses Office writes including WPS',async()=>{
+  for(const app of ['sheet','document','wps','wpsSheet','wpsSlides']){
+    const env=makeEnv({options:{settings:{streamingConsent:true,mode:'background'}},
+      frames:[{...makeFrame(1),foregroundHwnd:81,app,browserView:'doc'}],
+      scripts:['{"action":"click","x":12,"y":22}'],
+      helperHandler(cmd){if(cmd==='window.current')return {ok:true,hwnd:81,browserView:'doc'}}})
+    try{
+      env.engine.startCommand('只读提取当前可见内容')
+      await env.engine.activeRun.promise
+      assert.match(env.engine.snapshot().error,/只读提取/)
+      assert.equal(clicked(env).length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
+test('WPS formula text and macros require approval',async()=>{
+  const {riskForAction}=await import('../lib/v2/safety.js')
+  for(const process of ['wps.exe','et','excel']){
+    for(const action of [{action:'type',text:'=A1'},{action:'key',keys:'alt+f8'}])
+      assert.equal(riskForAction(action,{uiInfo:{window:{process}}}).level,3)
+  }
+})
