@@ -3421,3 +3421,20 @@ test('cold capture retries once for a busy frame, never for a privacy or layout 
     } finally { await env.engine.dispose() }
   }
 })
+
+test('local inventory and spatial guide are read-only and never resolve ties as a physical click',async()=>{
+  const {localControlQuery:q}=await import('../lib/v2/planning.js')
+  const items=[{id:'a',role:'Button',box:[8,20,10,10]},{id:'b',role:'Button',box:[64,20,8,10]},{id:'c',role:'TabItem',box:[20,4,2,2]}]
+  assert.match(q('列出当前可见控件',items,'background').summary,/2 个按钮、1 个标签页/)
+  assert.equal(q('指出最右侧的按钮',items,'guide').controlId,'b')
+  for(const cmd of ['标出最上方的按钮','标出最左按钮再点击','点击最左按钮'])assert.equal(q(cmd,items,'guide'),null)
+  assert.equal(q('指出最右侧的按钮',items,'drive'),null)
+  const env=makeEnv({options:{settings:{...indexedSettings.settings,routeMode:'auto'}},
+    helperHandler(cmd){if(cmd==='uia.controls')return indexedControls(demoControl)}})
+  try{
+    env.engine.startCommand('统计控件')
+    await env.engine.activeRun.promise
+    assert.match(env.engine.snapshot().summary,/1 个按钮/)
+    assert.deepEqual([env.images.length,env.model.requests.length,clicked(env).length],[0,0,0])
+  }finally{await env.engine.dispose()}
+})
