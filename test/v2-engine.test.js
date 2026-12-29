@@ -3554,3 +3554,17 @@ test('journey targets distinguish missing samples, boundary values and failures'
   assert.deepEqual(journeySummary(rows).targets,{success:false,startup:true,first:false,fastShare:false})
   assert.equal(journeySummary([{startupMs:1001}]).targets.startup,false)
 })
+
+test('startup timing separates readiness, permission and native work on both cold and warm runs', async () => {
+  const env = makeEnv({scripts:['{"action":"finish","summary":"ok"}','{"action":"finish","summary":"ok"}']})
+  try {
+    for(const label of ['第一次检查','再次检查']){
+      env.engine.startCommand(label)
+      await env.engine.activeRun.promise
+      const { startupParts, startupMs } = env.engine.snapshot()
+      assert.deepEqual(Object.keys(startupParts),['ready','approval','native'])
+      assert.ok(Object.values(startupParts).every(n=>Number.isInteger(n)&&n>=0))
+      assert.ok(Math.abs(Object.values(startupParts).reduce((a,b)=>a+b,0)-startupMs)<=1)
+    }
+  } finally { await env.engine.dispose() }
+})
