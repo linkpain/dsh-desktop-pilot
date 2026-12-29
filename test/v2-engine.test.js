@@ -3076,3 +3076,33 @@ test('outline respects verb order and stays off for conditional, quoted or negat
   for (const text of ['如果打开就输入','不要保存报告','读取「打开并保存」']) assert.equal(taskOutline(text),null)
   assert.deepEqual(taskOutline('读取订单再打开表格填写').steps.slice(0,2), ['读取所需信息','定位指定应用'])
 })
+
+test('stage transfer accepts dates and plain filenames but not executable paths or new grants', async () => {
+  const { prepareCommand, nextStageCheckpoint } = await import('../lib/v2/stages.js')
+  function transfer(value, slot = '文件名') {
+    const task = prepareCommand('在 Chrome 读取' + slot + '\n在 VS Code 核对 {{上一步' + slot + '}}', { staged: true })
+    return nextStageCheckpoint({ ...task, turn: 1, step: 0, terminal: { action: 'finish', summary: value } },
+      { maxTurns: 10, maxActions: 10 }).command
+  }
+  assert.equal(transfer('review-42.xlsx'), '在 VS Code 核对 review-42.xlsx')
+  assert.equal(transfer('2028-02-29','日期'), '在 VS Code 核对 2028-02-29')
+  assert.throws(() => transfer('2027-02-29','日期'))
+  for (const value of ['edge.txt','../file.csv','A.cmd','CON.txt','private.token.txt','report.txt.exe','secrets.csv']) assert.throws(() => transfer(value))
+})
+test('a reference remains bound to the destination after the initial focus check', async () => {
+  let hwnd = 30
+  const env = makeEnv({
+    frames: [30,40,41].map((n,i) => ({ ...makeFrame(i+1,[n]), foregroundHwnd:n, app: i ? 'explorer':'notepad' })),
+    scripts: ['{"action":"open_app","app":"explorer","reference":"REF-230"}','{"action":"wait","ms":100}'],
+    helperHandler(cmd) {
+      if (cmd === 'window.current') return { ok: true, hwnd }
+      if (cmd === 'app.activate') { hwnd = 40; return { ok:true, hwnd, app:'explorer' } }
+    },
+  })
+  try {
+    env.engine.startCommand('读取记事本编号，在资源管理器核对')
+    await env.engine.activeRun.promise
+    assert.match(env.engine.snapshot().error, /目标窗口已切换/)
+    assert.equal(env.images.length,2)
+  } finally { await env.engine.dispose() }
+})
