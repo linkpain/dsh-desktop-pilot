@@ -1819,11 +1819,11 @@ function Get-AppId($Window) {
         'explorer' { if ($Window.className -eq 'CabinetWClass') { return 'explorer' } }
         'chrome' { return 'chrome' }
         'msedge' { return 'edge' }
-        # Observation only. Do not add these to the launch allowlist.
+        # Office and VS Code require task-specific authorization in the engine.
         'excel' { return 'sheet' }
         'winword' { return 'document' }
         'powerpnt' { return 'slides' }
-        'code' { return 'editor' }
+        'code' { return 'vscode' }
         'devenv' { return 'editor' }
         'cursor' { return 'editor' }
         'mspaint' { return 'paint' }
@@ -1848,6 +1848,10 @@ function Invoke-AppActivation($Request,$Screen) {
         'explorer' { @('explorer','CabinetWClass',"$env:SystemRoot\explorer.exe") }
         'chrome' { @('chrome','Chrome_WidgetWin_1',"$pf\Google\Chrome\Application\chrome.exe","$pf86\Google\Chrome\Application\chrome.exe") }
         'edge' { @('msedge','Chrome_WidgetWin_1',"$pf86\Microsoft\Edge\Application\msedge.exe","$pf\Microsoft\Edge\Application\msedge.exe") }
+        'sheet' { @('EXCEL','XLMAIN',"$pf\Microsoft Office\root\Office16\EXCEL.EXE","$pf86\Microsoft Office\root\Office16\EXCEL.EXE") }
+        'document' { @('WINWORD','OpusApp',"$pf\Microsoft Office\root\Office16\WINWORD.EXE","$pf86\Microsoft Office\root\Office16\WINWORD.EXE") }
+        'slides' { @('POWERPNT','PPTFrameClass',"$pf\Microsoft Office\root\Office16\POWERPNT.EXE","$pf86\Microsoft Office\root\Office16\POWERPNT.EXE") }
+        'vscode' { @('Code','Chrome_WidgetWin_1',"$pf\Microsoft VS Code\Code.exe","$pf86\Microsoft VS Code\Code.exe") }
         'paint' { @('mspaint','MSPaintApp',"$sys\mspaint.exe") }
         'calculator' { @('CalculatorApp','Windows.UI.Core.CoreWindow',"$sys\calc.exe") }
         default { return @{ ok=$false; error='APP_MISSING' } }
@@ -1891,6 +1895,20 @@ function Invoke-AppActivation($Request,$Screen) {
         } elseif (-not $started -and -not $activated) {
             if ($Request.launch -isnot [bool] -or -not $Request.launch) { return @{ ok=$false; error='APP_MISSING' } }
             $path = $spec | Select-Object -Skip 2 | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not $path -and $Request.app -in @('sheet','document','slides','vscode')) {
+                # Discover non-default machine installs, never launch a path provided by a model.
+                $exeName = $spec[0] + '.exe'
+                $installedKey = Get-Item -LiteralPath ("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + $exeName) -ErrorAction SilentlyContinue
+                if ($installedKey) {
+                    $candidate = [string]$installedKey.GetValue('')
+                    if ($candidate -match '^[A-Za-z]:\\' -and [IO.Path]::GetFileName($candidate) -ieq $exeName) {
+                        $absolute = [IO.Path]::GetFullPath($candidate)
+                        if (($absolute.StartsWith($pf+'\',[StringComparison]::OrdinalIgnoreCase) -or
+                             $absolute.StartsWith($pf86+'\',[StringComparison]::OrdinalIgnoreCase)) -and
+                            (Test-Path -LiteralPath $absolute -PathType Leaf)) { $path = $absolute }
+                    }
+                }
+            }
             if (-not $path -and $Request.app -eq 'paint') {
                 $installed = Get-AppxPackage -Name Microsoft.Paint -ErrorAction SilentlyContinue |
                     Where-Object { $_.PackageFamilyName -eq 'Microsoft.Paint_8wekyb3d8bbwe' } | Select-Object -First 1
