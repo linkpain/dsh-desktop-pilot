@@ -814,3 +814,18 @@ test('stable spoken control cue only annotates, correction and late tab switch i
     assert.equal(commands.some(c=>['click','type','move'].includes(c)),false)
   }finally{await service.stop()}
 })
+
+test('static JPEGs with new generations stay local until the window changes',async()=>{
+  const {engine,provider,service}=makeService()
+  let reads=0, hwnd=40
+  const capture=engine.perception.latest
+  engine.perception.latest=async()=>({...await capture(),foregroundHwnd:hwnd,generation:++reads})
+  try{
+    await service.start()
+    await waitFor(()=>reads>=3)
+    assert.equal(provider.frames.length,1)
+    hwnd=41
+    await waitFor(()=>provider.frames.length===2)
+    assert.equal(provider.frames[1].foregroundHwnd,41)
+  }finally{await service.stop()}
+})
