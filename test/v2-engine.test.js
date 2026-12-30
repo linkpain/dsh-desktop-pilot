@@ -4287,3 +4287,24 @@ test('first dispatch separates early model reads from native execution and late 
     assert.equal(env.engine.snapshot().firstDispatchMs,null)
   }finally{await env.engine.dispose()}
 })
+
+test('visible control queries stay local even on a miss, duplicate or stale scope',async()=>{
+  for(const mode of ['miss','two','one','stale']){
+    const env=makeEnv({options:{settings:{routeMode:'auto',streamingConsent:true}},
+      frames:[{...makeFrame(1),foregroundHwnd:81,app:'edge',browserView:'a'}],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,hwnd:81,browserView:mode==='stale'?'b':'a'}
+        if(cmd==='uia.controls')return {...indexedControls(...['1','2'].map(id=>withControl({
+          role:'ControlType.Button',runtimeId:id,name:mode==='two'||mode!=='miss'&&id==='1'?'提交':'其他'
+        }))),hwnd:81,browserView:'a'}
+      }})
+    try{
+      env.engine.startCommand('当前页面有没有「提交」按钮？')
+      await env.engine.activeRun.promise
+      assert.match(env.engine.snapshot().summary || env.engine.snapshot().error,({miss:/没有找到/,one:/1 个/,two:/2 个/,stale:/无法核对/})[mode])
+      assert.equal(env.images.length+env.model.requests.length+clicked(env).length,0)
+    }finally{await env.engine.dispose()}
+  }
+  const {visibleQuery}=await import('../lib/v2/planning.js')
+  assert.equal(visibleQuery('有没有「提交」按钮，有就点击'),null)
+})
