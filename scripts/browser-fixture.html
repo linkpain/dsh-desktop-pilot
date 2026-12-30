@@ -24,13 +24,18 @@ body {font:16px Segoe UI; margin:32px; color:#154070} button,input,select {paddi
 <script>
 const $=id=>document.getElementById(id)
 const counts={opened:0,accepted:0,cancelled:0,outside:0,changed:0,last:0,wrong:0,rendered:0,selected:0}
+let observedValue
 function report(){
+  observedValue=$('recipient').value
   const state={...counts,inner:$('inner').open,scroll:$("rows").scrollTop,modal:$('review').open,recipient:$('recipient').value,notify:$('notify').checked}
   if (location.protocol === 'file:' && /^#pilot-[a-f0-9]{32}$/.test(location.hash)) {
     document.title=location.hash.slice(1)+' '+btoa(encodeURIComponent(JSON.stringify(state)))+' END'
   } else window.chrome?.webview?.postMessage(state)
 }
 $('recipient').addEventListener('input',report)
+// UIA value updates do not always dispatch a DOM input event. Report only
+// actual DOM changes. Do not synthesize an event or a requested value.
+setInterval(()=>{if($('recipient').value!==observedValue) report()},150)
 $('notify').onchange=()=>{counts.changed++;report()}
 $('openModal').onclick=()=>{$('summary').textContent=$('recipient').value + ($('notify').checked?' / Notify locally':'');$('review').showModal();counts.opened++;report()}
 $('cancel').onclick=()=>{$('review').close();counts.cancelled++;report()}

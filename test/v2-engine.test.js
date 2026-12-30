@@ -4099,7 +4099,7 @@ test('sensitive confirmation messages omit private names and clipboard shortcuts
 
 test('wall clock diagnostic validates duration before touching the desktop',async()=>{
   const {measureHelperStability}=await import('../scripts/accept-journey.mjs')
-  for(const n of [0,-1,181,1.1,NaN,'60'])await assert.rejects(measureHelperStability(n),/Invalid stability/)
+  for(const n of [0,-1,241,1.1,NaN,'60'])await assert.rejects(measureHelperStability(n),/Invalid stability/)
   await assert.rejects(measureHelperStability(1,null),/Invalid stability/)
 })
 
@@ -4623,4 +4623,12 @@ test('stage trail reports completed stages separately from remaining budget with
     e.stop()
     assert.equal(e.snapshot().stageTrail,null)
   }finally{await env.engine.dispose()}
+})
+
+test('stability report separates cold launch and rejects a restart or time reversal',async()=>{
+  const {stabilitySummary}=await import('../scripts/accept-journey.mjs')
+  const rows=[20,1,3].map((startupMs,i)=>({startupMs,kind:i?'warm':'cold',sinceStartMs:i*30000,secret:'PRIVATE'}))
+  assert.deepEqual(stabilitySummary(rows),{count:3,scopeChanges:0,durationMs:60000,coldMs:20,warm:{n:2,median:2,p95:3},maxWarmMs:3})
+  assert.throws(()=>stabilitySummary([...rows,rows[0]]))
+  assert.throws(()=>stabilitySummary(rows.reverse()))
 })
