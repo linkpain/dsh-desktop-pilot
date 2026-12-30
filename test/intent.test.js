@@ -44,3 +44,10 @@ test('conversational changes produce reviewable edits, never authorize a step', 
     ['also, check B', 'append', 'check B'],
   ]) assert.deepEqual(speechDirective(input), { kind: 'draft', revision, text })
 })
+
+test('spoken withdrawals are pauses rather than additions to a paused goal',()=>{
+  for(const text of ['请先 别 点击。','别按回车','先别发送','先别提交','撤销确认','先停一下']){
+    assert.equal(speechDirective(text).kind,'pause')
+  }
+  for(const text of ['输入「先别发送」','别按回车的英文怎么写'])assert.equal(speechDirective(text).kind,'draft')
+})
