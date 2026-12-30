@@ -39,6 +39,15 @@ if ($Fixture) {
         }
         [void]$stack.Children.Add($item)
     }
+    $tabs = New-Object System.Windows.Controls.TabControl
+    foreach ($id in @('First','Second')) {
+        $tab = New-Object System.Windows.Controls.TabItem
+        $tab.Header = $id
+        [System.Windows.Automation.AutomationProperties]::SetAutomationId($tab, $id)
+        [void]$tabs.Items.Add($tab)
+    }
+    $tabs.SelectedIndex = 0
+    [void]$stack.Children.Add($tabs)
     $timer = New-Object System.Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromSeconds(35)
     $timer.Add_Tick({ $w.Close() })
@@ -76,10 +85,10 @@ function Find-FixtureControl([string]$Name) {
     if (($null -eq $element) -or ($element.Current.ProcessId -ne $child.Id)) { throw "Missing fixture control $Name" }
     return $element
 }
-function Test-FixtureClick([string]$Name, [string]$State) {
+function Test-FixtureClick([string]$Name, [string]$State, [string]$Expected = '') {
     $script:fixtureElement = Find-FixtureControl $Name
     $ref = Save-UiTarget (Get-UiInfo $script:fixtureElement) 'click'
-    $result = Invoke-BackgroundClick 0 0 'left' 1 $ref
+    $result = Invoke-BackgroundClick 0 0 'left' 1 $ref $Expected
     if ((-not $result.ok) -or ($result.verified -ne $State)) { throw "$Name failed: $($result.error) $($result.method) $($result.verified)" }
     $again = Invoke-BackgroundClick 0 0 'left' 1 $ref
     if ($again.error -ne 'UIA_TARGET_CHANGED') { throw 'A click reference was accepted twice' }
@@ -152,7 +161,16 @@ try {
     if ($reply.verified -ne 'checked') { throw 'Nested click failed' }
     Write-Output 'OK nested checkbox checked and out-of-bounds rejection'
     Test-FixtureClick 'Check' 'unchecked'
-    Test-FixtureClick 'Choice' 'selected'
+    Test-FixtureClick 'Choice' 'selected' 'RadioOff'
+    $script:fixtureElement = Find-FixtureControl 'Second'
+    $ref = Save-UiTarget (Get-UiInfo $script:fixtureElement) 'click'
+    if ((Invoke-BackgroundClick 0 0 'left' 1 $ref 'RadioOff').error -ne 'UIA_TARGET_CHANGED') {
+        throw 'Tab accepted as a radio button'
+    }
+    $pattern = $script:fixtureElement.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    if ($pattern.Current.IsSelected) { throw 'Tab changed before requested' }
+    Test-FixtureClick 'Second' 'selected' 'TabOff'
+    if (-not $pattern.Current.IsSelected) { throw 'Tab selection was not retained' }
     Test-FixtureClick 'Details' 'expanded'
     Test-FixtureClick 'Details' 'collapsed'
 } finally {

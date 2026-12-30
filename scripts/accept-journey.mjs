@@ -3,6 +3,7 @@
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createV2Engine } from '../lib/v2/engine.js'
+import { prepareCommand, nextStageCheckpoint } from '../lib/v2/stages.js'
 import { setup, fixture, verifyStage } from './accept-live.mjs'
 
 // Exercise the same ticket and transcript checks as a recognized utterance.
@@ -521,4 +522,26 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
     if (n % 10 === 0) console.log(JSON.stringify({sample:n,elapsedMs:row.sinceStartMs}))
   })
   console.log(JSON.stringify(stabilitySummary(samples)))
+}
+
+// Offline Office integration: the host only touches unsaved synthetic
+// documents. Pass the Excel range through production checkpoint validation.
+export function officeTransfer(value) {
+  const plan=prepareCommand('在 Excel 读取单元格区域，然后在 Word 核对该单元格区域',{staged:true})
+  const checkpoint=nextStageCheckpoint({...plan,terminal:{action:'finish',summary:value},step:0,turn:1},
+    {maxActions:50,maxTurns:30})
+  const prefix='在 Word 核对'
+  if (!checkpoint.stageStart || !checkpoint.command.startsWith(prefix)) throw Error('Unexpected handoff')
+  return checkpoint.command.slice(prefix.length)
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--office-sample') {
+  if (process.platform!=='win32') throw Error('Requires Windows desktop Excel and Word')
+  const {execFileSync}=await import('node:child_process')
+  const script=fileURLToPath(new URL('./check-office.ps1',import.meta.url))
+  const run=(...args)=>execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',script,...args],
+    {encoding:'utf8',windowsHide:true,timeout:60000}).trim()
+  const value=officeTransfer(run('Excel'))
+  if (value!=='B2:D4' || run('Word',value)!=='checked') throw Error('Offline sample did not match')
+  console.log('Excel range, validated stage transition and Word readback passed')
 }
