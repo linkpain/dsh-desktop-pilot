@@ -1789,7 +1789,7 @@ function Confirm-UiChange {
 }
 
 function Invoke-BackgroundClick {
-    param([int]$X, [int]$Y, [string]$Button, [int]$Count, [string]$TargetRef, [string]$ExpectedToggle)
+    param([int]$X, [int]$Y, [string]$Button, [int]$Count, [string]$TargetRef, [string]$ExpectedToggle, [bool]$SelectOnly = $false)
     $script:lastBackgroundElement = $null
     if ($Button -ne 'left' -or $Count -ne 1) {
         return @{ ok = $false; error = 'background mode supports only single left clicks' }
@@ -1817,6 +1817,15 @@ function Invoke-BackgroundClick {
     try {
         $pattern = $null
         $script:lastBackgroundElement = $element
+        # Explorer selection must never fall through to Invoke or Toggle.
+        if ($SelectOnly) {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::ListItem -or
+                -not $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+                return @{ ok=$false; error='UIA_TARGET_CHANGED' }
+            }
+            if (-not $pattern.Current.IsSelected) { $pattern.Select() }
+            return Confirm-UiChange $element $pattern 'select' 'selected'
+        }
         $hasToggle = $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)
         if ($ExpectedToggle -and (-not $hasToggle -or $element.Current.ControlType -ne [System.Windows.Automation.ControlType]::CheckBox)) {
             return @{ ok=$false; error='UIA_TARGET_CHANGED' }
@@ -2321,7 +2330,7 @@ while ($true) {
                     Write-Reply @{ id = $id; ok = $true; skipped = $true; mode = $mode }
                 }
                 elseif ($mode -eq 'background') {
-                    $result = Invoke-BackgroundClick ([int]$req.x) ([int]$req.y) $button $count ([string]$req.targetRef) ([string]$req.expectedToggle)
+                    $result = Invoke-BackgroundClick ([int]$req.x) ([int]$req.y) $button $count ([string]$req.targetRef) ([string]$req.expectedToggle) ([bool]$req.selectOnly)
                     if ($result.ok) { [DesktopPilotWatcher]::ObserveClick([int]$req.x, [int]$req.y) }
                     Write-Reply (Merge-Reply @{ id = $id; mode = $mode } $result)
                 }

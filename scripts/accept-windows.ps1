@@ -308,7 +308,7 @@ function Dispatch-Test($req) {
         'click' {
             if ($req.mode -ne 'background' -or $req.button -ne 'left' -or $req.count -ne 1) { throw 'Single background click only' }
             Read-Hit $req
-            return Invoke-BackgroundClick ($bounds.X+$req.x) ($bounds.Y+$req.y) 'left' 1 $req.targetRef
+            return Invoke-BackgroundClick ($bounds.X+$req.x) ($bounds.Y+$req.y) 'left' 1 $req.targetRef ([string]$req.expectedToggle) ([bool]$req.selectOnly)
         }
         'type' {
             if ($App -ne 'browser' -or $req.mode -ne 'background' -or $req.text -cne $receipt.Substring(8)) { throw 'Blocked input' }
