@@ -4140,3 +4140,47 @@ test('a trickle of incomplete text cannot indefinitely delay the approved backup
     assert.equal(env.engine.snapshot().summary,'fallback')
   }finally{await env.engine.dispose()}
 })
+
+test('local Explorer exact file selection reads back the same row and fails closed',async()=>{
+  for(const kind of ['ok','already','moved','missing','duplicate']){
+    let selected=kind==='already'
+    const item=()=>withControl({role:'ControlType.ListItem',name:'demo.txt',
+      runtimeId:kind==='moved'&&selected?'2.6':'2.5',checkedState:selected})
+    const env=makeEnv({options:{settings:{mode:'background',routeMode:'auto',streamingConsent:true}},
+      frames:[1,2].map(i=>({...makeFrame(i,[i]),foregroundHwnd:81,app:'explorer'})),
+      helperHandler(cmd,args){
+        if(cmd==='window.current')return {ok:true,hwnd:81}
+        if(cmd==='uia.controls')return {...indexedControls(...(kind==='missing'?[]:kind==='duplicate'?
+          [item(),withControl({...item().element,runtimeId:'3.8'})]:[item()])),hwnd:81}
+        if(cmd==='uia.info')return {...item(),targetRef:'file'}
+        if(cmd==='click'){selected=true;return {ok:true,background:true,method:'select',verified:'selected'}}
+      }})
+    try{
+      env.engine.startCommand('选中文件「demo.txt」')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().phase,['ok','already'].includes(kind)?'done':'error',kind+' '+env.engine.snapshot().message)
+      assert.equal(clicked(env).length,['ok','moved'].includes(kind)?1:0)
+      assert.equal(env.model.requests.length+env.images.length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
+
+test('unique file hint shares only the match flag and no unrelated names',async()=>{
+  let hwnd=30
+  const env=makeEnv({options:indexedSettings,
+    frames:[{...makeFrame(1),foregroundHwnd:30,app:'notepad'},{...makeFrame(2,[8]),foregroundHwnd:81,app:'explorer'}],
+    scripts:['{"action":"open_app","app":"explorer","reference":"REF-812"}','{"action":"finish","summary":"ok"}'],
+    helperHandler(cmd){
+      if(cmd==='window.current')return {ok:true,hwnd}
+      if(cmd==='app.activate'){hwnd=81;return {ok:true,hwnd,app:'explorer'}}
+      if(cmd==='uia.controls'&&hwnd===81)return {...indexedControls(
+        withControl({role:'ControlType.ListItem',name:'REF-812.txt'}),
+        withControl({role:'ControlType.ListItem',name:'secret.doc',runtimeId:'5.2'})),hwnd}
+    }})
+  try{
+    env.engine.startCommand('记事本编号，在资源管理器核对')
+    await env.engine.activeRun.promise
+    assert.match(turnPrompt(env,1),/"matchesReference":true/)
+    assert.doesNotMatch(turnPrompt(env,1),/secret.doc|REF-812.txt/)
+  }finally{await env.engine.dispose()}
+})
