@@ -442,3 +442,20 @@ export async function calibrateThreeWindows() {
     return {windows:windows.size,steps:state.step,turns:turn,selected,preview:true,submitted:false}
   }finally{await engine.dispose()}
 }
+
+// Aggregate transport stalls without saving screenshots, goals, filenames or response text.
+export function readDiagnostics(rows) {
+  const valid = rows.filter(row => Number.isSafeInteger(row.longestReadMs) && row.longestReadMs > 0 &&
+    Number.isSafeInteger(row.longestReadTurn) && row.longestReadTurn > 0 &&
+    ['first','stream'].includes(row.longestReadPhase))
+  function phase(samples) {
+    const sorted = samples.map(r=>r.longestReadMs).sort((a,b)=>a-b)
+    const n = sorted.length
+    return {n, median:n ? (sorted[(n-1)>>1]+sorted[n>>1])/2 : null,
+      p95:n ? sorted[Math.ceil(n*.95)-1] : null,
+      timeouts:samples.filter(r=>r.timedOut === true).length,
+      turnTwo:samples.filter(r=>r.longestReadTurn===2).length}
+  }
+  return {missing:rows.length-valid.length, first:phase(valid.filter(r=>r.longestReadPhase==='first')),
+    stream:phase(valid.filter(r=>r.longestReadPhase==='stream'))}
+}
