@@ -946,3 +946,21 @@ test('spoken withdrawal cancels pending confirmation before a delayed click',asy
     assert.equal(engine.helperCalls.some(c=>c.cmd==='click'),false)
   }finally{approved?.();await service.stop()}
 })
+
+test('spaced Chinese withdrawal drafts pause once without interpreting dictated or negated text',async()=>{
+  for(const phrase of ['先 别 点 击','请先 别提交！','好的，别 按 回车','撤销 确认','先别 发 送']){
+    const {engine,service,provider}=makeService()
+    try{
+      await service.start()
+      const say=(text,final=false)=>provider.emit({type:'input-transcript',text,final})
+      for(const text of ['不要 暂停操作','输入「先 别 点」','听写，先别提交','翻译，先别发 送','记录，别 按回车'])say(text)
+      assert.equal(service.status().actionsPaused,false)
+      say(phrase)
+      const id=service.status().controlId
+      assert.equal(service.status().actionsPaused,true,phrase)
+      say(phrase,true)
+      assert.equal(service.status().controlId,id)
+      assert.equal(engine.actions.length,0)
+    }finally{await service.stop()}
+  }
+})
