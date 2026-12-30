@@ -4267,3 +4267,23 @@ test('read latency report keeps missing attempts separate and excludes free text
   assert.equal(result.missing,3)
   assert.doesNotMatch(JSON.stringify(result),/private/)
 })
+
+test('first dispatch separates early model reads from native execution and late answer reads', async()=>{
+  const env=makeEnv({frames:[makeFrame(1),makeFrame(2,[19])], scripts:[
+    '{"action":"click","x":20,"y":21}',async function*(){
+      await new Promise(r=>setTimeout(r,30))
+      yield {type:'text-delta',text:'{"action":"finish","summary":"ok"}'}
+      yield {type:'finish',reason:{kind:'stop'}}
+    }],async helperHandler(cmd){if(cmd==='click')await new Promise(r=>setTimeout(r,25))}})
+  try{
+    env.engine.startCommand('点击目标')
+    await env.engine.activeRun.promise
+    const s=env.engine.snapshot()
+    assert.ok(s.firstGateMs>=0 && s.firstDispatchMs!==null)
+    assert.ok(s.firstActionMs-s.firstDispatchMs>=15)
+    assert.ok(s.inferenceMs-s.preDispatchReadMs>=20)
+    env.engine.startCommand('查看状态')
+    await env.engine.activeRun.promise
+    assert.equal(env.engine.snapshot().firstDispatchMs,null)
+  }finally{await env.engine.dispose()}
+})

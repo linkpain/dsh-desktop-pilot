@@ -77,7 +77,8 @@ export function makeSession(send, options = {}) {
           (Number.isFinite(s.startupMs) ? ' · 启动 ' + s.startupMs + ' ms' : '') +
           (s.startupKind && s.startupKind !== 'unknown' ? ' · ' + ({warm:'热启动',cold:'冷启动',warming:'预热中',restarted:'助手重启'})[s.startupKind] : '') +
           (s.startupParts ? ' · 就绪/授权/本机 ' + [s.startupParts.ready,s.startupParts.approval,s.startupParts.native].join('/') + ' ms' : '') +
-          (Number.isFinite(s.captureMs) ? ' · 采集/定位/附件 ' + [s.captureMs, s.locateMs, s.attachmentMs].join('/') + ' ms' + (s.reusedAttachment ? ' ↻' : '') : '') + (Number.isFinite(s.firstActionMs) ? ' · 首次操作 ' + s.firstActionMs + ' ms' : '') +
+          (Number.isFinite(s.captureMs) ? ' · 采集/定位/附件 ' + [s.captureMs, s.locateMs, s.attachmentMs].join('/') + ' ms' + (s.reusedAttachment ? ' ↻' : '') : '') + (Number.isFinite(s.firstDispatchMs) ? ' · 首次派发/其中模型等待/操作核对 ' +
+          [s.firstDispatchMs,s.preDispatchReadMs,s.firstGateMs].join('/') + ' ms' : '') + (Number.isFinite(s.firstActionMs) ? ' · 首次操作 ' + s.firstActionMs + ' ms' : '') +
           (Number.isFinite(s.firstDeltaMs) ? ' · 首段 ' + s.firstDeltaMs + ' ms' : ''), step: s.step, turn: s.turn, reviews: s.reviews, ended: !!s.finishedAt, paused: s.canResume,
         trail: s.actions.slice(-3).map(a => a.step + ' ' + a.label).join(' → '),
         actions: s.actions.map(a => a.label).join('  →  ') })
