@@ -4354,3 +4354,29 @@ test('only a final withdrawal for the pending Planner prompt can deny consent',a
     assert.equal((await e.finishSpeech(token,'先别点')).kind,'ignored')
   }finally{await e.dispose()}
 })
+
+test('ticket crosses one real activation in three separately authorized stages',async()=>{
+  let hwnd=30
+  const env=makeEnv({scripts:['{"action":"finish","summary":"DP-1234"}',
+    '{"action":"switch_app","app":"explorer"}','{"action":"finish","summary":"ok"}',
+    '{"action":"finish","summary":"matched"}'],helperHandler(cmd){
+      if(cmd==='window.current')return {ok:true,hwnd}
+      if(cmd==='app.activate'){hwnd=40;return {ok:true,app:'explorer',hwnd}}
+    }})
+  const e=env.engine
+  env.perception.latest=async()=>({...makeFrame(hwnd,[hwnd]),foregroundHwnd:hwnd,app:hwnd===30?'notepad':'explorer'})
+  try{
+    e.startCommand('在记事本读取编号，然后切换到资源管理器，最后查找该编号',{staged:true})
+    for(let i=0;i<3;i++){
+      if(i)e.resume(e.snapshot().runId)
+      const run=e.activeRun
+      await waitFor(()=>e.snapshot().confirm?.kind==='consent')
+      e.confirmAnswer(e.snapshot().confirm.id,true)
+      await run.promise
+      const s=e.snapshot()
+      assert.equal(s.phase,i===2?'done':'paused',s.message)
+    }
+    assert.doesNotMatch(turnPrompt(env,1)+turnPrompt(env,2),/DP-1234/)
+    assert.match(turnPrompt(env,3),/查找DP-1234/)
+  }finally{await e.dispose()}
+})
