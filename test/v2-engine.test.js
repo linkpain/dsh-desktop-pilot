@@ -4380,3 +4380,29 @@ test('ticket crosses one real activation in three separately authorized stages',
     assert.match(turnPrompt(env,3),/查找DP-1234/)
   }finally{await e.dispose()}
 })
+
+test('a moved unsupported control stays blocked while a distinct visible alternative can succeed',async()=>{
+  for(const alternative of [true,false]){
+    let count=0
+    const row=()=>withControl({role:'ControlType.Button',runtimeId:count&&alternative?'2.4':'1.2',
+      name:'PRIVATE-BUTTON',bounds:{...demoControl.element.bounds,x:count?-710:-785}})
+    const env=makeEnv({options:{settings:{controlHints:true,mode:'background',streamingConsent:true}},
+      frames:[1,2,3].map(i=>({...makeFrame(i,[i]),foregroundHwnd:81})),
+      scripts:['{"action":"click","controlId":"t1-1"}','{"action":"click","controlId":"t2-1"}','{"action":"finish","summary":"done"}'],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,hwnd:81}
+        if(cmd==='uia.controls')return {...indexedControls(row()),hwnd:81}
+        if(cmd==='uia.info')return {...row(),targetRef:'fresh'}
+        if(cmd==='click')return count++?{ok:true,background:true}:{ok:false,error:'UIA_ACTION_UNSUPPORTED'}
+      }})
+    try{
+      env.engine.startCommand('查看可用入口')
+      await env.engine.activeRun.promise
+      const s=env.engine.snapshot()
+      assert.equal(count,alternative?2:1,s.message)
+      assert.equal(s.phase,alternative?'done':'error',s.message)
+      assert.equal(turnPrompt(env,1).includes('unsupportedClick'),!alternative)
+      assert.doesNotMatch(turnPrompt(env,1),/PRIVATE-BUTTON/)
+    }finally{await env.engine.dispose()}
+  }
+})
