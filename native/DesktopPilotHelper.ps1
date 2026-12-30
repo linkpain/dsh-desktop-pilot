@@ -1820,6 +1820,14 @@ function Invoke-BackgroundClick {
             if (-not $pattern.Current.IsSelected) { $pattern.Select() }
             return Confirm-UiChange $element $pattern 'select' 'selected'
         }
+        if ($ExpectedToggle -ceq 'RadioOff') {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::RadioButton -or
+                -not $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+                return @{ ok=$false; error='UIA_TARGET_CHANGED' }
+            }
+            if (-not $pattern.Current.IsSelected) { $pattern.Select() }
+            return Confirm-UiChange $element $pattern 'select' 'selected'
+        }
         $hasToggle = $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)
         if ($ExpectedToggle -and (-not $hasToggle -or $element.Current.ControlType -ne [System.Windows.Automation.ControlType]::CheckBox)) {
             return @{ ok=$false; error='UIA_TARGET_CHANGED' }
