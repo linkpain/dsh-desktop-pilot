@@ -4227,3 +4227,23 @@ test('auto mode separates application activation from a locked read-only follow-
     }finally{await env.engine.dispose()}
   }
 })
+
+test('ordinary transport and malformed retries cannot leak a different window, tab or popup',async()=>{
+  for(const changed of ['tab','popup','window','same']){
+    for(const failed of ['{"action":',{finish:{kind:'error',failure:{status:503}}}]){
+      const env=makeEnv({options:{retryDelayMs:1},scripts:[failed,'{"action":"finish","summary":"ok"}'],
+        helperHandler(cmd){if(cmd==='window.current')return {ok:true,hwnd:81,browserView:'a'}}})
+      try{
+        let reads=0
+        env.perception.latest=async()=>({...makeFrame(++reads,[reads]),app:'edge',
+          foregroundHwnd:reads>1&&changed==='window'?83:81,browserView:reads>1&&changed==='tab'?'b':'a',
+          dialog:reads>1&&changed==='popup'?{id:'popup',x:0,y:0,width:70,height:50}:null})
+        env.engine.startCommand('查看网页')
+        await env.engine.activeRun.promise
+        assert.equal(env.model.requests.length,changed==='same'?2:1)
+        assert.equal(env.images.length,changed==='same'?2:1)
+        assert.equal(env.engine.snapshot().phase,changed==='same'?'done':'error')
+      }finally{await env.engine.dispose()}
+    }
+  }
+})
