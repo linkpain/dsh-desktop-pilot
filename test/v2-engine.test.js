@@ -4247,3 +4247,31 @@ test('ordinary transport and malformed retries cannot leak a different window, t
     }
   }
 })
+
+test('Office and VS Code checks remain local, require view identity and reject ambiguous labels', async()=>{
+  for(const [app,command,role,expected] of [
+    ['sheet','Excel 工作表「demo」选中了吗？','TabItem','已选中'],
+    ['wpsSheet','WPS 工作表「demo」选中了吗？','TabItem','已选中'],
+    ['document','Word 按钮「demo」可见吗？','Button','可见。'],
+    ['vscode','VS Code 树节点「demo」可见吗？','TreeItem','可见。'],
+    ['editor','VS Code 树节点「demo」可见吗？','TreeItem','无法唯一'],
+    ['sheet','Word 按钮「demo」可见吗？','Button','无法唯一']]){
+    for(const duplicate of [true,false]){
+      const scope={hwnd:81,browserView:'doc'}
+      const item=withControl({role:'ControlType.'+role,name:'demo',checkedState:true})
+      const env=makeEnv({options:{settings:{routeMode:'auto',streamingConsent:true}},
+        frames:[{...makeFrame(1),foregroundHwnd:81,app,browserView:'doc'}],
+        helperHandler(cmd){
+          if(cmd==='window.current')return {ok:true,...scope}
+          if(cmd==='uia.controls')return {...indexedControls(...(duplicate?
+            [item,withControl({...item.element,runtimeId:'2.9'})]:[item])),...scope}
+        }})
+      try{
+        env.engine.startCommand(command)
+        await env.engine.activeRun.promise
+        assert.match(env.engine.snapshot().summary,new RegExp(duplicate?'无法唯一':expected))
+        assert.equal(env.images.length+env.model.requests.length+clicked(env).length,0)
+      }finally{await env.engine.dispose()}
+    }
+  }
+})
