@@ -4616,3 +4616,22 @@ test('stability report separates cold launch and rejects a restart or time rever
   assert.throws(()=>stabilitySummary([...rows,rows[0]]))
   assert.throws(()=>stabilitySummary(rows.reverse()))
 })
+
+test('Office guidance refuses a duplicate, a different host and a worksheet in a presentation',async()=>{
+  for(const [name,app,dup] of [['Excel','sheet',true],['Excel','document',false],['PPT','slides',false]]){
+    const scope={hwnd:81,browserView:'doc'}
+    const item=withControl({role:'ControlType.TabItem',name:'demo'})
+    const env=makeEnv({options:{settings:{mode:'guide',streamingConsent:true}},
+      frames:[{...makeFrame(1),foregroundHwnd:81,app,browserView:'doc'}],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,...scope}
+        if(cmd==='uia.controls')return {...indexedControls(...(dup?[item,withControl({...item.element,runtimeId:'2.4'})]:[item])),...scope}
+      }})
+    try{
+      env.engine.startCommand('标出'+name+' 工作表「demo」')
+      await env.engine.activeRun.promise
+      assert.match(env.engine.snapshot().summary,/唯一定位/)
+      assert.equal(env.model.requests.length+env.images.length+clicked(env).length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
