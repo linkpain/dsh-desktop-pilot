@@ -1050,3 +1050,16 @@ test('same-generation foreground switch forces inspection before live upload',as
     assert.equal(provider.frames[1].foregroundHwnd,92)
   }finally{await service.stop()}
 })
+
+test('a spoken stop and revision interrupts even in a partial without punctuation',async()=>{
+  const {service,provider,engine}=makeService()
+  try{
+    await service.start()
+    const say=text=>provider.emit({type:'input-transcript',text,final:false})
+    say('输入「先别删除」')
+    assert.equal(service.status().actionsPaused,false)
+    say('先 别 删 除 改成核对名称')
+    assert.equal(service.status().actionsPaused,true)
+    assert.equal(engine.actions.length,0)
+  }finally{await service.stop()}
+})
