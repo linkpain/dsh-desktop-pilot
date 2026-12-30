@@ -320,7 +320,7 @@ export async function measureHelperStartup(count=10) {
 // Offline wall-clock soak. Keep one engine and native child alive. The
 // wrapper below allows only layout pings, not desktop capture or input.
 export async function measureHelperStability(minutes=60,onSample=()=>{}) {
-  if (!Number.isSafeInteger(minutes) || minutes<1 || minutes>180 || typeof onSample !== 'function') {
+  if (!Number.isSafeInteger(minutes) || minutes<1 || minutes>240 || typeof onSample !== 'function') {
     throw Error('Invalid stability duration')
   }
   return exerciseHelper(minutes*2,30000,onSample)
@@ -345,16 +345,26 @@ async function exerciseHelper(count, interval, onSample=()=>{}) {
   }}
   const engine=createV2Engine(ctx,{helper,perception,logger:{},settings:{streamingConsent:true,routeMode:'fast'}})
   const rows=[]
+  // This offline harness can only produce the synthetic 800x600 frame
+  // above. Record layout-triggered scope changes separately from restarts.
+  let scopeChanges=0
+  engine.subscribe(({type,data})=>{
+    if(type==='confirm.request' && data.kind==='consent' && data.action==='screen.stream') {
+      scopeChanges++
+      engine.confirmAnswer(data.id,true)
+    }
+  })
   try{
     let child, baseline
     for(let i=0;i<=count;i++){
       if (i && interval) await sleep(interval)
       const begin=performance.now()
       engine.startCommand('当前是哪个应用')
-      await engine.activeRun.promise
+      const current=engine.activeRun
+      await current.promise
       const s=engine.snapshot()
-      if(s.phase!=='done'||s.usage.requests||s.startupKind!==(i?'warm':'cold'))throw Error('Unexpected diagnostic state: '+s.phase+' '+s.startupKind)
-      const row={kind:s.startupKind,startupMs:s.startupMs,elapsedMs:Math.round(performance.now()-begin)}
+      if(s.phase!=='done'||s.usage.requests||s.startupKind!==(i?'warm':'cold'))throw Error('Unexpected diagnostic state: '+i+' '+s.phase+' '+s.startupKind+' '+(current.stopReason||s.failureStage))
+      const row={kind:s.startupKind,startupMs:s.startupMs,elapsedMs:Math.round(performance.now()-begin),scopeChanges}
       if (interval) {
         if (!i) { child=native.child; baseline=performance.now() }
         if (!child || native.child!==child || !native.running() || s.step!==0 || s.confirm) {
@@ -464,4 +474,24 @@ export function readDiagnostics(rows) {
   }
   return {missing:rows.length-valid.length, first:phase(valid.filter(r=>r.longestReadPhase==='first')),
     stream:phase(valid.filter(r=>r.longestReadPhase==='stream'))}
+}
+
+// Deliberately independent of the live acceptance harness and credentials.
+export function stabilitySummary(samples) {
+  if (!Array.isArray(samples) || samples.length < 2 || samples[0].kind !== 'cold' ||
+      samples.some((s,i)=> (i && (s.kind !== 'warm' || s.sinceStartMs <= samples[i-1].sinceStartMs)) ||
+        !Number.isFinite(s.sinceStartMs) || s.sinceStartMs < 0 ||
+        !Number.isFinite(s.startupMs) || s.startupMs < 0)) throw Error('Invalid stability samples')
+  const warm = samples.slice(1)
+  return {count:samples.length, scopeChanges:samples.at(-1).scopeChanges ?? 0, durationMs:samples.at(-1).sinceStartMs - samples[0].sinceStartMs,
+    coldMs:samples[0].startupMs, warm:journeySummary(warm).startup,
+    maxWarmMs:Math.max(...warm.map(s=>s.startupMs))}
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--stability') {
+  const minutes=Number(process.argv[3] ?? 60)
+  const samples=await measureHelperStability(minutes,(n,row)=>{
+    if (n % 10 === 0) console.log(JSON.stringify({sample:n,elapsedMs:row.sinceStartMs}))
+  })
+  console.log(JSON.stringify(stabilitySummary(samples)))
 }

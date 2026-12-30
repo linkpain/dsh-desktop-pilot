@@ -1747,7 +1747,9 @@ function Confirm-UiChange {
     # A form can first accept a value, then normalize or reject it from
     # an asynchronous handler. Require two successive matching samples.
     $previous = $null
-    foreach ($delay in @(0,60,120,200,60)) {
+    # Slow browser accessibility providers may publish the new value
+    # after the initial UI tick. Only repeat reads on the bound element.
+    foreach ($delay in @(0,60,120,200,60,300,450,120)) {
         if ($delay) { Start-Sleep -Milliseconds $delay }
         try {
             if ($Element.Current.IsPassword) { break }
@@ -1922,7 +1924,7 @@ function Scroll-Background {
                 }
                 # Chrome publishes its accessibility update asynchronously.
                 # Refresh the provider without dispatching a second action.
-                foreach ($delay in @(25,60,120,240,400,500)) {
+                foreach ($delay in @(25,60,120,240,400,500,600,750)) {
                     Start-Sleep -Milliseconds $delay
                     $updated = $element.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
                     $after = $updated.Current.VerticalScrollPercent

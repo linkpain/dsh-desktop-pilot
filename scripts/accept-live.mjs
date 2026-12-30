@@ -35,7 +35,8 @@ export function fixture(dir, app) {
       if (started) throw Error('Fixture exited unexpectedly')
       started = true
       return spawn(exe, ['-NoProfile', '-NonInteractive', '-MTA', '-ExecutionPolicy', 'RemoteSigned',
-        '-File', script, '-App', app, '-WorkDir', dir], options)
+        '-File', script, '-App', app, '-WorkDir', dir,
+        ...(app==='notepad' && process.env.PILOT_TEST_READONLY==='1' ? ['-ReadOnlyNote'] : [])], options)
     },
   })
   let view

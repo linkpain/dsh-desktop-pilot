@@ -1,15 +1,61 @@
 # Windows integration fixture. Only the editor and test folder item area are
 # eligible. No desktop capture, user profile browsing or physical input.
-param([ValidateSet('notepad','explorer','browser')][string]$App, [string]$WorkDir)
+param([ValidateSet('notepad','explorer','browser')][string]$App, [string]$WorkDir, [switch]$ReadOnlyNote)
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing,System.Windows.Forms -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+// The test note has no keyboard focus and no writable field. It lives
+// on its own UI thread and cannot attach to a user's editor session.
+public sealed class PilotNote : System.Windows.Forms.Form {
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override System.Windows.Forms.CreateParams CreateParams {
+        get { var c = base.CreateParams; c.ExStyle |= 0x08000000; return c; }
+    }
+    private static PilotNote note;
+    private static readonly System.Threading.ManualResetEvent ready = new System.Threading.ManualResetEvent(false);
+    public static IntPtr Open(string label, string text) {
+        IntPtr hwnd = IntPtr.Zero;
+        var t = new System.Threading.Thread(() => {
+            note = new PilotNote {Text=label, Width=720, Height=260, ShowInTaskbar=false,
+                StartPosition=System.Windows.Forms.FormStartPosition.Manual, Left=60, Top=60};
+            note.Controls.Add(new System.Windows.Forms.TextBox {
+                Name="ticket", Text=text, ReadOnly=true, TabStop=false, Multiline=true,
+                BackColor=Color.White, ForeColor=Color.Black, Font=new Font("Segoe UI",18),
+                Dock=System.Windows.Forms.DockStyle.Fill});
+            note.Shown += (s,e) => { hwnd=note.Handle; ready.Set(); };
+            System.Windows.Forms.Application.Run(note);
+        });
+        t.IsBackground=true;
+        t.SetApartmentState(System.Threading.ApartmentState.STA);
+        t.Start();
+        if (!ready.WaitOne(8000)) throw new TimeoutException();
+        return hwnd;
+    }
+    public static Rectangle Check(long hwnd, string expected, string file) {
+        return (Rectangle)note.Invoke(new Func<Rectangle>(() => {
+            var field = (System.Windows.Forms.TextBox)note.Controls[0];
+            if (note.Handle.ToInt64()!=hwnd || !field.ReadOnly || field.Text!=expected ||
+                !field.Visible || !note.Visible) throw new InvalidOperationException("Synthetic note changed");
+            var area = field.RectangleToScreen(field.ClientRectangle);
+            area.Width=Math.Min(area.Width,640);
+            area.Height=Math.Min(area.Height,160);
+            if (!String.IsNullOrEmpty(file)) using(var bitmap=new Bitmap(area.Width,area.Height)) {
+                field.DrawToBitmap(bitmap,new Rectangle(0,0,area.Width,area.Height));
+                bitmap.Save(file,ImageFormat.Png);
+            }
+            return area;
+        }));
+    }
+    public static void Finish() {
+        if(note != null && note.IsHandleCreated) note.BeginInvoke(new Action(note.Close));
+    }
+}
 public static class PilotTestCapture {
     delegate bool EnumProc(IntPtr w,IntPtr extra);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc,IntPtr extra);
@@ -147,6 +193,10 @@ function Save-Web {
 function Read-Targets {
     $script:items = @()
     if ($App -eq 'notepad') {
+        if ($ReadOnlyNote) {
+            $script:bounds = [PilotNote]::Check($hwnd,$receipt,$null)
+            return
+        }
         $el = Get-NoteContent
         $b = Get-UiBounds $el
         $script:bounds = [Drawing.Rectangle]::new($b.x,$b.y,[Math]::Min(640,$b.width),[Math]::Min(160,$b.height))
@@ -173,7 +223,10 @@ function Read-Targets {
     }
 }
 function Start-Fixture {
-    if ($App -eq 'notepad') {
+    if ($App -eq 'notepad' -and $ReadOnlyNote) {
+        $script:notepad = [Diagnostics.Process]::GetCurrentProcess()
+        $script:hwnd = [PilotNote]::Open($label,$receipt).ToInt64()
+    } elseif ($App -eq 'notepad') {
         if (@(Get-Process -Name Notepad -ErrorAction SilentlyContinue | Where-Object { [PilotTestCapture]::Ticket($_.Id,$label) }).Count) { throw 'Notepad already in use' }
         $script:notepad = Start-Process -FilePath 'notepad.exe' -ArgumentList ('"'+$note+'"') -WindowStyle Hidden -PassThru
         for($i=0;$i -lt 55;$i++) {
@@ -197,7 +250,7 @@ function Start-Fixture {
         Start-Web
     }
     if (-not $script:hwnd) { throw "No dedicated $App window" }
-    if ($App -ne 'browser') { [void][PilotTestCapture]::ShowWindowAsync([IntPtr]$hwnd,4) }
+    if ($App -ne 'browser' -and -not $ReadOnlyNote) { [void][PilotTestCapture]::ShowWindowAsync([IntPtr]$hwnd,4) }
     Start-Sleep -Milliseconds 400
     $script:root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$script:hwnd)
     $script:window = @{ hwnd=$script:hwnd; process=$App; title='Pilot fixture'; className='fixture' }
@@ -239,6 +292,7 @@ function Close-Fixture {
     } elseif ($App -eq 'explorer' -and $script:explorer -and $hwnd -and (Get-FolderWindow).HWND -eq $hwnd) {
         if (@(Find-Type $root ([System.Windows.Automation.ControlType]::TabItem)).Count -le 1) { $script:explorer.Quit() }
     } elseif ($App -eq 'notepad' -and $script:notepad -and $hwnd -and (-not $script:notepad.HasExited)) {
+        if ($ReadOnlyNote) { [PilotNote]::Finish(); return }
         try { Close-Ticket } catch { [Console]::Error.WriteLine('Could not close the test tab') }
     }
 }
@@ -247,6 +301,9 @@ function Save-TestImage {
     $region = $bounds
     $file = Join-Path $WorkDir ($App+'.png')
     if ($App -eq 'browser') { Save-Web $file }
+    elseif ($App -eq 'notepad' -and $ReadOnlyNote) {
+        if (-not $region.Equals([PilotNote]::Check($hwnd,$receipt,$file))) { throw 'Test note moved' }
+    }
     else {
         [PilotTestCapture]::Save([IntPtr]$hwnd,$bounds.X,$bounds.Y,$bounds.Width,$bounds.Height,$file)
         Read-Targets
