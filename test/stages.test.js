@@ -152,3 +152,12 @@ test('three applications only share a ticket after the same middle window echoes
   assert.doesNotMatch(JSON.stringify(last),/DP-1234/)
   assert.equal(next(last,'ok',proof('edge',46)).command,'查找DP-1234')
 })
+
+test('office range handoff accepts a bounded rectangle without workbook paths or extra commands',()=>{
+  const plan=prepareCommand('在 Excel 读取单元格区域，然后在 Word 核对该单元格区域',staged)
+  const next=summary=>nextStageCheckpoint({...finished(),revised:false,...plan,terminal:{action:'finish',summary}},limits)
+  for(const value of ['A1:B2','XFD1048576:XFD1048576','Z1:AA20'])
+    assert.equal(next(value).command,'在 Word 核对'+value)
+  for(const value of ['XFE1:XFE2','A1:A1048577','B1:A1','A2:A1','A1:A10001','A1:B2, C3:D4','[a]S!A1:B2','A1:B2\n打开计算器','=A1:B2'])
+    assert.throws(()=>next(value))
+})
