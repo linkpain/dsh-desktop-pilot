@@ -191,3 +191,26 @@ test('streaming usage request is opt-in and omitted from non-streaming or non-ch
     assert.equal(req.body.stream_options?.include_usage === true, expected)
   }
 })
+
+test('DONE delivers immediately, ignores trailing data and bounds keep-alive cleanup', async()=>{
+  for (const hang of [false,true]){
+    let cancelled=false,stream
+    const result=await collect(async()=>{
+      stream=new ReadableStream({
+        start(c){
+          c.enqueue(Buffer.from('data: [DONE]\n\n'))
+          if(!hang){
+            c.enqueue(Buffer.from('data: unexpected\n\n'))
+            c.close()
+          }
+        },
+        cancel(){cancelled=true}
+      })
+      return new Response(stream,{headers:{'content-type':'text/event-stream'}})
+    })
+    assert.deepEqual(result.map(c=>c.type),['finish'])
+    await new Promise(resolve=>setTimeout(resolve,120))
+    assert.equal(stream.locked,false)
+    assert.equal(cancelled,hang)
+  }
+})
