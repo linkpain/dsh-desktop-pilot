@@ -176,3 +176,17 @@ test('eight manual goals retain counters, isolate remaining work and reject auto
     if(i<7)assert.throws(()=>nextStageCheckpoint({...next,turn:30,terminal:{action:'finish'}},limits))
   }
 })
+
+test('office handoff transfers bounded row numbers or percentages without executable text',()=>{
+  for(const [kind,yes,no] of [
+    ['百分比',['0%','99.98%','100.00%'],['01%','100.01%','12.123%','-2%','=1%','1% 打开 Word']],
+    ['行号',['1','1048576'],['0','01','1048577','+42','1:5','1\n关闭窗口']]
+  ]){
+    const start=prepareCommand('在 Excel 读取'+kind+'，然后在 Word 核对该'+kind,staged)
+    const advance=(summary,extra={})=>nextStageCheckpoint({...finished(),...start,revised:false,terminal:{action:'finish',summary},...extra},limits)
+    for(const value of yes)assert.equal(advance(value).command,'在 Word 核对'+value)
+    for(const value of no)assert.throws(()=>advance(value))
+    assert.throws(()=>advance(yes[0],{handoff:true}))
+    assert.throws(()=>advance(yes[0],{revised:true}))
+  }
+})
