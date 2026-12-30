@@ -270,7 +270,17 @@ public static class PilotBrowserWindow {
     [void](Find-Target 'row1')
     if ('row60' -in $script:controls.element.automationId) { throw 'Offscreen button included' }
     for ($i = 0; $i -lt 36; $i++) {
-        $rows = @($script:controls.element.automationId | Where-Object { $_ -match '^row' })
+        # Edge may briefly expose no rows while the scroll settles. Only
+        # re-read the scoped list here. Never repeat a dispatched scroll.
+        $rowDeadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $rows = @($script:controls.element.automationId | Where-Object { $_ -cmatch '^row[0-9]+$' })
+            if ($rows.Count) { break }
+            Start-Sleep -Milliseconds 100
+            Read-Page
+        } while ([DateTime]::UtcNow -lt $rowDeadline)
+        if (-not $rows.Count) { throw "No visible practice rows at step $i" }
+        if ('row60' -in $rows) { break }
         $row = $rows[[Math]::Floor($rows.Count / 2)]
         $first = Find-Target $row
         $result = Scroll-Background $first.bounds.x $first.bounds.y -5 $true

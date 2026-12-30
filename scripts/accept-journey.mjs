@@ -299,6 +299,12 @@ export function journeySummary(rows) {
   return {
     total:rows.length, passed, failed:rows.length-passed, targets,
     preparation:{ ready:stats('readyMs'), approval:stats('approvalMs'), native:stats('nativeMs') },
+    // An exact answer is not evidence that the OS selected the file.
+    fileVerification:{
+      exactWithoutSelection:rows.filter(r=>r.scenario==='files' && r.exact===true && r.selected!==true).length,
+      selectedWithoutExact:rows.filter(r=>r.scenario==='files' && r.selected===true && r.exact!==true).length,
+    },
+    dispatch:{ first:stats('firstDispatchMs'), gate:stats('firstGateMs'), read:stats('preDispatchReadMs') },
     first, startup, wait:stats('inferenceMs'), execution:stats('executionMs'),
     withinThreeSeconds,
   }
@@ -314,7 +320,7 @@ export async function measureHelperStartup(count=10) {
 // Offline wall-clock soak. Keep one engine and native child alive. The
 // wrapper below allows only layout pings, not desktop capture or input.
 export async function measureHelperStability(minutes=60,onSample=()=>{}) {
-  if (!Number.isSafeInteger(minutes) || minutes<1 || minutes>120 || typeof onSample !== 'function') {
+  if (!Number.isSafeInteger(minutes) || minutes<1 || minutes>180 || typeof onSample !== 'function') {
     throw Error('Invalid stability duration')
   }
   return exerciseHelper(minutes*2,30000,onSample)
