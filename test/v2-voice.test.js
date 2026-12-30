@@ -590,3 +590,36 @@ test('fast dictation ends at 420 ms of silence without trimming speech', async (
     await waitFor(() => engine.commands.length === 1)
   } finally { await voice.dispose() }
 })
+
+test('short preview endpoint preserves pauses within longer phrases',()=>{
+  for(const [audio,ms] of [[pcmChunk(120,4000),380],[pcmChunk(900,4000),600],
+      [Buffer.concat([pcmChunk(150,4000),pcmChunk(180,0),pcmChunk(100,4000)]),600]]){
+    const v=new EnergyVad({endMs:600,shortEndMs:380,adaptive:true})
+    assert.deepEqual(v.push(audio),['speech-start'])
+    assert.deepEqual(v.push(pcmChunk(ms-10,0)),[])
+    assert.deepEqual(v.push(pcmChunk(10,0)),['speech-end'])
+    assert.deepEqual(v.push(Buffer.concat([pcmChunk(120,4000),pcmChunk(380,0)])),['speech-start','speech-end'])
+  }
+})
+
+test('auto dictation can only use the shorter silence when drafts need review',async()=>{
+  for(const reviewFirst of [true,false]){
+    const engine=createFakeEngine()
+    engine.getSettings=()=>({routeMode:'auto',brainMode:'planner'})
+    const received=[]
+    engine.beginSpeech=()=>({})
+    engine.finishSpeech=async(_,text)=>{received.push(text);return {kind:'notice'}}
+    const bus=createVoiceBus({engine,stt:createStreamingStt({partials:false,finalText:()=>'测试'})})
+    const conn={}
+    try{
+      await bus.handleClientEvent(conn,{type:'voice.start',data:{mode:'continuous',reviewFirst}})
+      bus.handleAudio(conn,frameFor(pcmChunk(100,4000),1))
+      bus.handleAudio(conn,frameFor(pcmChunk(380,0),2))
+      await new Promise(r=>setImmediate(r))
+      assert.equal(received.length,reviewFirst?1:0)
+      if(!reviewFirst)bus.handleAudio(conn,frameFor(pcmChunk(220,0),3))
+      await waitFor(()=>received.length===1)
+      assert.equal(engine.commands.length,0)
+    }finally{await bus.dispose()}
+  }
+})
