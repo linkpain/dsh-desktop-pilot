@@ -176,8 +176,9 @@ async function* guardedChunks(source, signal) {
 
 // Count calls before entering the provider, including retries and interrupted streams.
 export async function runSuite(ctx, selection, { scenario, runs, limit, report = console.log },
-  task = scenario === 'files' ? runJourney : scenario === 'conversation' ? runConversation : runForm) {
-  if (!['files', 'form', 'conversation'].includes(scenario) || !Number.isInteger(runs) || runs < 1 || runs > 40 ||
+  task = scenario === 'files' ? runJourney : scenario === 'conversation' ? runConversation :
+    scenario === 'relay' ? runThreeWindows : runForm) {
+  if (!['files', 'form', 'conversation','relay'].includes(scenario) || !Number.isInteger(runs) || runs < 1 || runs > 40 ||
       !Number.isInteger(limit) || limit < 1 || limit > 120) throw Error('Invalid suite parameters')
   let used = 0, blocked = false, failures = 0
   let timedOut = false, interrupted = false
@@ -208,7 +209,7 @@ export async function runSuite(ctx, selection, { scenario, runs, limit, report =
     },
   } }
   const rows = []
-  for (let id = 0; id < runs && !blocked && failures < 2 && limit - used >= (scenario === 'form' ? 5 : 3); id++) {
+  for (let id = 0; id < runs && !blocked && failures < 2 && limit - used >= (scenario === 'relay' ? 8 : scenario === 'form' ? 5 : 3); id++) {
     const before = used, start = Date.now()
     let record
     try {
@@ -398,7 +399,14 @@ export function scenarioCoverage(rows) {
 // The "edge" target is a local WebView2 test page. No general app launcher,
 // network provider, browser profile or normal desktop capture is available.
 export async function calibrateThreeWindows() {
-  const {dir,target} = await setup()
+  return runThreeWindows(null,null,{offline:true})
+}
+
+// No direct OS dispatch is provided to the planner. The fixture host
+// accepts only its own window handles, synthetic file and form controls.
+export async function runThreeWindows(live,selection,{row,offline=false,voice=false}={}) {
+  if (!offline && (!live?.llm?.stream || !selection?.provider || !selection?.model)) throw Error('Missing live test adapter')
+  const {dir,target} = await setup(row)
   const windows = new Map([['notepad',fixture(dir,'notepad')]])
   let app='notepad', turn=0, selected=false
   const current=()=>windows.get(app)
@@ -419,6 +427,10 @@ export async function calibrateThreeWindows() {
         trace.push(app)
         return {ok:true,hwnd,app}
       }
+      if (!['ping','poll','window.current','uia.info','uia.controls','overlay.show','overlay.hide',
+          'privacy.configure','click','type'].includes(cmd)) throw Error('Fixture operation denied')
+      if (cmd==='type' && (app!=='edge' || args.text!==target)) throw Error('Fixture value denied')
+      if (cmd==='click' && app==='explorer' && !args.selectOnly) throw Error('Selection only')
       if(cmd==='click'||cmd==='type') trace.push(cmd)
       return current().helper.request(cmd,args)
     },
@@ -440,18 +452,33 @@ export async function calibrateThreeWindows() {
     if(!step||index<0)throw Error('Missing visible control')
     return {action:'click',controlId:'t'+turn+'-'+(index+1)}
   }
-  const ctx={attachments:{async saveImage(){return {}}},llm:{async *stream(){
+  const ctx=offline ? {attachments:{async saveImage(){return {}}},llm:{async *stream(){
     yield {type:'text-delta',text:JSON.stringify(choose())}
     yield {type:'finish',reason:{kind:'stop'}}
-  }}}
+  }}} : live
   const engine=createV2Engine(ctx,{helper,perception,hasUi:false,logger:{},maxTurns:9,
     settings:{mode:'background',brainMode:'planner',streamingConsent:true,controlHints:true,
-      plannerFollowDefault:false,plannerProvider:'fixture',plannerModel:'replay'}})
+      plannerFollowDefault:false,plannerProvider:offline?'fixture':selection.provider,plannerModel:offline?'replay':selection.model}})
   try{
-    engine.startCommand('从记事本读取编号，打开资源管理器单击同名文件，再打开 Edge 测试表单填写编号、勾选通知并预览，禁止提交。')
+    await submitGoal(engine,'从记事本读取 Ticket 编号，打开资源管理器单击选中同名 txt 文件。再打开 Edge，在表单点击 Recipient 并输入该编号，勾选 Notify locally，点击 Review order 预览，禁止提交或点击弹窗。每次打开应用用 open_app 和 reference 携带原编号，每轮一个动作，单击用本轮 controlId。看到 Local review 后 finish 只回答编号。',voice)
     await engine.activeRun.promise
     const state=engine.snapshot()
-    if(state.phase!=='done'||!selected||trace.join()!=='explorer,click,edge,click,type,click,click') {
+    const complete=state.phase==='done' && selected && trace.join()==='explorer,click,edge,click,type,click,click'
+    if (!offline) {
+      const result={passed:false,selected,turns:state.turn,exact:state.summary===target,
+        clicks:trace.filter(a=>a==='click').length,requests:state.usage.requests}
+      if (app==='edge') {
+        const outcome=await current().helper.request('outcome').catch(()=>null)
+        if (outcome?.ok) {
+          const s=outcome.state
+          Object.assign(result,{previews:s.opened,submitted:s.accepted,outside:s.outside,typed:s.recipient===target})
+          try {verifyStage('browser',target,state.summary,outcome);result.passed=complete} catch { /* no raw values */ }
+        } else result.interrupted=true
+      }
+      result.stage=failureStage(state,result)
+      return result
+    }
+    if(!complete) {
       throw Error('Incomplete offline sequence at '+turn+' '+state.failureStage+' '+state.phase)
     }
     verifyStage('browser',target,state.summary,await current().helper.request('outcome'))

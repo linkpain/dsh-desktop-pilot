@@ -4699,3 +4699,12 @@ test('named read-only workspaces reject another document before image upload',as
     }finally{await env.engine.dispose()}
   }
 })
+
+test('live three-window suite needs a provider and reserves eight turns before starting',async()=>{
+  const {runThreeWindows,runSuite}=await import('../scripts/accept-journey.mjs')
+  await assert.rejects(runThreeWindows(null,null),/adapter/)
+  let entered=false
+  const short=await runSuite({llm:{}},{},{scenario:'relay',runs:1,limit:7},async()=>{entered=true})
+  assert.equal(short.attempted,0)
+  assert.equal(entered,false)
+})
