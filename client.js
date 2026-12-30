@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '3.9.9'
+    const VERSION = '4.1.0'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1927,6 +1927,8 @@ window.__ModuleLoader__.load({
                 ? (zh ? '本机处理' : 'Local execution') : (zh ? '当前模型 · ' : 'Active model · ') + state.activeModel) +
                 (state.failureStage ? (zh ? ' · 中断位置 ' : ' · Failure ') + state.failureStage : '') +
                 (state.slowest ? (zh ? ' · 累计最长 ' + ({capture:'采集',locate:'定位',attach:'附件',model:'模型等待',action:'执行'})[state.slowest.stage] : ' · Longest ' + state.slowest.stage) + ' ' + state.slowest.ms + ' ms' : '') +
+                (state.longestReadMs ? (zh ? ' · 最长单次等待读取 ' : ' · Peak read ') + '#' + state.longestReadTurn +
+                  (zh ? (state.longestReadPhase === 'first' ? ' 首段前 ' : ' 输出中 ') : ' ' + state.longestReadPhase + ' ') + state.longestReadMs + ' ms' : '') +
                 (Number.isFinite(state.inferenceMs) ? (zh ? ' · 等待/执行 ' : ' · Wait/act ') + state.inferenceMs + '/' + state.executionMs + ' ms' : '') +
                 (Number.isFinite(state.startupMs) ? (zh ? ' · 启动 ' : ' · Startup ') + state.startupMs + ' ms' : '') +
                 (Number.isFinite(state.captureMs) ? (zh ? ' · 采集/定位/附件 ' : ' · Capture/locate/attach ') +

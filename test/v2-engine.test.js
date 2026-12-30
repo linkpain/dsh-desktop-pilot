@@ -3150,6 +3150,10 @@ test('a stuck model read cancels only its attempt and ignores late actions', asy
     await env.engine.activeRun.promise
     assert.equal(env.model.requests[0].signal.aborted, true)
     assert.equal(env.engine.snapshot().summary, 'recovered')
+    const snap = env.engine.snapshot()
+    assert.equal(snap.longestReadPhase, 'first')
+    assert.equal(snap.longestReadTurn, 1)
+    assert.ok(snap.longestReadMs >= 40)
     late.resolve()
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(clicked(env).length, 0)
@@ -3166,6 +3170,8 @@ test('a timeout after a click enters read-only review and never repeats input', 
     assert.equal(clicked(env).length,1)
     assert.match(env.engine.snapshot().error,/只读/)
     assert.equal(env.engine.snapshot().reviews,1)
+    assert.equal(env.engine.snapshot().longestReadPhase,'stream')
+    assert.equal(env.engine.snapshot().longestReadTurn,1)
   } finally { await env.engine.dispose() }
 })
 

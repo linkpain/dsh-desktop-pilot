@@ -72,6 +72,7 @@ export function makeSession(send, options = {}) {
         activeModel: (s.modelRole === 'local' ? '本机处理' : s.activeModel || '') +
           (s.failureStage ? ' · 中断位置 ' + s.failureStage : '') +
           (s.slowest ? ' · 累计最长 ' + ({capture:'采集',locate:'定位',attach:'附件',model:'模型等待',action:'执行'})[s.slowest.stage] + ' ' + s.slowest.ms + ' ms' : '') +
+          (s.longestReadMs ? ' · 最长单次等待读取 #' + s.longestReadTurn + (s.longestReadPhase === 'first' ? ' 首段前 ' : ' 输出中 ') + s.longestReadMs + ' ms' : '') +
           (Number.isFinite(s.inferenceMs) ? ' · 等待/执行 ' + s.inferenceMs + '/' + s.executionMs + ' ms' : '') +
           (Number.isFinite(s.startupMs) ? ' · 启动 ' + s.startupMs + ' ms' : '') +
           (s.startupKind && s.startupKind !== 'unknown' ? ' · ' + ({warm:'热启动',cold:'冷启动',warming:'预热中',restarted:'助手重启'})[s.startupKind] : '') +
