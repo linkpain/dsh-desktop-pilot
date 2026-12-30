@@ -4708,3 +4708,9 @@ test('live three-window suite needs a provider and reserves eight turns before s
   assert.equal(short.attempted,0)
   assert.equal(entered,false)
 })
+
+test('Office sample runs the actual stage validator before handing off a rectangle',async()=>{
+  const {officeTransfer}=await import('../scripts/accept-journey.mjs')
+  assert.equal(officeTransfer('B2:D4'),'B2:D4')
+  for(const v of ['=B2:D4','C2:B2','B2:D4\nstart','XFE1:XFE2'])assert.throws(()=>officeTransfer(v))
+})

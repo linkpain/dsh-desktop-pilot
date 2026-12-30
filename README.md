@@ -10,17 +10,30 @@
 
 <p align="center"><strong>打开一个 EXE，选好视觉模型，就能让它在桌面上指引你完成下一步。</strong></p>
 <p align="center">
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v4.4.8/DesktopPilot-4.4.8-win-x64.exe"><strong>下载 4.4.8 · Windows x64</strong></a> ·
-  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v4.4.8">发布说明和校验文件</a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/download/standalone-v4.4.9/DesktopPilot-4.4.9-win-x64.exe"><strong>下载 4.4.9 · Windows x64</strong></a> ·
+  <a href="https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v4.4.9">发布说明和校验文件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/tree/main">DSH 插件</a> ·
   <a href="https://github.com/linkpain/dsh-desktop-pilot/blob/main/README.en.md">English</a>
 </p>
 
-**v4.4.8 · 三窗口任务的真实模型验收通道**　专用测试支持由视觉模型逐轮规划记事本读号、资源管理器选文件和 WebView2 表单预览。检查窗口顺序、文件选中状态、输入内容和预览结果。测试窗口禁止打开文件和正式提交，离线固定回放保留。
+**v4.4.9 · 办公文档交接与多应用验收**　在源码目录运行 `node scripts/accept-journey.mjs --office-sample` 可离线验证文档交接。使用独立的空白 Excel 和 Word 文档，通过分阶段校验器传递合成区域并回读，关闭时不保存。检测到已有 Office 进程会跳过该应用并报错。
 
-> **4.3.9 实测**　主测试集通过 145/150 组，插件 73/75，独立版源码 72/75。文件 31/36，表单 30/30。文件和表单首次动作中位数 18.313 秒。请核对文件选择和表单内容后再继续。 [完整记录](VALIDATION.md)
+> **4.4.9 实测**　主测试集通过 94/100 组，插件 45/50，独立版源码 49/50。文件 16/22，表单 16/16。文件和表单首次动作中位数 19.508 秒。请核对文件选择和表单内容后再继续。三窗口模型任务通过 6/6。 [完整记录](VALIDATION.md)
 
-### 试用 3.9 系列
+### 试用 4.4 的办公任务
+
+先打开一份测试工作簿，确保要用的标签可见。把下面的「汇总」换成实际名称。
+
+| 想做什么 | 可以这样说 | 如何核对 |
+| --- | --- | --- |
+| 找到工作表 | `标出 Excel 工作表「汇总」` | 选择只指引模式，查看标注位置。 |
+| 切换工作表 | `选中 Excel 标签「汇总」` | 使用后台模式。标签名称必须唯一，程序会回读选中状态。 |
+| 跨文档核对 | `在 Excel 读取单元格区域，然后在 Word 核对该单元格区域` | 开启分阶段任务，检查传给下一阶段的区域地址，例如 `B2:D4`。确认后再继续。 |
+| 禁止编辑 | `只读核对 Excel 表头` | 先确认当前文档。窗口不匹配或被弹窗挡住时任务会停止。 |
+
+多行或多列输入可能覆盖相邻单元格。确认前请检查起点、行列数和公式提示。任务超时后，请先看当前选中项或预览结果，避免重复操作。
+
+### 耗时与任务进度
 
 | 任务 | 怎么使用 |
 | --- | --- |
@@ -59,10 +72,10 @@
 
 ## 下载与校验
 
-支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。4.4.8 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v4.4.8) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
+支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 和 Windows PowerShell 5.1。4.4.9 是**未签名**的便携程序。请从本仓库的 [GitHub Release](https://github.com/linkpain/dsh-desktop-pilot/releases/tag/standalone-v4.4.9) 下载 EXE 和同名 `.sha256` 文件。在下载目录运行以下命令核对文件，值不一致时请勿运行。
 
 ```powershell
-$file = 'DesktopPilot-4.4.8-win-x64.exe'
+$file = 'DesktopPilot-4.4.9-win-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -72,7 +85,7 @@ $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 1. **连接模型。** 打开「模型设置」，选预设或自定义接口。填写服务商要求的 API Key，免鉴权的本机服务可留空。点击「获取模型」或手动填写模型 ID。
 2. **测试看图。** 测试发送随机色块图，检查模型是否能读图并按要求返回 JSON，可能产生费用。服务只支持普通 JSON 时请关闭流式响应。
 3. **选择模式和显示器。** 保存配置，回到任务页。按分辨率和缩放找到目标屏幕，第一次保留默认的「引导」模式。
-4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v4.4.8/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
+4. **运行练习。** 下载并打开[书店练习页](https://github.com/linkpain/dsh-desktop-pilot/raw/refs/tags/standalone-v4.4.9/docs/demo.html)。输入下面的指令，按 Ctrl + Enter，核对浮窗里显示的模型接口与共享范围，再决定是否授权。
 
 > 选择到店自提，开启取书提醒，打开订单预览后停下。
 
@@ -323,7 +336,7 @@ git clone --branch standalone https://github.com/linkpain/dsh-desktop-pilot.git
 cd dsh-desktop-pilot
 npm.cmd run check
 .\standalone\build.ps1
-$exe = Resolve-Path .\dist\DesktopPilot-4.4.8-win-x64.exe
+$exe = Resolve-Path .\dist\DesktopPilot-4.4.9-win-x64.exe
 (Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 
