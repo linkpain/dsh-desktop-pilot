@@ -261,6 +261,12 @@ function Get-UiElementAtPoint { return $script:hit.node }
 function Get-BackgroundTextTarget { return $script:lastBackgroundElement }
 function Public-Target($item) {
     $info = $item.info.Clone()
+    if ($App -eq 'explorer') {
+        $pattern = $null
+        if ($item.node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)) {
+            $info.checkedState = [bool]$pattern.Current.IsSelected
+        }
+    }
     $b = $info.bounds.Clone()
     $b.width = [Math]::Min($b.width,$bounds.Right-$b.x)
     $info.bounds = $b

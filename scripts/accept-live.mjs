@@ -79,7 +79,8 @@ export function fixture(dir, app) {
         }
       }
       const { width, height, hwnd, dialog } = view
-      return { bytes, mime: 'image/png', width, height, foregroundHwnd: hwnd, dialog, generation: ++generation }
+      return { bytes, mime: 'image/png', width, height, foregroundHwnd: hwnd, dialog,
+        app:app==='browser'?'edge':app, generation: ++generation }
     },
   }
   return { helper, perception, controls: () => view.controls }
