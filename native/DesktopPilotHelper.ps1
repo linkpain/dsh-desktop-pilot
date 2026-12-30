@@ -1757,7 +1757,7 @@ function Confirm-UiChange {
 }
 
 function Invoke-BackgroundClick {
-    param([int]$X, [int]$Y, [string]$Button, [int]$Count, [string]$TargetRef)
+    param([int]$X, [int]$Y, [string]$Button, [int]$Count, [string]$TargetRef, [string]$ExpectedToggle)
     $script:lastBackgroundElement = $null
     if ($Button -ne 'left' -or $Count -ne 1) {
         return @{ ok = $false; error = 'background mode supports only single left clicks' }
@@ -1785,8 +1785,13 @@ function Invoke-BackgroundClick {
     try {
         $pattern = $null
         $script:lastBackgroundElement = $element
-        if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+        $hasToggle = $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)
+        if ($ExpectedToggle -and (-not $hasToggle -or $element.Current.ControlType -ne [System.Windows.Automation.ControlType]::CheckBox)) {
+            return @{ ok=$false; error='UIA_TARGET_CHANGED' }
+        }
+        if ($hasToggle) {
             $before = [string]$pattern.Current.ToggleState
+            if ($ExpectedToggle -and $before -cne $ExpectedToggle) { return @{ ok=$false; error='UIA_TARGET_CHANGED' } }
             $pattern.Toggle()
             return Confirm-UiChange $element $pattern 'toggle' $before
         }
@@ -2284,7 +2289,7 @@ while ($true) {
                     Write-Reply @{ id = $id; ok = $true; skipped = $true; mode = $mode }
                 }
                 elseif ($mode -eq 'background') {
-                    $result = Invoke-BackgroundClick ([int]$req.x) ([int]$req.y) $button $count ([string]$req.targetRef)
+                    $result = Invoke-BackgroundClick ([int]$req.x) ([int]$req.y) $button $count ([string]$req.targetRef) ([string]$req.expectedToggle)
                     if ($result.ok) { [DesktopPilotWatcher]::ObserveClick([int]$req.x, [int]$req.y) }
                     Write-Reply (Merge-Reply @{ id = $id; mode = $mode } $result)
                 }
