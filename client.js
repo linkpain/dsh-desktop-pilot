@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '4.4.4'
+    const VERSION = '4.4.5'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1986,7 +1986,7 @@ window.__ModuleLoader__.load({
                 voiceMode ? h('small', null, zh ? '切换会关麦' : 'Switching stops mic') : null) : null,
               !running && !paused && !voiceMode && !following && !staleFollow && !status?.realtime?.active ? h('button', {
                 type: 'button', className: 'dsh-dp-mainbtn', 'aria-pressed': staged, onClick: () => setStaged(!staged),
-              }, (staged ? '✓ ' : '') + (zh ? '分阶段 · 2～5 步，逐段确认' : 'Stages · 2–5 lines, confirm each')) : null,
+              }, (staged ? '✓ ' : '') + (zh ? '分阶段 · 2～8 行或单句最多 5 步，逐段确认' : 'Stages · 2–8 lines or up to 5 automatic steps, confirm each')) : null,
               state?.stage ? h('div', { className: 'dsh-dp-hint' },
                 (zh ? '阶段 ' : 'Stage ') + state.stage.current + '/' + state.stage.total +
                 (zh ? ' · 总轮次 ' : ' · Turns ') + state.turn + '/' + state.maxTurns +
