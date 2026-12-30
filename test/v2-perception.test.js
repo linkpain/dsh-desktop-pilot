@@ -331,7 +331,7 @@ test('half and center regions use checked monitor offsets and never contaminate 
   try{
     await hub.start()
     const initial=hub.latestFrame
-    for(const [corner,x,y,width,height] of [['cc',200,150,400,300],['mr',400,0,400,600],['ml',0,0,400,600],['bc',0,300,800,300],['tc',0,0,800,300]]){
+    for(const [corner,x,y,width,height] of [['cc',200,150,400,300],['mr',400,0,400,600],['ml',0,0,400,600],['bc',0,300,800,300],['tc',0,0,800,300],['tq',0,0,800,150],['bq',0,450,800,150]]){
       helper.request=async(cmd,args)=>({...await source(cmd,args),region:{corner,x,y,width,height}})
       const part=await hub.latest({readCorner:corner})
       assert.deepEqual(part.regionOrigin,{x,y})
