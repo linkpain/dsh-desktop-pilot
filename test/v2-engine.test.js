@@ -4587,3 +4587,19 @@ test('selection recovery only rereads and stops when the window drifts',async()=
     }finally{await env.engine.dispose()}
   }
 })
+
+test('stage trail reports completed stages separately from remaining budget without goal text',async()=>{
+  const env=makeEnv({scripts:['{"action":"finish","summary":"observed"}']})
+  try{
+    const e=env.engine
+    assert.equal(e.snapshot().stageTrail,null)
+    e.startCommand('查看标题\n查看菜单\n查看第一行',{staged:true})
+    const run=e.activeRun
+    await waitFor(()=>e.snapshot().confirm?.kind==='consent')
+    e.confirmAnswer(e.snapshot().confirm.id,true)
+    await run.promise
+    assert.deepEqual(e.snapshot().stageTrail,{current:2,total:3,completed:1,awaiting:true,marks:'● ◆ ○'})
+    e.stop()
+    assert.equal(e.snapshot().stageTrail,null)
+  }finally{await env.engine.dispose()}
+})

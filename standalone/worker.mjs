@@ -65,7 +65,10 @@ export function makeSession(send, options = {}) {
       emit({ type: 'status', runId: s.runId, memoryCount: s.memoryCount, awaitingReply: s.awaitingReply, retryFollowUp: s.retryFollowUp, canRevise: s.canRevise, canHandoff: s.canHandoff, phase: s.phase, nextCue: s.nextCue, message: s.error || s.message,
         stageLabel: s.stage ? '阶段 ' + s.stage.current + '/' + s.stage.total + ' · ' + s.turn + '/' + s.maxTurns + ' 轮 · ' + s.step + '/' + s.maxSteps + ' 步' : '',
         stageReview: s.betweenStages ? '上一阶段结果\n' + s.summary + '\n\n下一阶段目标\n' + s.transcript : '',
-        progress: plan ? plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1] : '',
+        progress: [
+          s.stageTrail && (s.stageTrail.marks+'  '+(s.stageTrail.awaiting?'核对后继续':'已完成 '+s.stageTrail.completed+' 个阶段')),
+          plan && (plan.current + '/' + plan.steps.length + '  ' + plan.steps[plan.current - 1])
+        ].filter(Boolean).join(' · '),
         ...(s.canRevise ? { pausedGoal: s.transcript } : {}),
         metering: s.usage?.requests ? s.usage.requests + ' 次请求 · ' + s.usage.totalTokens + ' tokens' +
           (s.missingUsage ? ' · 用量不完整' : '') + (s.estimatedCents ? ' · 估计 ' + s.estimatedCents.toFixed(3) + ' 分' : '') : '',
