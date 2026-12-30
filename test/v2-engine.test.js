@@ -4473,3 +4473,16 @@ test('local radio intent only selects and verifies the same row',async()=>{
     }finally{await env.engine.dispose()}
   }
 })
+
+test('stop and change in one utterance only prepares a replacement for review',async()=>{
+  const env=makeEnv({scripts:[{hang:true}]})
+  try{
+    const {runId}=env.engine.startCommand('查看窗口')
+    await waitFor(()=>env.model.requests.length===1)
+    const ticket=env.engine.beginSpeech()
+    const draft=await env.engine.finishSpeech(ticket,'先别保存，改为核对 Test A.docx')
+    assert.deepEqual(draft,{kind:'draft',revision:'replace',text:'核对 Test A.docx',runId})
+    assert.equal(env.engine.snapshot().canResume,true)
+    assert.equal(env.model.requests.length,1)
+  }finally{await env.engine.dispose()}
+})
