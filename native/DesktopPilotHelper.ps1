@@ -22,6 +22,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -752,19 +754,10 @@ public static class DesktopPilotWatcher
 }
 '@
 $displaySource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'DesktopPilotDisplay.cs'))
-Add-Type -TypeDefinition ($nativeSource + [Environment]::NewLine + $displaySource) -ReferencedAssemblies 'System.Drawing','System.Windows.Forms','System.Core'
-
-Add-Type -TypeDefinition @'
-using System;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
-using System.Threading;
-using System.Windows.Forms;
-
+# Share one compiler invocation without persisting code to a shared cache.
+$overlaySource = @'
 public static class DesktopPilotOverlay
 {
-    // Compiled separately from the capture helper.
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     private static readonly object Gate = new object();
     private static OverlayForm form;
@@ -1287,7 +1280,8 @@ public static class DesktopPilotOverlay
         }
     }
 }
-'@ -ReferencedAssemblies 'System.Drawing','System.Windows.Forms','System.Core'
+'@
+Add-Type -TypeDefinition (@($nativeSource, $displaySource, $overlaySource) -join [Environment]::NewLine) -ReferencedAssemblies 'System.Drawing','System.Windows.Forms','System.Core'
 
 [DesktopPilotNative]::SetProcessDPIAware() | Out-Null
 [DesktopPilot.Display]::PhysicalPixels() | Out-Null
