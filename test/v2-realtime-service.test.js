@@ -1027,3 +1027,26 @@ test('a changed transcript invalidates a click waiting on confirmation',async()=
     assert.equal(engine.helperCalls.some(c=>c.cmd==='click'),false)
   }finally{allow?.();await service.stop()}
 })
+
+test('same-generation foreground switch forces inspection before live upload',async()=>{
+  const {engine,provider,service}=makeService()
+  let calls=0,change=false,checked=false
+  const p=engine.perception
+  p.latestFrame={generation:1,bytes:Buffer.from([99])}
+  p.latest=async({force})=>{
+    calls++
+    if(change&&force)checked=true
+    return {foregroundHwnd:change?92:91,generation:1,width:800,height:600,
+      mime:'image/jpeg',bytes:Buffer.from([1])}
+  }
+  try{
+    await service.start()
+    await waitFor(()=>calls>=4,{message:'did not sample',timeout:5000})
+    assert.equal(provider.frames.length,1)
+    change=true
+    p.latestFrame={foregroundHwnd:92,generation:1,bytes:Buffer.from([99])}
+    await waitFor(()=>provider.frames.length===2,{message:'new frame missing',timeout:3000})
+    assert.equal(checked,true)
+    assert.equal(provider.frames[1].foregroundHwnd,92)
+  }finally{await service.stop()}
+})
