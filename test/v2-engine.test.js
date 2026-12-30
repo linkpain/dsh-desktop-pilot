@@ -4184,3 +4184,23 @@ test('unique file hint shares only the match flag and no unrelated names',async(
     assert.doesNotMatch(turnPrompt(env,1),/secret.doc|REF-812.txt/)
   }finally{await env.engine.dispose()}
 })
+
+test('Chrome and Edge discard a stale UIA scan before attaching a frame after a popup opens', async()=>{
+  for(const app of ['chrome','edge']){
+    const dialog={id:'modal',x:1,y:1,width:60,height:32}
+    const scope={app,foregroundHwnd:81,browserView:'page'}
+    const env=makeEnv({options:indexedSettings,frames:[{...makeFrame(1),...scope},{...makeFrame(2,[8]),...scope,dialog}],
+      scripts:['{"action":"finish","summary":"fresh"}'],helperHandler(cmd){
+        if(cmd==='uia.controls')return null
+        if(cmd==='window.current')return {ok:true,hwnd:81,browserView:'page',dialog}
+      }})
+    try{
+      env.engine.startCommand('查看当前网页')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().summary,'fresh',env.engine.snapshot().message)
+      assert.equal(env.model.requests.length,1)
+      assert.equal(env.images.length,1)
+      assert.match(turnPrompt(env,0),/弹窗在控件定位后变化/)
+    }finally{await env.engine.dispose()}
+  }
+})
