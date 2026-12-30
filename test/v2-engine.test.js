@@ -4582,3 +4582,29 @@ test('ticket selection requires a matching target and a fresh selected row befor
     }finally{await env.engine.dispose()}
   }
 })
+
+test('selection recovery only rereads and stops when the window drifts',async()=>{
+  for(const outcome of ['drift','ok']){
+    let hwnd=30,clickedOnce=false,reads=0
+    const item=()=>withControl({role:'ControlType.ListItem',name:outcome==='wrong'?'REF-999.txt':'REF-812.txt',
+      runtimeId:'3.4',checkedState:clickedOnce&&reads>1})
+    const env=makeEnv({options:indexedSettings,
+      frames:[{...makeFrame(1),foregroundHwnd:30,app:'notepad'},...([2,3].map(n=>({...makeFrame(n,[n]),foregroundHwnd:81,app:'explorer'})))],
+      scripts:['{"action":"open_app","app":"explorer","reference":"REF-812"}','{"action":"click","controlId":"t2-1"}','{"action":"finish","summary":"REF-812"}'],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,hwnd:outcome==='drift'&&reads?92:hwnd}
+        if(cmd==='app.activate'){hwnd=81;return {ok:true,hwnd,app:'explorer'}}
+        if(cmd==='uia.controls'&&hwnd===81){if(clickedOnce)reads++;return {...indexedControls(item()),hwnd}}
+        if(cmd==='uia.info')return {...item(),targetRef:'file'}
+        if(cmd==='click'){clickedOnce=true;return {ok:true,background:true,method:'select',verified:'selected'}}
+      }})
+    try{
+      env.engine.startCommand('读取记事本编号，在资源管理器选中同名文件')
+      await env.engine.activeRun.promise
+      const s=env.engine.snapshot()
+      assert.equal(s.phase,outcome==='ok'?'done':'error',outcome+s.message)
+      assert.equal(clicked(env).length,1)
+      assert.equal(reads,outcome==='ok'?2:1)
+    }finally{await env.engine.dispose()}
+  }
+})
