@@ -4020,3 +4020,39 @@ test('slow optional metadata falls back without duplicate inference',async()=>{
     assert.deepEqual(env.model.requests.map(r=>r.model),['fake-vision'])
   }finally{await env.engine.dispose()}
 })
+
+test('staged network recovery never replays the click or reveals the next goal',async()=>{
+  for(const changed of [true,false]){
+    const failure={finish:{kind:'error',failure:{status:503}}}
+    const env=makeEnv({options:{retryDelayMs:1,maxTurns:12},
+      scripts:['{"action":"click","x":23,"y":25}',failure,failure,failure,'{"action":"finish","summary":"checked"}'],
+      helperHandler(cmd){if(cmd==='window.current')return {ok:true,hwnd:81,browserView:'same'}}})
+    try{
+      const e=env.engine
+      let reads=0
+      env.perception.latest=async()=>({...makeFrame(++reads,[reads]),foregroundHwnd:81,app:'edge',
+        browserView:changed&&reads>2?'other':'same'})
+      const {runId}=e.startCommand('检查窗口按钮\n下一项保密任务',{staged:true})
+      const accept=async()=>{
+        const run=e.activeRun
+        await waitFor(()=>e.snapshot().confirm?.kind==='consent')
+        e.confirmAnswer(e.snapshot().confirm.id,true)
+        await run.promise
+      }
+      await accept()
+      if(changed){
+        assert.equal(e.snapshot().phase,'error')
+        assert.equal(env.model.requests.length,2)
+      }else{
+        assert.equal(e.snapshot().phase,'paused',e.snapshot().message)
+        assert.throws(()=>e.resume(runId,'再点一次'),{statusCode:409})
+        e.resume(runId)
+        await accept()
+        assert.equal(e.snapshot().betweenStages,true,e.snapshot().message)
+        assert.equal(e.snapshot().stage.current,2)
+      }
+      assert.equal(clicked(env).length,1)
+      assert.doesNotMatch(JSON.stringify(env.model.requests),/下一项保密任务/)
+    }finally{await env.engine.dispose()}
+  }
+})
