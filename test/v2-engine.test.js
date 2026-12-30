@@ -4068,3 +4068,9 @@ test('sensitive confirmation messages omit private names and clipboard shortcuts
     assert.equal(riskForAction({action:'key',keys}).requiresConfirmation,true)
   }
 })
+
+test('wall clock diagnostic validates duration before touching the desktop',async()=>{
+  const {measureHelperStability}=await import('../scripts/accept-journey.mjs')
+  for(const n of [0,-1,121,1.1,NaN,'60'])await assert.rejects(measureHelperStability(n),/Invalid stability/)
+  await assert.rejects(measureHelperStability(1,null),/Invalid stability/)
+})
