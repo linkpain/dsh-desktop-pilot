@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '4.3.7'
+    const VERSION = '4.3.8'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1817,7 +1817,13 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsh-dp-livebar-title' }, TEXT.name,
               running || paused ? ' · ' + modeLabel + ' · ' + (plan ? plan.current + '/' + plan.steps.length : state.step + '/' + state.maxSteps) : '',
               voiceMode && running ? ' · ' + micState : ''),
-            h('div', { className: 'dsh-dp-livebar-status' }, liveTitle),
+            (running || paused) && state.stageTrail ? h('div', {
+              className:'dsh-dp-livebar-detail',style:{fontWeight:600,color:'inherit'},
+            }, h('span',{'aria-hidden':true},state.stageTrail.marks+'  '),
+              (zh?'阶段 ':'Stage ')+state.stageTrail.current+'/'+state.stageTrail.total+' · '+
+              (state.stageTrail.awaiting ? (zh?'核对后继续':'Review to continue') :
+                (zh?'已完成 ':'Completed ')+state.stageTrail.completed)) : null,
+            h('div', { className: 'dsh-dp-livebar-status', title:liveTitle }, liveTitle),
             (running || paused) && actions.length ? h('div', {
               className: 'dsh-dp-livebar-detail',
               style: { color: paused ? '#ffcf86' : '#8edfd3' },
