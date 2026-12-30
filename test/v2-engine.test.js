@@ -4021,3 +4021,21 @@ test('local checkbox intent checks state and never replays a failed toggle',asyn
     }finally{await env.engine.dispose()}
   }
 })
+
+test('conditional and cross-app goals stay on primary even in fast mode',async()=>{
+  for(const text of ['如果看到提交就停下','查看记事本并打开 Excel','读取编号，再核对表单','批量修改数据']){
+    const env=makeEnv({options:{settings:{routeMode:'fast',fastModel:'small'}}})
+    try{
+      await approveTeam(env,text)
+      assert.deepEqual(env.model.requests.map(r=>r.model),['fake-vision'])
+    }finally{await env.engine.dispose()}
+  }
+})
+test('slow optional metadata falls back without duplicate inference',async()=>{
+  const env=makeEnv({options:{fastMetadataMs:10,settings:{routeMode:'auto',fastModel:'small'}}})
+  try{
+    env.ctx.llm.resolveModelInfo=async(p,m)=>m==='small'?new Promise(()=>{}):{inputModalities:['image']}
+    await approveTeam(env,'查看标题')
+    assert.deepEqual(env.model.requests.map(r=>r.model),['fake-vision'])
+  }finally{await env.engine.dispose()}
+})
