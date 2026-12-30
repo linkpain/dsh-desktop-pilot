@@ -4101,3 +4101,22 @@ test('wall clock diagnostic validates duration before touching the desktop',asyn
   for(const n of [0,-1,121,1.1,NaN,'60'])await assert.rejects(measureHelperStability(n),/Invalid stability/)
   await assert.rejects(measureHelperStability(1,null),/Invalid stability/)
 })
+
+test('background Explorer list selection requests selection without Invoke',async()=>{
+  const item=withControl({role:'ControlType.ListItem',name:'A.txt'})
+  const env=makeEnv({options:{settings:{mode:'background',controlHints:true,streamingConsent:true}},
+    frames:[1,2].map(i=>({...makeFrame(i,[i]),foregroundHwnd:81,app:'explorer'})),
+    scripts:['{"action":"click","controlId":"t1-1"}','{"action":"finish","summary":"ok"}'],
+    helperHandler(cmd,args){
+      if(cmd==='window.current')return {ok:true,hwnd:81}
+      if(cmd==='uia.controls')return {...indexedControls(item),hwnd:81}
+      if(cmd==='uia.info')return {...item,targetRef:'item'}
+      if(cmd==='click')return {ok:true,background:true,method:'select',verified:'selected'}
+    }})
+  try{
+    env.engine.startCommand('单击这个列表项')
+    await env.engine.activeRun.promise
+    assert.equal(clicked(env).length,1,env.engine.snapshot().message)
+    assert.equal(clicked(env)[0].args.selectOnly,true)
+  }finally{await env.engine.dispose()}
+})
