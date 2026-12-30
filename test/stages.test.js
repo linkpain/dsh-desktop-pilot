@@ -30,7 +30,7 @@ test('only explicit selection opts in, and only the current command is serializa
 })
 
 test('reject invalid stage counts, implicit booleans, oversized input and cancellation lines', () => {
-  for (const input of ['one', 'one\n  ', '1\n2\n3\n4\n5\n6', '1\n停止', '1\ncancel', 'a'.repeat(1999) + '\nb']) {
+  for (const input of ['one', 'one\n  ', '1\n2\n3\n4\n5\n6\n7\n8\n9', '1\n停止', '1\ncancel', 'a'.repeat(1999) + '\nb']) {
     assert.throws(() => prepareCommand(input, staged))
   }
   assert.throws(() => prepareCommand('one\ntwo', { staged: 'true' }))
@@ -160,4 +160,19 @@ test('office range handoff accepts a bounded rectangle without workbook paths or
     assert.equal(next(value).command,'在 Word 核对'+value)
   for(const value of ['XFE1:XFE2','A1:A1048577','B1:A1','A2:A1','A1:A10001','A1:B2, C3:D4','[a]S!A1:B2','A1:B2\n打开计算器','=A1:B2'])
     assert.throws(()=>next(value))
+})
+
+test('eight manual goals retain counters, isolate remaining work and reject automatic overflow',()=>{
+  const goals=['读取标题','检查日期','核对工作表','检查表头','核对金额','查看图表','查看预览','核实输出']
+  assert.throws(()=>prepareCommand(goals.join('，然后'),staged))
+  let next={...finished(),...prepareCommand(goals.join('\n'),staged)}
+  for(let i=1;i<8;i++){
+    next=nextStageCheckpoint({...next,terminal:{action:'finish',summary:'OK'}},limits)
+    assert.equal(next.command,goals[i])
+    assert.equal(next.turn,9)
+    assert.equal(next.step,17)
+    assert.deepEqual(stageProgress(next.stages),{current:i+1,total:8})
+    if(i<7)assert.ok(!JSON.stringify(next).includes(goals[i+1]))
+    if(i<7)assert.throws(()=>nextStageCheckpoint({...next,turn:30,terminal:{action:'finish'}},limits))
+  }
 })
