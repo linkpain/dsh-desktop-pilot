@@ -4516,3 +4516,48 @@ test('ticket crosses two verified switches with a read-only middle stage',async(
     assert.match(turnPrompt(env,6),/查找DP-1234/)
   }finally{await e.dispose()}
 })
+
+test('explicit field IDs block mismatched typing and require native readback',async()=>{
+  for (const wrong of [true,false]){
+    const env=makeEnv({options:{settings:{streamingConsent:true,mode:'background'}},
+      frames:[{...makeFrame(1),foregroundHwnd:81}],
+      scripts:[JSON.stringify({action:'type',text:wrong?'DP-4321':'DP-1234'})],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,hwnd:81}
+        if(cmd==='uia.info')return {...withControl({role:'ControlType.Edit'}),targetRef:'edit'}
+        if(cmd==='type')return {ok:true,background:true,method:'value'}
+      }})
+    try{
+      env.engine.startCommand('输入 DP-1234，然后预览')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().phase,'error')
+      assert.equal(env.helper.calls.filter(c=>c.cmd==='type').length,wrong?0:1)
+      assert.equal(env.model.requests.length,1)
+    }finally{await env.engine.dispose()}
+  }
+})
+
+test('ticket selection requires a matching target and a fresh selected row before accepting finish',async()=>{
+  for(const outcome of ['wrong','lost','ok']){
+    let hwnd=30,clickedOnce=false
+    const item=()=>withControl({role:'ControlType.ListItem',name:outcome==='wrong'?'REF-999.txt':'REF-812.txt',
+      runtimeId:'3.4',checkedState:clickedOnce&&outcome==='ok'})
+    const env=makeEnv({options:indexedSettings,
+      frames:[{...makeFrame(1),foregroundHwnd:30,app:'notepad'},...([2,3].map(n=>({...makeFrame(n,[n]),foregroundHwnd:81,app:'explorer'})))],
+      scripts:['{"action":"open_app","app":"explorer","reference":"REF-812"}','{"action":"click","controlId":"t2-1"}','{"action":"finish","summary":"REF-812"}'],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,hwnd}
+        if(cmd==='app.activate'){hwnd=81;return {ok:true,hwnd,app:'explorer'}}
+        if(cmd==='uia.controls'&&hwnd===81)return {...indexedControls(item()),hwnd}
+        if(cmd==='uia.info')return {...item(),targetRef:'file'}
+        if(cmd==='click'){clickedOnce=true;return {ok:true,background:true,method:'select',verified:'selected'}}
+      }})
+    try{
+      env.engine.startCommand('读取记事本编号，在资源管理器选中同名文件')
+      await env.engine.activeRun.promise
+      const s=env.engine.snapshot()
+      assert.equal(s.phase,outcome==='ok'?'done':'error',outcome+s.message)
+      assert.equal(clicked(env).length,outcome==='wrong'?0:1)
+    }finally{await env.engine.dispose()}
+  }
+})
