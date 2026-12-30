@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     const API = '/api/dsh-desktop-pilot'
     const STREAM_PATH = API + '/stream'
-    const VERSION = '4.2.7'
+    const VERSION = '4.2.8'
     const VOICE_SAMPLE_RATE = 16000
     const zh = (typeof navigator !== 'undefined' ? navigator.language : 'zh').toLowerCase().startsWith('zh')
 
@@ -1770,7 +1770,9 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const stateMessage = (zh && state?.nextCue ? state.nextCue + " · " : "") + (state?.message || (running ? PHASE_LABEL[phase] : offlineError || TEXT.idle))
+      const waitLabel = !zh && running && state?.modelWait
+        ? (state.modelWait.phase === 'first' ? 'Waiting for model ' : 'Receiving reply ') + Math.floor(state.modelWait.ms/1000) + 's · ' : ''
+      const stateMessage = (zh && state?.nextCue ? state.nextCue + " · " : waitLabel) + (state?.message || (running ? PHASE_LABEL[phase] : offlineError || TEXT.idle))
       const dotClass = phase === 'error' ? 'is-error' : running ? 'is-running' : phase === 'done' ? 'is-done' : ''
       const actions = state?.actions || []
       const modelLabel = status?.selection ? `${status.selection.provider} / ${status.selection.model}` : ''
