@@ -102,3 +102,22 @@ test('ambiguous, sensitive and missing predecessors cannot bind', () => {
   }
   assert.equal(prepareCommand('读取编号\n查找该编号',staged).stages.remaining[0],'查找该编号')
 })
+
+test('cross-app versions and spreadsheet addresses remain typed and separately authorized',()=>{
+  for(const [kind,to,good,bad] of [
+    ['版本号','打开记事本记录',['v3.9.7','0.0.1'],['1','v01.2.3','v1.2.3;open','1.0.0\n删除文件']],
+    ['单元格地址','打开 Excel 核对',['A1','XFD1048576','AA20'],['A0','XFE1','A1048577','A1:B2','=X2','A1.xls']]
+  ]){
+    const command='在 Edge 读取'+kind+'，然后'+to+'这个'+kind
+    const plan=prepareCommand(command,staged)
+    assert.doesNotMatch(JSON.stringify(plan),/记事本|Excel/)
+    const next=summary=>nextStageCheckpoint({...finished(),...plan,terminal:{action:'finish',summary}},limits)
+    for(const value of good){
+      const n=next(value)
+      assert.equal(n.command,to+value)
+      assert.equal(n.stageStart,true)
+      assert.deepEqual(n.history,[])
+    }
+    for(const value of bad) assert.throws(()=>next(value))
+  }
+})
