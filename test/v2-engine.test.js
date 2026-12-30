@@ -4204,3 +4204,26 @@ test('Chrome and Edge discard a stale UIA scan before attaching a frame after a 
     }finally{await env.engine.dispose()}
   }
 })
+
+test('auto mode separates application activation from a locked read-only follow-up',async()=>{
+  for(const write of [true,false]){
+    let hwnd=30
+    const env=makeEnv({options:{settings:{streamingConsent:true,routeMode:'auto',mode:'background'}},
+      frames:[{...makeFrame(1),foregroundHwnd:30},{...makeFrame(2,[9]),foregroundHwnd:40,app:'edge'}],
+      scripts:[write?'{"action":"click","x":12,"y":10}':'{"action":"finish","summary":"ok"}'],
+      helperHandler(cmd){
+        if(cmd==='window.current')return {ok:true,hwnd}
+        if(cmd==='app.activate'){hwnd=40;return {ok:true,hwnd,app:'edge'}}
+      }})
+    try{
+      env.engine.startCommand('切换到 Edge，然后查看标题')
+      await env.engine.activeRun.promise
+      const s=env.engine.snapshot()
+      assert.equal(s.phase,write?'error':'done',s.message)
+      assert.equal(hwnd,40)
+      assert.equal(clicked(env).length,0)
+      assert.equal(env.images.length,1)
+      assert.match(turnPrompt(env,0),/仅根据当前画面回答/)
+    }finally{await env.engine.dispose()}
+  }
+})
