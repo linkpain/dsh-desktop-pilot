@@ -897,3 +897,27 @@ test('live cursor bursts coalesce identical pixels without blocking new content'
     assert.equal(provider.frames[1].bytes[0],2)
   }finally{await service.stop()}
 })
+
+test('spoken withdrawal cancels pending confirmation before a delayed click',async()=>{
+  const {engine,service,provider}=makeService()
+  let approved, cancelled=0
+  engine.confirmAction=()=>new Promise(resolve=>{
+    engine.confirming=true
+    approved=()=>{engine.confirming=false;resolve({approved:true})}
+  })
+  engine.cancelConfirmation=()=>{cancelled++;approved()}
+  try{
+    await service.start()
+    const draft=text=>provider.emit({type:'input-transcript',text,final:false})
+    for(const text of ['不要暂停操作','输入「等等」','念出，等一下']) draft(text)
+    assert.equal(service.status().actionsPaused,false)
+    provider.emit({type:'tool-call',id:'waiting',name:'act',args:{action:'click',x:7,y:5}})
+    await waitFor(()=>engine.confirming)
+    draft('点这个，先别点')
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(service.status().actionsPaused,true)
+    assert.equal(cancelled,1)
+    assert.equal(engine.actions.length,0)
+    assert.equal(engine.helperCalls.some(c=>c.cmd==='click'),false)
+  }finally{approved?.();await service.stop()}
+})
