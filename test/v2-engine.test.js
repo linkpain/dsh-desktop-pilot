@@ -4385,3 +4385,21 @@ test('a moved unsupported control stays blocked while a distinct visible alterna
     }finally{await env.engine.dispose()}
   }
 })
+
+test('model wait updates count transport time without text and reset on pause',async()=>{
+  const env=makeEnv({scripts:[{hang:true}], options:{progressPulseMs:15}})
+  const e=env.engine
+  try{
+    const {runId}=e.startCommand('PRIVATE-GOAL')
+    await waitFor(()=>e.snapshot().modelWait?.ms>0)
+    const s=e.snapshot()
+    assert.match(s.nextCue,/等待模型首段/)
+    assert.deepEqual(Object.keys(s.modelWait).sort(),['ms','phase','turn'])
+    const run=e.activeRun
+    e.pause(runId)
+    await run.promise
+    await new Promise(resolve=>setTimeout(resolve,40))
+    assert.equal(e.snapshot().modelWait,null)
+    assert.doesNotMatch(e.snapshot().nextCue,/等待模型首段/)
+  }finally{await e.dispose()}
+})
