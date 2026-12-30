@@ -4656,3 +4656,30 @@ test('Office guidance refuses a duplicate, a different host and a worksheet in a
     }finally{await env.engine.dispose()}
   }
 })
+
+test('workbook tab requires the named host, one Select and the same document on readback',async()=>{
+  for(const app of ['sheet','wpsSheet','document']){
+    let selected=false
+    const scope={hwnd:81,browserView:'book'}
+    const item=()=>withControl({role:'ControlType.TabItem',name:'合计',checkedState:selected})
+    const env=makeEnv({options:{settings:{mode:'background',routeMode:'auto',streamingConsent:true}},
+      frames:[1,2].map(i=>({...makeFrame(i,[i]),foregroundHwnd:81,app,browserView:'book'})),
+      helperHandler(cmd,args){
+        if(cmd==='window.current')return {ok:true,...scope}
+        if(cmd==='uia.controls')return {...indexedControls(item()),...scope}
+        if(cmd==='uia.info')return {...item(),targetRef:'tab'}
+        if(cmd==='click'){
+          assert.equal(args.expectedToggle,'TabOff')
+          selected=true
+          return {ok:true,background:true,method:'select',verified:'selected'}
+        }
+      }})
+    try{
+      env.engine.startCommand(app==='wpsSheet'?'选中 WPS 标签「合计」':'选中 Excel 标签「合计」')
+      await env.engine.activeRun.promise
+      assert.equal(env.engine.snapshot().phase,app==='document'?'error':'done',env.engine.snapshot().message)
+      assert.equal(clicked(env).length,app==='document'?0:1)
+      assert.equal(env.model.requests.length+env.images.length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
