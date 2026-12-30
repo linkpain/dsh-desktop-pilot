@@ -121,3 +121,18 @@ test('cross-app versions and spreadsheet addresses remain typed and separately a
     for(const value of bad) assert.throws(()=>next(value))
   }
 })
+
+test('a verified app-only stage can relay a ticket without disclosing it to the intermediate planner',()=>{
+  const plan=prepareCommand('在记事本读取编号，然后切换到资源管理器，最后查找该编号',staged)
+  const start=summary=>nextStageCheckpoint({...finished(),...plan,terminal:{action:'finish',summary}},limits)
+  const middle=start('DP-1234')
+  assert.equal(middle.command,'切换到资源管理器')
+  assert.doesNotMatch(JSON.stringify(middle),/DP-1234|查找/)
+  const finish=changes=>nextStageCheckpoint({...middle,terminal:{action:'finish',summary:'DP-9999'},
+    lastWrite:{workflow:'explorer',activatedHwnd:12},lastView:{app:'explorer',window:12},...changes},limits)
+  assert.equal(finish({}).command,'查找DP-1234')
+  for(const value of ['OTP-1234','DP-1234;run','../DP-1234'])assert.throws(()=>start(value))
+  for(const changes of [{lastWrite:null},{lastWrite:{workflow:'edge'}},{revised:true},{command:'打开记事本'}])assert.throws(()=>finish(changes))
+  assert.throws(()=>prepareCommand('查看编号，然后删除数据，最后查找该编号',staged))
+  assert.throws(()=>prepareCommand('读取密码编号，然后打开记事本，最后核对该编号',staged))
+})
