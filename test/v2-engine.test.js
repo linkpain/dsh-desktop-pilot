@@ -3994,3 +3994,30 @@ test('timing summary aggregates preparation and snapshots do not alias it',async
     assert.notEqual(env.engine.snapshot().slowest.stage,'changed')
   }finally{await env.engine.dispose()}
 })
+
+test('local checkbox intent checks state and never replays a failed toggle',async()=>{
+  for(const condition of ['on','off','failed']){
+    let checked=condition==='on'
+    const item=()=>withControl({role:'ControlType.CheckBox',name:'演示',checkedState:checked})
+    const env=makeEnv({options:{settings:{mode:'background',routeMode:'fast',streamingConsent:true}},
+      frames:[1,2].map(i=>({...makeFrame(i,[i]),foregroundHwnd:81})),
+      helperHandler(cmd,args){
+        if(cmd==='window.current')return {ok:true,hwnd:81}
+        if(cmd==='uia.controls')return {...indexedControls(item()),hwnd:81}
+        if(cmd==='uia.info')return {...item(),targetRef:'check'}
+        if(cmd==='click'){
+          assert.equal(args.expectedToggle,'Off')
+          checked=condition!=='failed'
+          return {ok:true,background:true,method:'toggle',verified:'checked'}
+        }
+      }})
+    try{
+      env.engine.startCommand('勾选复选框「演示」')
+      await env.engine.activeRun.promise
+      const s=env.engine.snapshot()
+      assert.equal(s.phase,condition==='failed'?'error':'done',s.message)
+      assert.equal(clicked(env).length,condition==='on'?0:1)
+      assert.equal(env.images.length+env.model.requests.length,0)
+    }finally{await env.engine.dispose()}
+  }
+})
