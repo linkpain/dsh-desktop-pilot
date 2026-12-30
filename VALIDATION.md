@@ -1,5 +1,9 @@
 # Desktop Pilot 验证记录
 
+## 4.4.0 Office 控件和状态核对
+
+自动、快速和经济路由支持核对 PowerPoint 控件，并在 Word、Excel、WPS 等视图读取复选框、单选框和下拉框状态。例如“Word 复选框「标尺」勾选了吗？”。要求当前文档身份一致且匹配唯一，不上传图片。
+
 ## 4.3.9 长时间运行与跨应用验收
 
 新增 Windows 离线稳定性命令 `node scripts/accept-journey.mjs --stability 240`。支持 1～240 分钟，只查询布局，分开报告冷热启动耗时。出现助手重启或计时异常时拒绝生成通过结果。

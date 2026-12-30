@@ -4251,6 +4251,11 @@ test('ordinary transport and malformed retries cannot leak a different window, t
 
 test('Office and VS Code checks remain local, require view identity and reject ambiguous labels', async()=>{
   for(const [app,command,role,expected] of [
+    ['slides','PowerPoint 按钮「demo」可见吗？','Button','可见。'],
+    ['slides','PPT 复选框「demo」勾选了吗？','CheckBox','已勾选'],
+    ['document','Word 下拉框「demo」展开了吗？','ComboBox','已展开'],
+    ['wpsSheet','WPS 单选框「demo」选中了吗？','RadioButton','已选中'],
+    ['sheet','Excel 复选框「demo」展开了吗？','CheckBox','无法唯一'],
     ['sheet','Excel 工作表「demo」选中了吗？','TabItem','已选中'],
     ['wpsSheet','WPS 工作表「demo」选中了吗？','TabItem','已选中'],
     ['document','Word 按钮「demo」可见吗？','Button','可见。'],
