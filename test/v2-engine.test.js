@@ -4683,3 +4683,17 @@ test('workbook tab requires the named host, one Select and the same document on 
     }finally{await env.engine.dispose()}
   }
 })
+
+test('table paste review counts uneven rows, flags formula-like cells and omits field values',async()=>{
+  const {riskForAction}=await import('../lib/v2/safety.js')
+  for(const process of ['excel.exe','et','wps']){
+    const risk=riskForAction({action:'type',text:'PRIVATE\t42\r\n\u200b＝A2'},{uiInfo:{window:{process}}})
+    assert.equal(risk.level,3)
+    assert.match(risk.reason,/2 行、最多 2 列.*不一致.*公式/)
+    assert.doesNotMatch(risk.reason,/PRIVATE|A2/)
+    const plain=riskForAction({action:'type',text:'abc\tdef'},{uiInfo:{window:{process}}})
+    assert.equal(plain.level,3)
+    assert.match(plain.reason,/1 行、最多 2 列/)
+    assert.doesNotMatch(plain.reason,/公式/)
+  }
+})
