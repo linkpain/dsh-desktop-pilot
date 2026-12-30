@@ -1139,6 +1139,34 @@ public static class DesktopPilotOverlay
                 }
                 cx = Clamp(cx, 8, Math.Max(8, W - cw - 8));
                 cy = Clamp(cy, 8, Math.Max(8, H - chClamped - 8));
+                // Keep guidance clear of the primary target and comparison boxes.
+                if (kind == "guide" && hasTarget && tw > 0 && th > 0) {
+                    Rectangle primary = new Rectangle(tx,ty,tw,th);
+                    primary.Inflate(12,12);
+                    Point[] choices = new Point[] {
+                        new Point(cx,cy), new Point(cx,ty-chClamped-14),
+                        new Point(tx+tw+14,ty), new Point(tx-cw-14,ty),
+                        new Point(8,8), new Point(W-cw-8,8),
+                        new Point(8,H-chClamped-8), new Point(W-cw-8,H-chClamped-8)
+                    };
+                    long best = long.MaxValue;
+                    foreach (Point choice in choices) {
+                        Rectangle card = new Rectangle(Clamp(choice.X,8,Math.Max(8,W-cw-8)),
+                            Clamp(choice.Y,8,Math.Max(8,H-chClamped-8)),cw,chClamped);
+                        Rectangle cut = Rectangle.Intersect(card,primary);
+                        long cost = cut.IsEmpty ? 0 : 1000000000L + (long)cut.Width * cut.Height;
+                        if (comparisons != null) {
+                            for (int i=0; i+3<comparisons.Length && i<12; i+=4) {
+                                Rectangle secondary = new Rectangle(comparisons[i],comparisons[i+1],comparisons[i+2],comparisons[i+3]);
+                                secondary.Inflate(8,8);
+                                Rectangle overlap = Rectangle.Intersect(card,secondary);
+                                cost += (long)overlap.Width * overlap.Height;
+                            }
+                        }
+                        if (cost < best) { best=cost; cx=card.X; cy=card.Y; }
+                        if (cost==0) break;
+                    }
+                }
                 DrawCard(g, "Desktop Pilot", label, cyan, cx, cy, cw);
             }
 
