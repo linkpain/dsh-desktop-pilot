@@ -136,3 +136,19 @@ test('a verified app-only stage can relay a ticket without disclosing it to the 
   assert.throws(()=>prepareCommand('查看编号，然后删除数据，最后查找该编号',staged))
   assert.throws(()=>prepareCommand('读取密码编号，然后打开记事本，最后核对该编号',staged))
 })
+
+test('three applications only share a ticket after the same middle window echoes the exact identifier',()=>{
+  const plan=prepareCommand('在记事本读取编号，然后切换到资源管理器，然后核对该编号，然后切换到 Edge，最后查找该编号',staged)
+  const next=(prev,summary,extra={})=>nextStageCheckpoint({...finished(),revised:false,...prev,terminal:{action:'finish',summary},...extra},limits)
+  const bridge=next(plan,'DP-1234')
+  const proof=(app,window)=>({lastWrite:{workflow:app,activatedHwnd:window},lastView:{app,window}})
+  const check=next(bridge,'ok',proof('explorer',32))
+  const seen={lastView:{app:'explorer',window:32},lastWrite:null}
+  assert.match(check.command,/核对DP-1234/)
+  for(const change of [{revised:true},{handoff:true},{lastView:{app:'explorer',window:31}},{lastWrite:{}}])
+    assert.throws(()=>next(check,'DP-1234',{...seen,...change}))
+  assert.throws(()=>next(check,'DP-4321',seen))
+  const last=next(check,'DP-1234',seen)
+  assert.doesNotMatch(JSON.stringify(last),/DP-1234/)
+  assert.equal(next(last,'ok',proof('edge',46)).command,'查找DP-1234')
+})
