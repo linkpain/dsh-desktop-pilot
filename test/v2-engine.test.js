@@ -4507,3 +4507,33 @@ test('stop and change in one utterance only prepares a replacement for review',a
     assert.equal(env.model.requests.length,1)
   }finally{await env.engine.dispose()}
 })
+
+test('ticket crosses two verified switches with a read-only middle stage',async()=>{
+  let hwnd=30
+  const env=makeEnv({scripts:['{"action":"finish","summary":"DP-1234"}',
+    '{"action":"switch_app","app":"explorer"}','{"action":"finish","summary":"ok"}',
+    '{"action":"finish","summary":"DP-1234"}',
+    '{"action":"switch_app","app":"edge"}','{"action":"finish","summary":"ok"}',
+    '{"action":"finish","summary":"matched"}'],helperHandler(cmd){
+      if(cmd==='window.current')return {ok:true,hwnd}
+      if(cmd==='app.activate'){hwnd+=10;return {ok:true,app:hwnd===40?'explorer':'edge',hwnd}}
+    }})
+  const e=env.engine
+  env.perception.latest=async()=>({...makeFrame(hwnd,[hwnd]),foregroundHwnd:hwnd,app:hwnd===30?'notepad':hwnd===40?'explorer':'edge'})
+  try{
+    e.startCommand('在记事本读取编号，然后切换到资源管理器，然后核对该编号，然后切换到 Edge，最后查找该编号',{staged:true})
+    for(let i=0;i<5;i++){
+      if(i)e.resume(e.snapshot().runId)
+      const run=e.activeRun
+      await waitFor(()=>e.snapshot().confirm?.kind==='consent')
+      e.confirmAnswer(e.snapshot().confirm.id,true)
+      await run.promise
+      const s=e.snapshot()
+      assert.equal(s.phase,i===4?'done':'paused',s.message)
+    }
+    assert.doesNotMatch(turnPrompt(env,1)+turnPrompt(env,2),/DP-1234/)
+    assert.match(turnPrompt(env,3),/核对DP-1234/)
+    assert.doesNotMatch(turnPrompt(env,4)+turnPrompt(env,5),/DP-1234/)
+    assert.match(turnPrompt(env,6),/查找DP-1234/)
+  }finally{await e.dispose()}
+})
