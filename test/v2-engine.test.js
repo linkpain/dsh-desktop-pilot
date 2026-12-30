@@ -4056,3 +4056,15 @@ test('staged network recovery never replays the click or reveals the next goal',
     }finally{await env.engine.dispose()}
   }
 })
+
+test('sensitive confirmation messages omit private names and clipboard shortcuts require review',async()=>{
+  const {riskForAction,confirmationQuestion}=await import('../lib/v2/safety.js')
+  const action={action:'click',x:12,y:16}
+  const risk=riskForAction(action,{uiInfo:{window:{title:'ＰＡＳＳＷＯＲＤ client-name'},element:{name:'private-field'}}})
+  assert.equal(risk.level,3)
+  assert.doesNotMatch(JSON.stringify([risk,confirmationQuestion(action,risk)]),/client-name|private-field/)
+  assert.equal(riskForAction({action:'type',text:'删\u200b除'}).level,3)
+  for(const keys of ['ctrl+v','CTRL+SHIFT+V','shift+insert','win+v']){
+    assert.equal(riskForAction({action:'key',keys}).requiresConfirmation,true)
+  }
+})
