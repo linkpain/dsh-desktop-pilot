@@ -911,6 +911,8 @@ test('spoken withdrawal cancels pending confirmation before a delayed click',asy
     const draft=text=>provider.emit({type:'input-transcript',text,final:false})
     for(const text of ['不要暂停操作','输入「等等」','念出，等一下']) draft(text)
     assert.equal(service.status().actionsPaused,false)
+    // Settle the previous drafts before the next fully spoken instruction.
+    provider.emit({type:'input-transcript',text:'点击这个按钮',final:true})
     provider.emit({type:'tool-call',id:'waiting',name:'act',args:{action:'click',x:7,y:5}})
     await waitFor(()=>engine.confirming)
     draft('点这个，先别点')
@@ -961,4 +963,42 @@ test('watcher change wakes a backed-off live view and sends the freshly verified
     assert.equal(checked,true)
     assert.equal(provider.frames[1].bytes[0],8)
   }finally{await service.stop()}
+})
+
+test('partial outline does not execute or replay queued clicks after revision',async()=>{
+  const {provider,engine,service}=makeService()
+  try{
+    await service.start()
+    const say=(text,final=false)=>provider.emit({type:'input-transcript',text,final})
+    const click=id=>provider.emit({type:'tool-call',id,name:'act',args:{action:'click',x:7,y:5}})
+    say('打开记事本再读取标题')
+    const cue=engine.events('transcript.partial').at(-1).data.cue
+    assert.match(cue,/定位指定应用 → 读取所需信息/)
+    assert.doesNotMatch(cue,/记事本/)
+    click('early')
+    say('查看状态',true)
+    await waitFor(()=>provider.toolResults.length===1)
+    assert.equal(provider.toolResults[0].result.ok,false)
+    assert.equal(engine.helperCalls.some(c=>c.cmd==='click'),false)
+    click('new')
+    await waitFor(()=>provider.toolResults.length===2)
+    assert.equal(provider.toolResults[1].result.ok,true)
+  }finally{await service.stop()}
+})
+
+test('a changed transcript invalidates a click waiting on confirmation',async()=>{
+  const {provider,engine,service}=makeService()
+  let allow
+  engine.confirmAction=()=>new Promise(resolve=>{allow=()=>resolve({approved:true})})
+  try{
+    await service.start()
+    provider.emit({type:'tool-call',id:'pending-preview',name:'act',args:{action:'click',x:7,y:5}})
+    await waitFor(()=>allow)
+    provider.emit({type:'input-transcript',text:'查看网页标题',final:false})
+    provider.emit({type:'input-transcript',text:'查看网页标题',final:true})
+    allow()
+    await waitFor(()=>provider.toolResults.length===1)
+    assert.equal(provider.toolResults[0].result.ok,false)
+    assert.equal(engine.helperCalls.some(c=>c.cmd==='click'),false)
+  }finally{allow?.();await service.stop()}
 })

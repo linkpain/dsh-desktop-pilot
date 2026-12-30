@@ -2833,6 +2833,7 @@ test('partial speech previews a revision only for the interrupted task and expir
     await run.promise
     assert.equal(e.speechPreview(token, '重新改为只读'), '准备替换目标')
     assert.equal(e.speechPreview(token, '同意'), '需手动确认')
+    assert.match(e.speechPreview(token,'打开记事本再读取标题'),/定位指定应用 → 读取所需信息/)
     assert.equal(e.speechPreview({}, '交接'), '')
     assert.equal(e.snapshot().transcript, '检查窗口')
     const draft = await e.finishSpeech(token, '还要核对标题')
