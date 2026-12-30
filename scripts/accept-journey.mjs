@@ -308,6 +308,19 @@ export function journeySummary(rows) {
 // pointer, microphone and provider are all excluded from this benchmark.
 export async function measureHelperStartup(count=10) {
   if(!Number.isSafeInteger(count)||count<1||count>50)throw Error('Invalid sample count')
+  return exerciseHelper(count,0)
+}
+
+// Offline wall-clock soak. Keep one engine and native child alive. The
+// wrapper below allows only layout pings, not desktop capture or input.
+export async function measureHelperStability(minutes=60,onSample=()=>{}) {
+  if (!Number.isSafeInteger(minutes) || minutes<1 || minutes>120 || typeof onSample !== 'function') {
+    throw Error('Invalid stability duration')
+  }
+  return exerciseHelper(minutes*2,30000,onSample)
+}
+
+async function exerciseHelper(count, interval, onSample=()=>{}) {
   const {HelperClient}=await import('../lib/helper-client.js')
   const native=new HelperClient({scriptPath:fileURLToPath(new URL('../native/DesktopPilotHelper.ps1',import.meta.url))})
   const helper={
@@ -327,13 +340,24 @@ export async function measureHelperStartup(count=10) {
   const engine=createV2Engine(ctx,{helper,perception,logger:{},settings:{streamingConsent:true,routeMode:'fast'}})
   const rows=[]
   try{
+    let child, baseline
     for(let i=0;i<=count;i++){
+      if (i && interval) await sleep(interval)
       const begin=performance.now()
       engine.startCommand('当前是哪个应用')
       await engine.activeRun.promise
       const s=engine.snapshot()
       if(s.phase!=='done'||s.usage.requests||s.startupKind!==(i?'warm':'cold'))throw Error('Unexpected diagnostic state: '+s.phase+' '+s.startupKind)
-      rows.push({kind:s.startupKind,startupMs:s.startupMs,elapsedMs:Math.round(performance.now()-begin)})
+      const row={kind:s.startupKind,startupMs:s.startupMs,elapsedMs:Math.round(performance.now()-begin)}
+      if (interval) {
+        if (!i) { child=native.child; baseline=performance.now() }
+        if (!child || native.child!==child || !native.running() || s.step!==0 || s.confirm) {
+          throw Error('Stability invariant failed')
+        }
+        row.sinceStartMs=Math.round(performance.now()-baseline)
+        await onSample(i,{...row})
+      }
+      rows.push(row)
     }
     return rows
   }finally{try{await engine.dispose()}finally{await native.dispose()}}
@@ -352,4 +376,69 @@ export function scenarioCoverage(rows) {
       meets95:interactive && group.length ? tally.passed * 100 >= group.length * 95 : null,
     }]
   }))
+}
+
+// Offline calibration of a single Planner run across three isolated windows.
+// The "edge" target is a local WebView2 test page. No general app launcher,
+// network provider, browser profile or normal desktop capture is available.
+export async function calibrateThreeWindows() {
+  const {dir,target} = await setup()
+  const windows = new Map([['notepad',fixture(dir,'notepad')]])
+  let app='notepad', turn=0, selected=false
+  const current=()=>windows.get(app)
+  const trace=[]
+  const helper={
+    async request(cmd,args) {
+      if(cmd==='app.activate'){
+        const expected = app==='notepad'?'explorer':app==='explorer'?'edge':null
+        if(!expected || args.app!==expected || !args.launch ||
+            (await current().helper.request('window.current')).hwnd!==args.sourceHwnd) throw Error('Unexpected transition')
+        if(app==='explorer'){
+          verifyStage(app,target,target,await current().helper.request('outcome'))
+          selected=true
+        }
+        windows.set(expected,fixture(dir,expected==='edge'?'browser':'explorer'))
+        app=expected
+        const {hwnd}=await current().helper.request('window.current')
+        trace.push(app)
+        return {ok:true,hwnd,app}
+      }
+      if(cmd==='click'||cmd==='type') trace.push(cmd)
+      return current().helper.request(cmd,args)
+    },
+    async dispose(){
+      await Promise.all([...windows.values()].map(w=>w.helper.dispose()))
+    },
+  }
+  const perception={
+    async start(){},async stop(){},async waitForChange(){await sleep(220)},
+    async latest(){return {...await current().perception.latest(),app}}
+  }
+  function choose(){
+    const step=['explorer','file','edge','recipient','type','notify','openModal','finish'][turn++]
+    if(step==='explorer'||step==='edge') return {action:'open_app',app:step,reference:target}
+    if(step==='type')return {action:'type',text:target}
+    if(step==='finish')return {action:'finish',summary:target}
+    const index=current().controls().findIndex(({element})=>step==='file'
+      ? [target,target+'.txt'].includes(element.name) : element.automationId===step)
+    if(!step||index<0)throw Error('Missing visible control')
+    return {action:'click',controlId:'t'+turn+'-'+(index+1)}
+  }
+  const ctx={attachments:{async saveImage(){return {}}},llm:{async *stream(){
+    yield {type:'text-delta',text:JSON.stringify(choose())}
+    yield {type:'finish',reason:{kind:'stop'}}
+  }}}
+  const engine=createV2Engine(ctx,{helper,perception,hasUi:false,logger:{},maxTurns:9,
+    settings:{mode:'background',brainMode:'planner',streamingConsent:true,controlHints:true,
+      plannerFollowDefault:false,plannerProvider:'fixture',plannerModel:'replay'}})
+  try{
+    engine.startCommand('从记事本读取编号，打开资源管理器单击同名文件，再打开 Edge 测试表单填写编号、勾选通知并预览，禁止提交。')
+    await engine.activeRun.promise
+    const state=engine.snapshot()
+    if(state.phase!=='done'||!selected||trace.join()!=='explorer,click,edge,click,type,click,click') {
+      throw Error('Incomplete offline sequence at '+turn+' '+state.failureStage+' '+state.phase)
+    }
+    verifyStage('browser',target,state.summary,await current().helper.request('outcome'))
+    return {windows:windows.size,steps:state.step,turns:turn,selected,preview:true,submitted:false}
+  }finally{await engine.dispose()}
 }
