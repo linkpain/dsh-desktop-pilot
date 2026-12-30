@@ -4452,3 +4452,18 @@ test('file verification counts disagreeing answers and missing read-back separat
   assert.deepEqual(s.fileVerification,{exactWithoutSelection:2,selectedWithoutExact:1})
   assert.equal(s.passed,1)
 })
+
+test('native helper shares one compilation and reuses its child for fresh layout queries', {skip:process.platform!=='win32'}, async()=>{
+  const {HelperClient}=await import('../lib/helper-client.js')
+  const {fileURLToPath}=await import('node:url')
+  const helper=new HelperClient({scriptPath:fileURLToPath(new URL('../native/DesktopPilotHelper.ps1',import.meta.url))})
+  try{
+    const first=await helper.request('ping')
+    const child=helper.child
+    assert.ok(first.ok && child && first.screens.length)
+    const next=await helper.request('ping',{privacy:{apps:[],redactPasswords:true}})
+    assert.equal(helper.child,child)
+    assert.equal(next.privacyApplied,true)
+    assert.notEqual(next,first)
+  }finally{await helper.dispose()}
+})
