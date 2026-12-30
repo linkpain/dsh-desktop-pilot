@@ -4676,3 +4676,26 @@ test('table paste review counts uneven rows, flags formula-like cells and omits 
     assert.doesNotMatch(plain.reason,/公式/)
   }
 })
+
+test('named read-only workspaces reject another document before image upload',async()=>{
+  for(const [goal,app,view,ok] of [
+    ['只读核对 Excel 表头','sheet','doc',true],
+    ['在 Word 中只读提取日期','sheet','doc',false],
+    ['只读查看 PowerPoint 标题','slides','other',false],
+    ['在 VS Code 只读总结代码','vscode','doc',true],
+    ['在 WPS 中只读查看表头','wpsSheet',undefined,false]
+  ]){
+    const env=makeEnv({options:{settings:{streamingConsent:true}},
+      frames:[{...makeFrame(1),foregroundHwnd:81,app,browserView:'doc'}],
+      scripts:['{"action":"click","x":12,"y":22}'],
+      helperHandler(cmd){if(cmd==='window.current')return {ok:true,hwnd:81,browserView:view}}})
+    try{
+      env.engine.startCommand(goal)
+      await env.engine.activeRun.promise
+      assert.equal(env.model.requests.length,ok?1:0,goal)
+      assert.equal(env.images.length,ok?1:0)
+      assert.equal(clicked(env).length,0)
+      assert.equal(env.engine.snapshot().phase,'error')
+    }finally{await env.engine.dispose()}
+  }
+})
