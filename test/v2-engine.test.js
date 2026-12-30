@@ -4099,3 +4099,23 @@ test('background Explorer list selection requests selection without Invoke',asyn
     assert.equal(clicked(env)[0].args.selectOnly,true)
   }finally{await env.engine.dispose()}
 })
+
+test('a trickle of incomplete text cannot indefinitely delay the approved backup',async()=>{
+  const env=makeEnv({options:{settings:{routeMode:'fast',backupModel:'spare'},firstActionBudgetMs:50,
+    firstContentMs:500,streamIdleMs:1000,retryDelayMs:1},
+    scripts:[async function*(){
+      yield {type:'text-delta',text:'{"action":"click",'}
+      for(let i=0;i<12;i++){
+        await new Promise(r=>setTimeout(r,12))
+        yield {type:'text-delta',text:'  '}
+      }
+      yield {type:'text-delta',text:'"x":12,"y":22}'}
+    },'{"action":"finish","summary":"fallback"}']})
+  try{
+    await approveTeam(env)
+    assert.deepEqual(env.model.requests.map(r=>r.model),['fake-vision','spare'])
+    assert.equal(env.model.requests[0].signal.aborted,true)
+    assert.equal(clicked(env).length,0)
+    assert.equal(env.engine.snapshot().summary,'fallback')
+  }finally{await env.engine.dispose()}
+})
