@@ -4099,7 +4099,7 @@ test('sensitive confirmation messages omit private names and clipboard shortcuts
 
 test('wall clock diagnostic validates duration before touching the desktop',async()=>{
   const {measureHelperStability}=await import('../scripts/accept-journey.mjs')
-  for(const n of [0,-1,121,1.1,NaN,'60'])await assert.rejects(measureHelperStability(n),/Invalid stability/)
+  for(const n of [0,-1,181,1.1,NaN,'60'])await assert.rejects(measureHelperStability(n),/Invalid stability/)
   await assert.rejects(measureHelperStability(1,null),/Invalid stability/)
 })
 
@@ -4423,4 +4423,32 @@ test('model wait updates count transport time without text and reset on pause',a
     assert.equal(e.snapshot().modelWait,null)
     assert.doesNotMatch(e.snapshot().nextCue,/等待模型首段/)
   }finally{await e.dispose()}
+})
+
+test('dispatch diagnostics preserve zeroes and exclude invalid times and raw data',async()=>{
+  const {journeySummary}=await import('../scripts/accept-journey.mjs')
+  const summary=journeySummary([
+    {firstDispatchMs:30,firstGateMs:0,preDispatchReadMs:20,goal:'PRIVATE-GOAL'},
+    {firstDispatchMs:10,firstGateMs:4,preDispatchReadMs:Infinity},
+    {firstDispatchMs:null,firstGateMs:-1,preDispatchReadMs:'2'},
+    {firstDispatchMs:NaN}
+  ])
+  assert.deepEqual(summary.dispatch,{
+    first:{n:2,median:20,p95:30},gate:{n:2,median:2,p95:4},read:{n:1,median:20,p95:20}
+  })
+  assert.equal(journeySummary([]).dispatch.first.median,null)
+  assert.doesNotMatch(JSON.stringify(summary),/PRIVATE-GOAL/)
+})
+
+test('file verification counts disagreeing answers and missing read-back separately from passed tasks',async()=>{
+  const {journeySummary}=await import('../scripts/accept-journey.mjs')
+  const s=journeySummary([
+    {scenario:'files',exact:true,selected:false},
+    {scenario:'files',exact:true},
+    {scenario:'files',exact:false,selected:true,timedOut:true},
+    {scenario:'files',exact:true,selected:true,passed:true},
+    {scenario:'form',exact:true,selected:false}
+  ])
+  assert.deepEqual(s.fileVerification,{exactWithoutSelection:2,selectedWithoutExact:1})
+  assert.equal(s.passed,1)
 })
