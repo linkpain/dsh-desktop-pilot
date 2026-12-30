@@ -3979,3 +3979,18 @@ test('scenario coverage retains failed tasks with no first action and drops arbi
   assert.equal(groups.staged.missedFirstAction,null)
   assert.doesNotMatch(JSON.stringify(groups),/private|unknown/)
 })
+
+test('timing summary aggregates preparation and snapshots do not alias it',async()=>{
+  const env=makeEnv({scripts:['{"action":"move","x":1,"y":1}','{"action":"finish","summary":"ok"}']})
+  try{
+    const latest=env.perception.latest.bind(env.perception)
+    env.perception.latest=async(...args)=>{await new Promise(r=>setTimeout(r,15));return latest(...args)}
+    env.engine.startCommand('检查进度')
+    await env.engine.activeRun.promise
+    const s=env.engine.snapshot()
+    assert.ok(s.totalCaptureMs>s.captureMs)
+    assert.ok(s.slowest.ms>=s.totalCaptureMs)
+    s.slowest.stage='changed'
+    assert.notEqual(env.engine.snapshot().slowest.stage,'changed')
+  }finally{await env.engine.dispose()}
+})
