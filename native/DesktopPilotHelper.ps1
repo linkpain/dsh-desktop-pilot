@@ -1609,11 +1609,15 @@ function Convert-FrameCoordinates {
 # for layout checks and return the cropped rectangle separately.
 function Save-ReadRegion {
     param([string]$Path, [string]$Corner)
-    if ($Corner -cnotin @('tl','tr','bl','br','ml','mr','tc','bc','cc')) { throw 'INVALID_REGION' }
+    if ($Corner -cnotin @('tl','tr','bl','br','ml','mr','tc','bc','cc','tq','bq')) { throw 'INVALID_REGION' }
     $source = [System.Drawing.Bitmap]::FromFile($Path)
     try {
         $w = [int][Math]::Floor($source.Width / 2)
         $h = [int][Math]::Floor($source.Height / 2)
+        if ($Corner -in @('tq','bq')) {
+            $w = $source.Width
+            $h = [int][Math]::Floor($source.Height / 4)
+        }
         if ($Corner -in @('tc','bc')) { $w = $source.Width }
         if ($Corner -in @('ml','mr')) { $h = $source.Height }
         $x = if ($Corner.EndsWith('r')) { $source.Width - $w } else { 0 }

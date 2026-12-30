@@ -881,3 +881,19 @@ test('live window inspection detects modal changes even with identical image byt
     assert.equal(engine.actions.length,0)
   }finally{await service.stop()}
 })
+
+test('live cursor bursts coalesce identical pixels without blocking new content',async()=>{
+  const {engine,provider,service}=makeService()
+  const capture=engine.perception.latest
+  let x=0, changed=false
+  engine.perception.latest=async()=>({...await capture(),foregroundHwnd:40,generation:++x,
+    cursor:{x,y:1},bytes:Buffer.from([changed?2:1])})
+  try{
+    await service.start()
+    await waitFor(()=>x>=2)
+    assert.equal(provider.frames.length,1)
+    changed=true
+    await waitFor(()=>provider.frames.length>=2)
+    assert.equal(provider.frames[1].bytes[0],2)
+  }finally{await service.stop()}
+})
