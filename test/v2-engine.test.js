@@ -4308,3 +4308,27 @@ test('visible control queries stay local even on a miss, duplicate or stale scop
   const {visibleQuery}=await import('../lib/v2/planning.js')
   assert.equal(visibleQuery('有没有「提交」按钮，有就点击'),null)
 })
+
+test('only a final withdrawal for the pending Planner prompt can deny consent',async()=>{
+  const env=makeEnv({options:{settings:{streamingConsent:false}}})
+  const e=env.engine
+  try{
+    e.startCommand('查看页面')
+    const run=e.activeRun
+    await waitFor(()=>e.snapshot().confirm?.id)
+    const id=e.snapshot().confirm.id
+    for(const phrase of ['输入「先别点击」','同意','不要暂停操作']){
+      assert.equal((await e.finishSpeech(e.beginSpeech(),phrase)).kind,'ignored')
+      assert.equal(e.snapshot().confirm.id,id)
+    }
+    const old=e.beginSpeech()
+    const token=e.beginSpeech()
+    assert.equal((await e.finishSpeech(old,'先别点')).kind,'ignored')
+    assert.equal(e.snapshot().confirm.id,id)
+    assert.equal((await e.finishSpeech(token,'请先 别 点 击。')).kind,'notice')
+    await run.promise
+    assert.equal(e.confirmAnswer(id,true),false)
+    assert.equal(env.images.length+env.model.requests.length+clicked(env).length,0)
+    assert.equal((await e.finishSpeech(token,'先别点')).kind,'ignored')
+  }finally{await e.dispose()}
+})
