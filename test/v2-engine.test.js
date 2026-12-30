@@ -4275,3 +4275,16 @@ test('Office and VS Code checks remain local, require view identity and reject a
     }
   }
 })
+
+test('read latency report keeps missing attempts separate and excludes free text',async()=>{
+  const {readDiagnostics}=await import('../scripts/accept-journey.mjs')
+  const result=readDiagnostics([
+    {longestReadMs:12,longestReadTurn:2,longestReadPhase:'first',timedOut:true,goal:'private'},
+    {longestReadMs:20,longestReadTurn:1,longestReadPhase:'first'},
+    {longestReadMs:-1,longestReadTurn:3,longestReadPhase:'stream'},
+    {longestReadMs:16,longestReadTurn:1,longestReadPhase:'private'},{}])
+  assert.deepEqual(result.first,{n:2,median:16,p95:20,timeouts:1,turnTwo:1})
+  assert.equal(result.stream.median,null)
+  assert.equal(result.missing,3)
+  assert.doesNotMatch(JSON.stringify(result),/private/)
+})
